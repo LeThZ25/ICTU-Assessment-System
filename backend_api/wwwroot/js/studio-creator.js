@@ -163,17 +163,43 @@
         (document.getElementById('studioDocumentSelect')?.value || '') === documentId;
 
       try {
-        let aiDocId = null;
-        if (documentId) {
-          status.textContent = 'Đang lập chỉ mục nội dung tài liệu cho AI…';
-          const indexResponse = await fetch(`/api/lecturer/subjects/${subjectId}/documents/${encodeURIComponent(documentId)}/index-ai`, {
-            method: 'POST'
-          });
-          const indexData = await indexResponse.json().catch(() => null);
-          if (!isCurrentScope()) return;
-          if (!indexResponse.ok || !indexData?.success || !indexData?.aiDocId)
-            throw new Error(indexData?.message || 'Không thể lập chỉ mục tài liệu cho AI.');
-          aiDocId = indexData.aiDocId;
+        const documentIds = Array.from(document.querySelectorAll('.matrix-doc:checked')).map(el => Number(el.value)).slice(0, 5);
+        const payload = {
+          subjectId,
+          courseClassId,
+          numMcq,
+          numEssay,
+          numCode,
+          difficulty,
+          documentIds,
+          topicFocus: topicFocus || null,
+          cloDistribution: clos.length ? clos.join(', ') : 'CLO1, CLO2'
+        };
+
+        const res = await fetch("/api/lecturer/generate-questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch(err) { throw new Error(text || "Máy chủ tạo câu hỏi chưa phản hồi."); }
+        if (data.success) {
+          tempGeneratedQuestions = data.questions || [];
+          renderGeneratedQuestions(tempGeneratedQuestions);
+          const note = document.getElementById('matrixSourceNote');
+          if (note) {
+            const labels = {
+              module3_documents: 'Câu hỏi do AI sinh, bám theo tài liệu đã chọn.',
+              module3_course: 'Câu hỏi do AI sinh từ thông tin học phần (không có tài liệu): kiểm tra kỹ nội dung trước khi lưu.',
+              legacy_ai: 'Câu hỏi do AI dự phòng sinh.',
+              template: data.aiWarning || 'Dịch vụ AI không phản hồi, đây là câu hỏi mẫu nội bộ.'
+            };
+            note.textContent = labels[data.source] || '';
+            note.className = `text-xs mt-1 ${data.source === 'template' || data.source === 'module3_course' ? 'text-amber-700' : 'text-emerald-700'}`;
+          }
+        } else {
+          alert("Lỗi tạo câu hỏi: " + (data.message || "Không xác định"));
         }
         status.textContent = 'Đang sinh câu hỏi…';
         const res = await fetch('/api/lecturer/generate-questions', {
@@ -382,17 +408,28 @@
       btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang lưu...</span>`;
 
       try {
-        for (const { q, index } of unsaved) {
-          const payload = { subjectId, courseClassId, ...studioValidateQuestion(q, index + 1) };
-          const res = await fetch('/api/lecturer/create-question', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.success || !data.questionId)
-            throw new Error(`Câu ${index + 1}: ${data.message || `HTTP ${res.status}`}`);
-          q.bankId = data.questionId;
-          q.bankClassId = courseClassId;
+        // Map the UI edit fields (options / rubric) back to the fields the approval endpoint stores.
+        const questions = tempGeneratedQuestions.map(q => {
+          const out = { ...q };
+          if (Array.isArray(q.options)) {
+            ['option_A', 'option_B', 'option_C', 'option_D'].forEach((k, i) => { if (q.options[i] != null) out[k] = q.options[i]; });
+          }
+          if (q.correct_option && !q.correct_Option) out.correct_Option = q.correct_option;
+          if (q.type === 'essay' && q.rubric) out.key_Points = q.rubric;
+          return out;
+        });
+        const res = await fetch("/api/lecturer/approve-questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ subjectId, courseClassId, questions })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert(`Đã phê duyệt thành công ${data.addedCount} câu hỏi vào Ngân hàng Đề!`);
+          document.getElementById('aiResultCard').classList.add('hidden');
+          loadGroupedQuestionBank();
+        } else {
+          alert("Lỗi: " + (data.message || "Không thể phê duyệt câu hỏi"));
         }
         renderGeneratedQuestions(tempGeneratedQuestions);
         if (typeof loadGroupedQuestionBank === 'function') loadGroupedQuestionBank();
@@ -539,10 +576,27 @@
       const drawer = document.getElementById('studioMatrixDrawer');
       if (!drawer) return;
       drawer.classList.toggle('hidden');
-      const expanded = !drawer.classList.contains('hidden');
-      document.getElementById('btnToggleMatrix')?.setAttribute('aria-expanded', String(expanded));
-      if (expanded) document.getElementById('matrixDifficulty')?.focus();
-      else document.getElementById('btnToggleMatrix')?.focus();
+      if (!drawer.classList.contains('hidden')) loadMatrixSourceDocuments();
+    }
+
+    // Reference documents for AI question generation (none selected = course information only).
+    async function loadMatrixSourceDocuments() {
+      const box = document.getElementById('matrixDocBox');
+      const subjectId = parseInt(document.getElementById('matrixSubjectSelect')?.value);
+      if (!box) return;
+      if (!subjectId) { box.textContent = 'Chọn học phần trước.'; return; }
+      box.textContent = 'Đang tải tài liệu...';
+      try {
+        const res = await fetch(`/api/lecturer/subjects/${subjectId}/documents`);
+        const docs = res.ok ? await res.json() : [];
+        const usable = (Array.isArray(docs) ? docs : []).filter(d => d.aiReady || d.aiUploadable);
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+        box.innerHTML = usable.length
+          ? usable.map(d => `<label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="matrix-doc w-3.5 h-3.5" value="${Number(d.id)}"> ${esc(d.filename)}</label>`).join('')
+          : '<span class="text-slate-500">Học phần chưa có tài liệu PDF/DOCX (tải lên ở tab Tài liệu).</span>';
+      } catch (err) {
+        box.textContent = 'Không tải được tài liệu: ' + err.message;
+      }
     }
 
     function onStudioSubjectChanged(subId) {
@@ -563,8 +617,7 @@
       }
       const mSub = document.getElementById('matrixSubjectSelect');
       if (mSub) mSub.value = subId;
-      onStudioClassChanged(clsSelect?.value || '');
-      if (typeof loadStudioRubricDocuments === 'function') return loadStudioRubricDocuments();
+      if (!document.getElementById('studioMatrixDrawer')?.classList.contains('hidden')) loadMatrixSourceDocuments();
     }
 
     function onStudioClassChanged(classId) {

@@ -750,6 +750,12 @@
               <input type="hidden" id="matrixSubjectSelect" value="">
               <input type="hidden" id="matrixClassSelect" value="">
 
+              <div class="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1.5 mb-3">
+                <span class="font-bold text-slate-700">Tài liệu tham khảo cho AI (không bắt buộc)</span>
+                <p class="text-[11px] text-slate-500">Chọn tài liệu để câu hỏi bám nội dung tài liệu. Không chọn: AI sinh câu hỏi từ tên học phần và chủ đề trọng tâm.</p>
+                <div id="matrixDocBox" class="flex flex-wrap gap-3 text-slate-700"></div>
+                <p id="matrixSourceNote" class="text-xs mt-1"></p>
+              </div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label for="studioDocumentSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">Tài liệu tham chiếu (tùy chọn)</label>
@@ -1094,10 +1100,220 @@
                 <label for="docFileInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Tệp tài liệu đính kèm</label>
                 <input type="file" id="docFileInput" accept=".pdf,.txt,.docx,.pptx" required class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-ictu hover:file:bg-blue-100 cursor-pointer border border-slate-300 rounded-lg p-1 bg-white">
               </div>
-              <div class="flex justify-end">
-                <button type="submit" id="btnUploadDoc" class="ui-btn ui-btn-primary">
-                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-upload"></use></svg>
-                  <span>Tải lên &amp; trích xuất</span>
+            </div>
+
+            <div class="flex justify-end pt-2">
+              <button type="submit" id="btnUploadDoc" class="bg-ictu hover:bg-ictu-dark text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition flex items-center shadow-xs">
+                <i class="fa-solid fa-cloud-arrow-up mr-2"></i> Tải Lên & Trích Xuất Dữ Liệu
+              </button>
+            </div>
+          </form>
+
+          <div id="uploadStatusBox" class="mt-4 hidden p-4 rounded-lg text-sm"></div>
+        </div>
+        <div class="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+          <h3 class="text-base font-bold text-slate-800">Tạo câu hỏi từ tài liệu theo Rubric</h3>
+          <p class="text-xs text-slate-500">Chọn tài liệu đã trích xuất, bài đánh giá và các tiêu chí. Có thể chỉnh sửa câu hỏi và CLO trước khi duyệt.</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label>Tài liệu<select id="rubricDocumentSelect" class="block w-full border rounded p-2 mt-1"></select></label>
+            <label>Loại bài đánh giá<select id="rubricTargetKind" onchange="loadRubricTargets()" class="block w-full border rounded p-2 mt-1"><option value="assessment">Bài kiểm tra trên lớp</option><option value="home">Bài tập ở nhà</option></select></label>
+            <label>Bài đánh giá<select id="rubricTargetSelect" class="block w-full border rounded p-2 mt-1"></select></label>
+          </div>
+          <label class="block text-xs">Tiêu chí Rubric, mỗi dòng theo mẫu Tên tiêu chí | Số điểm
+            <textarea id="rubricCriteriaInput" rows="3" class="block w-full border rounded p-2 mt-1" placeholder="Kiến thức cơ bản | 4&#10;Vận dụng kiến thức | 6"></textarea>
+          </label>
+          <button onclick="generateLcmsRubricDraft()" class="px-4 py-2 bg-ictu text-white text-xs font-semibold rounded">Tạo bản nháp câu hỏi</button>
+          <div id="rubricDraftStatus" class="text-xs" role="status"></div>
+          <div id="rubricDraftQuestions" class="space-y-3"></div>
+          <button id="rubricApproveButton" onclick="approveLcmsRubricDraft()" class="hidden px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded">Duyệt và lưu câu hỏi</button>
+        </div>
+
+        <!-- RUBRIC AI (Module 3): generate -> edit -> validate -> approve. Used for AI grading. -->
+        <div id="aiRubricCard" class="bg-white p-6 rounded-xl border border-indigo-200 space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-indigo-950"><i class="fa-solid fa-robot mr-1.5 text-indigo-600"></i>Rubric AI để chấm bài</h3>
+              <p class="text-xs text-slate-500 mt-1">AI sinh rubric chi tiết (tiêu chí × mức điểm) từ đề bài và đáp án mẫu, bám theo tài liệu nếu chọn. Giảng viên sửa, kiểm tra rồi duyệt. Bài về nhà có rubric đã duyệt sẽ được AI chấm Đạt/Không đạt tự động (bài bị gắn cờ chờ giảng viên xem lại); bài trên lớp được AI gợi ý điểm để giảng viên xác nhận.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label>Loại bài đánh giá
+              <select id="aiRubricTargetKind" onchange="aiRubricLoadTargets()" class="block w-full border rounded p-2 mt-1">
+                <option value="home">Bài tập về nhà (Đạt / Không đạt)</option>
+                <option value="assessment">Bài kiểm tra trên lớp (chấm điểm)</option>
+              </select>
+            </label>
+            <label>Bài đánh giá
+              <select id="aiRubricTargetSelect" onchange="aiRubricLoadList()" class="block w-full border rounded p-2 mt-1"></select>
+            </label>
+          </div>
+          <label class="block text-xs">Đề bài / câu hỏi
+            <textarea id="aiRubricQuestion" rows="3" maxlength="2000" class="block w-full border rounded p-2 mt-1" placeholder="VD: Trình bày khái niệm giao dịch và 4 tính chất ACID, cho ví dụ minh họa."></textarea>
+          </label>
+          <label class="block text-xs">Đáp án mẫu / các ý chính cần có
+            <textarea id="aiRubricExpected" rows="3" maxlength="10000" class="block w-full border rounded p-2 mt-1" placeholder="VD: Giao dịch là đơn vị công việc nguyên tử... Atomicity, Consistency, Isolation, Durability... ví dụ chuyển tiền."></textarea>
+          </label>
+          <div class="text-xs">
+            <span class="font-semibold">Tài liệu tham khảo (không bắt buộc, tối đa 5)</span>
+            <div id="aiRubricDocs" class="mt-1 flex flex-wrap gap-3 text-slate-700"></div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="aiRubricGenerateBtn" onclick="aiRubricGenerate()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI sinh rubric</button>
+            <span id="aiRubricStatus" class="text-xs" role="status"></span>
+          </div>
+          <div id="aiRubricList" class="space-y-2 text-xs"></div>
+          <div id="aiRubricEditor" class="hidden space-y-3 border-t border-indigo-100 pt-4"></div>
+        </div>
+      </section>
+
+      <!-- ============================================================== -->
+      <!-- TAB 8: BÁO CÁO & PHỔ ĐIỂM (REPORTS) -->
+      <!-- ============================================================== -->
+      <section id="tab-reports" class="tab-content hidden space-y-6">
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-6 border-b border-slate-100 gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">Báo Cáo Điểm Số & Đánh Giá Chuẩn Đầu Ra (CLO)</h3>
+              <p class="text-xs text-slate-500">Tổng hợp kết quả ca thi, tỷ lệ đạt chuẩn đầu ra và hỗ trợ giảng viên phúc khảo</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="exportExcelScores(currentExamId || 1)" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-lg transition flex items-center shadow-xs" title="Tải file CSV (tương thích Excel) đầy đủ thang 10, thang 4, điểm chữ và điểm thành phần">
+                <i class="fa-solid fa-file-csv mr-1.5"></i> Xuất Bảng Điểm CSV
+              </button>
+              <button onclick="exportCloReport(currentExamId || 1)" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-3.5 py-2 rounded-lg transition flex items-center shadow-xs" title="Tải báo cáo phân tích tỷ lệ đạt từng chuẩn đầu ra CLO">
+                <i class="fa-solid fa-chart-pie mr-1.5"></i> Xuất Báo Cáo CLO
+              </button>
+              <button onclick="loadReport(currentExamId || 1)" class="text-xs bg-ictu-light hover:bg-blue-100 text-ictu font-semibold px-3.5 py-2 rounded-lg transition">
+                <i class="fa-solid fa-arrows-rotate mr-1"></i> Làm Mới
+              </button>
+            </div>
+          </div>
+
+          <!-- Class Attendance Banner -->
+          <div id="classAttendanceBanner" class="hidden mb-6 p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span class="text-xs font-bold uppercase text-ictu tracking-wider" id="reportClassCode">LỚP: CS301.01</span>
+              <h4 class="text-sm font-bold text-slate-800" id="reportClassName">Cơ sở dữ liệu & Hệ phân tán - Nhóm 01</h4>
+              <p class="text-xs text-slate-500 mt-0.5" id="reportClassTeacher">Giảng viên: TS. Nguyễn Văn A</p>
+            </div>
+            <div class="flex items-center space-x-4 text-xs font-medium">
+              <div>Sĩ số: <b id="attTotal">0</b></div>
+              <div class="text-emerald-700">Đã thi: <b id="attAttended">0</b> (<span id="attRate">0%</span>)</div>
+              <div class="text-rose-600">Vắng: <b id="attAbsent">0</b></div>
+            </div>
+          </div>
+
+          <div id="reportSummaryBox" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+
+          <!-- CLO Achievement Grid -->
+          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 mb-6">
+            <h4 class="text-xs font-bold text-slate-700 uppercase mb-3 flex items-center">
+              <i class="fa-solid fa-layer-group text-ictu mr-2"></i> Tỷ Lệ Đạt Chuẩn Đầu Ra Học Phần (CLO Matrix)
+            </h4>
+            <div id="cloAchievementGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center"></div>
+          </div>
+
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Bảng Điểm Chi Tiết & Nhận Xét Năng Lực</h4>
+          <div id="reportTableContainer" class="overflow-x-auto">
+            <table class="w-full text-left text-xs" id="reportTable">
+              <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 font-semibold">Mã SV</th>
+                  <th class="py-2.5 px-3 font-semibold">Họ Tên</th>
+                  <th class="py-2.5 px-3 font-semibold">Điểm Số</th>
+                  <th class="py-2.5 px-3 font-semibold">Cảnh Báo</th>
+                  <th class="py-2.5 px-3 font-semibold">Đánh Giá Năng Lực</th>
+                  <th class="py-2.5 px-3 text-right font-semibold">Thao Tác</th>
+                </tr>
+              </thead>
+              <tbody id="reportBody" class="divide-y divide-slate-100">
+                <tr><td colspan="6" class="py-6 text-center text-slate-400">Nhấn nút Tải dữ liệu để xem báo cáo.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================== -->
+      <!-- TAB 8: CÀI ĐẶT HỆ THỐNG & TÙY CHỌN -->
+      <!-- ============================================================== -->
+      <section id="tab-settings" class="tab-content hidden space-y-6">
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-800 uppercase flex items-center">
+                <i class="fa-solid fa-sliders text-ictu mr-2.5"></i> Cài Đặt Hệ Thống & Tùy Chọn Khảo Thí
+              </h3>
+              <p class="text-xs text-slate-500 mt-0.5">Tùy biến tài khoản cán bộ, giao diện hiển thị, quy chế thi phòng lab và các tham số kỹ thuật nâng cao</p>
+            </div>
+            <button onclick="saveSystemSettings()" class="bg-ictu hover:bg-ictu-dark text-white font-bold text-xs px-4 py-2 rounded-lg transition flex items-center shadow-xs self-start sm:self-auto">
+              <i class="fa-solid fa-floppy-disk mr-2"></i> Lưu Cấu Hình Hệ Thống
+            </button>
+          </div>
+
+          <!-- Horizontal Sub-Tabs -->
+          <div class="flex items-center space-x-1 border-b border-slate-200 text-xs overflow-x-auto">
+            <button onclick="switchSettingsSubTab('account')" id="setTabBtnAccount" class="px-4 py-2.5 font-bold border-b-2 border-ictu text-ictu transition flex items-center whitespace-nowrap">
+              <i class="fa-solid fa-user-tie mr-1.5"></i> Tài Khoản & Giảng Viên
+            </button>
+            <button onclick="switchSettingsSubTab('appearance')" id="setTabBtnAppearance" class="px-4 py-2.5 font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition flex items-center whitespace-nowrap">
+              <i class="fa-solid fa-palette mr-1.5"></i> Giao Diện & Hiển Thị
+            </button>
+            <button onclick="switchSettingsSubTab('policy')" id="setTabBtnPolicy" class="px-4 py-2.5 font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition flex items-center whitespace-nowrap">
+              <i class="fa-solid fa-clipboard-check mr-1.5"></i> Quy Chế Thi & Phòng Máy
+            </button>
+            <button onclick="switchSettingsSubTab('advanced')" id="setTabBtnAdvanced" class="px-4 py-2.5 font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition flex items-center whitespace-nowrap">
+              <i class="fa-solid fa-gears mr-1.5"></i> Chức Năng Nâng Cao & AI
+            </button>
+          </div>
+
+          <!-- SUB-TAB 1: TÀI KHOẢN & HỒ SƠ GIẢNG VIÊN -->
+          <div id="setSubTabAccount" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="md:col-span-2 bg-slate-50 p-5 rounded-xl border border-slate-200 space-y-4">
+              <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+                <div class="flex items-center space-x-2">
+                  <i class="fa-solid fa-id-card text-ictu"></i>
+                  <h4 class="text-xs font-bold text-slate-800 uppercase">Hồ Sơ Cán Bộ Giảng Viên ICTU</h4>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Đã xác thực Google</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Họ và tên cán bộ</label>
+                  <input type="text" id="settingLecturerName" value="TS. Nguyễn Văn A" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-ictu">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Email công vụ (@ictu.edu.vn)</label>
+                  <input type="email" id="settingLecturerEmail" value="gv_nguyenvana@ictu.edu.vn" readonly class="w-full px-3 py-2 border border-slate-300 bg-slate-100 rounded-lg text-xs font-medium text-slate-600 cursor-not-allowed">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Khoa đào tạo / Viện</label>
+                  <input type="text" id="settingLecturerDept" value="Khoa Công nghệ Thông tin" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-ictu">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Bộ môn chuyên trách</label>
+                  <input type="text" id="settingLecturerSubject" value="Bộ môn Khoa học Máy tính" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-ictu">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Học hàm / Học vị</label>
+                  <input type="text" id="settingLecturerTitle" value="Tiến sĩ (TS.)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-ictu">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Số điện thoại nội bộ / Hotline</label>
+                  <input type="text" id="settingLecturerPhone" value="0988.246.888" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-ictu">
+                </div>
+              </div>
+
+              <div class="pt-2 flex justify-end">
+                <button type="button" onclick="saveSystemSettings()" class="px-4 py-2 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition shadow-xs">
+                  Cập Nhật Hồ Sơ Cán Bộ
                 </button>
               </div>
             </form>
@@ -2142,6 +2358,7 @@ CLO: CLO1</pre>
   <script src="/js/studio-creator.js?v=2"></script>
   <script src="/js/monitoring.js?v=2"></script>
   <script src="/js/lcms-flows.js?v=2"></script>
+  <script src="/js/ai-rubrics.js?v=2"></script>
   <script src="/js/reports.js?v=2"></script>
   <script src="/js/app-init.js?v=2"></script>
 

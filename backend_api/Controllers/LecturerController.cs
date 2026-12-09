@@ -395,7 +395,8 @@ namespace backend_api.Controllers
         }
 
         [HttpPost("generate-questions")]
-        public async Task<IActionResult> GenerateQuestions([FromBody] GenerateMatrixDto dto)
+        public async Task<IActionResult> GenerateQuestions([FromBody] GenerateMatrixDto dto,
+            [FromServices] IModule3Client module3 = null!)
         {
             if (!await CanUseQuestionScope(dto.SubjectId, dto.CourseClassId)) return Forbid();
             var clos = (dto.CloDistribution ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -413,32 +414,64 @@ namespace backend_api.Controllers
             if (docId != null && !await _db.Documents.AnyAsync(doc => doc.SubjectId == subject.Id && doc.AiDocId == docId))
                 return NotFound(new { success = false, code = "DOCUMENT_NOT_FOUND", message = "Tài liệu AI không thuộc học phần đã chọn." });
 
-            var generated = await _aiClient.GenerateQuestionsAsync(subject.Name, docId, dto.NumMcq, dto.NumEssay,
-                dto.Difficulty, dto.TopicFocus?.Trim(), clos.Length == 0 ? null : string.Join(", ", clos));
-            var valid = (generated is { Success: true, Questions: not null } ? generated.Questions : [])
-                .Where(AiServiceClient.HasRequiredFields)
-                .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code?.Trim().ToUpperInvariant()))
-                .Where(q => docId == null || q.Source is "local_ai" or "primary")
-                .ToList();
-            var templates = (docId == null ? GenerateAcademicQuestions(subject, dto.Difficulty) : [])
-                .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code))
-                .OrderByDescending(q => !string.IsNullOrWhiteSpace(dto.TopicFocus) &&
-                    q.Question.Contains(dto.TopicFocus.Trim(), StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            var questions = valid.Concat(templates)
-                .DistinctBy(q => q.Question.Trim(), StringComparer.OrdinalIgnoreCase)
-                .GroupBy(q => q.Type)
-                .SelectMany(group => group.Take(group.Key switch
+            List<AiGeneratedQuestion> questions = new();
+            var source = "fallback";
+            string? aiWarning = null;
+
+            // 1. Module 3 exam matrix: reference documents when chosen, otherwise the course information only.
+            if (module3 != null)
+            {
+                var module3Result = await TryGenerateWithModule3Async(subject, dto, module3);
+                if (module3Result.Questions.Count > 0)
                 {
-                    "mcq" => dto.NumMcq,
-                    "essay" => dto.NumEssay,
-                    "code" => dto.NumCode,
-                    _ => 0
-                }))
-                .ToList();
+                    questions.AddRange(module3Result.Questions);
+                    source = module3Result.Grounded ? "module3_documents" : "module3_course";
+                }
+                else
+                {
+                    aiWarning = module3Result.Error;
+                }
+            }
+
+            if (questions.Count == 0)
+            {
+                var generated = await _aiClient.GenerateQuestionsAsync(subject.Name, docId, dto.NumMcq, dto.NumEssay,
+                    dto.Difficulty, dto.TopicFocus?.Trim(), clos.Length == 0 ? null : string.Join(", ", clos));
+                var valid = (generated is { Success: true, Questions: not null } ? generated.Questions : [])
+                    .Where(AiServiceClient.HasRequiredFields)
+                    .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code?.Trim().ToUpperInvariant()))
+                    .Where(q => docId == null || q.Source is "local_ai" or "primary")
+                    .ToList();
+                var templates = (docId == null ? GenerateAcademicQuestions(subject, dto.Difficulty) : [])
+                    .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code))
+                    .OrderByDescending(q => !string.IsNullOrWhiteSpace(dto.TopicFocus) &&
+                        q.Question.Contains(dto.TopicFocus.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                questions = valid.Concat(templates)
+                    .DistinctBy(q => q.Question.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .GroupBy(q => q.Type)
+                    .SelectMany(group => group.Take(group.Key switch
+                    {
+                        "mcq" => dto.NumMcq,
+                        "essay" => dto.NumEssay,
+                        "code" => dto.NumCode,
+                        _ => 0
+                    }))
+                    .ToList();
+                source = valid.Count > 0 ? "legacy_ai" : "template";
+            }
 
             if (questions.Count == 0)
                 return StatusCode(503, new { success = false, code = "NO_MATCHING_QUESTIONS", message = "Chưa có câu hợp lệ cho ma trận này. Hãy đổi cấu hình hoặc thêm câu hỏi từ ngân hàng." });
+
+            // The studio UI edits options / barem through `options` and `rubric`.
+            foreach (var q in questions)
+            {
+                if (q.Type == "mcq" && q.Options == null)
+                    q.Options = new List<string?> { q.Option_A, q.Option_B, q.Option_C, q.Option_D }
+                        .Where(o => o != null).Select(o => o!).ToList();
+                q.Rubric ??= q.Key_Points;
+            }
 
             return Ok(new
             {
@@ -446,6 +479,10 @@ namespace backend_api.Controllers
                 SubjectName = subject.Name,
                 Total = questions.Count,
                 Requested = dto.NumMcq + dto.NumEssay + dto.NumCode,
+                Source = source,
+                AiWarning = source == "template"
+                    ? $"Dịch vụ AI không phản hồi, đây là câu hỏi mẫu từ ngân hàng nội bộ. {aiWarning}".Trim()
+                    : null,
                 Questions = questions
             });
         }
@@ -2384,6 +2421,8 @@ namespace backend_api.Controllers
         public string? TopicFocus { get; set; }
         public string? CloDistribution { get; set; }
         public string? BloomDistribution { get; set; }
+        /// <summary>Local AcademicDocument ids used as reference material (empty = course information only).</summary>
+        public List<int>? DocumentIds { get; set; }
     }
 
     public class ApproveQuestionsDto
