@@ -1,0 +1,146 @@
+{
+  "id": "LCMS-DEMO-2026-11-v2",
+  "schemaVersion": 1,
+  "seedSource": "Development data seeded by backend_api/Program.cs when ICTU_HTTP_SMOKE=1",
+  "subjectId": 1,
+  "courseClassId": 1,
+  "accounts": {
+    "admin": "admin_lcms@ictu.edu.vn",
+    "lecturer": "gv_nguyenvana@ictu.edu.vn",
+    "lecturerOtherOwner": "gv_lethib@ictu.edu.vn",
+    "lecturerUnassigned": "gv_tranvanc@ictu.edu.vn",
+    "student": "dtc205122001@ictu.edu.vn",
+    "studentCode": "DTC205122001",
+    "studentOther": "dtc205122002@ms.ictu.edu.vn",
+    "studentOtherCode": "DTC205122002",
+    "unknown": "unregistered@ictu.edu.vn"
+  },
+  "scopes": {
+    "otherSubjectId": 2,
+    "otherOwnerClassId": 2,
+    "sameOwnerOtherClassId": 3
+  },
+  "additionalClass": {
+    "classCode": "CS301.02",
+    "className": "Synthetic second group of the primary subject"
+  },
+  "scopeExam": {
+    "title": "Second-subject scoped assessment",
+    "durationMinutes": 20,
+    "isFinalExam": false,
+    "examMode": "monitoring"
+  },
+  "exams": [
+    {
+      "key": "regular",
+      "title": "Browser regular assessment",
+      "durationMinutes": 40,
+      "isFinalExam": false,
+      "examMode": "monitoring"
+    },
+    {
+      "key": "quiz",
+      "title": "Browser 15-minute quiz",
+      "durationMinutes": 15,
+      "isFinalExam": false,
+      "examMode": "kiosk"
+    },
+    {
+      "key": "final",
+      "title": "Browser final examination",
+      "durationMinutes": 60,
+      "isFinalExam": true,
+      "examMode": "kiosk"
+    }
+  ],
+  "homeAssignments": {
+    "grading": {
+      "title": "Isolated demo smoke assignment",
+      "format": "ShortAnswer",
+      "passThreshold": 60,
+      "maxRetakeCount": 2,
+      "newQuestions": [
+        {
+          "type": "essay",
+          "questionText": "Explain database normalization",
+          "keyPoints": "Definition: 5 points. Example: 5 points."
+        }
+      ]
+    },
+    "mixed": {
+      "title": "Browser multi-question homework",
+      "format": "Quiz",
+      "newQuestions": [
+        {
+          "type": "mcq",
+          "questionText": "Select the correct option",
+          "optionA": "Correct",
+          "optionB": "Wrong B",
+          "optionC": "Wrong C",
+          "optionD": "Wrong D",
+          "correctOption": "A"
+        },
+        {
+          "type": "essay",
+          "questionText": "Explain one database concept",
+          "keyPoints": "Correct concept and definition: 3 points. Explanation with an example: 2 points."
+        },
+        {
+          "type": "code",
+          "questionText": "Write a simple SQL query",
+          "programmingLanguage": "sql",
+          "starterCode": "SELECT "
+        }
+      ]
+    },
+    "otherSubject": {
+      "title": "Second-subject access control homework",
+      "format": "Quiz",
+      "newQuestions": [
+        {
+          "type": "mcq",
+          "questionText": "Which data operation reads records?",
+          "optionA": "SELECT",
+          "optionB": "DROP",
+          "optionC": "DELETE",
+          "optionD": "TRUNCATE",
+          "correctOption": "A"
+        }
+      ]
+    }
+  },
+  "document": {
+    "fileName": "demo-rubric.txt",
+    "text": "Mô hình dữ liệu quan hệ có các bảng và khoá chính. Ràng buộc toàn vẹn giúp duy trì tính chính xác. Truy vấn SQL cho phép lọc và tổng hợp bản ghi. Giao dịch dữ liệu đảm bảo tính nhất quán khi nhiều người dùng thao tác.",
+    "rubricCriteria": [
+      { "title": "Mô hình dữ liệu", "points": 2.5 },
+      { "title": "Ràng buộc toàn vẹn", "points": 2.5 },
+      { "title": "Truy vấn SQL", "points": 2.5 },
+      { "title": "Giao dịch dữ liệu", "points": 2.5 }
+    ]
+  },
+  "expected": {
+    "emptyAssignmentStatus": 400,
+    "emptyAssignmentCode": "VALIDATION",
+    "regularAssignmentQuestionCount": 1,
+    "mixedAssignmentQuestionCount": 3,
+    "firstSubmissionResult": "Pending",
+    "firstGradeResult": "Fail",
+    "secondGradeResult": "Pass",
+    "rubricQuestionCount": 4,
+    "otherSubjectAssignmentQuestionCount": 1,
+    "examOtpDigits": 6
+  },
+  "scenarios": [
+    { "id": "AUTH-01", "suite": "AuthenticatedDemoSmoke", "expected": "Unknown login 403, lecturer/student session roles and ownership enforced" },
+    { "id": "ASSESS-01", "suite": "AuthenticatedDemoSmoke", "expected": "Three class exams are initially closed and opening each issues a valid 6-digit OTP" },
+    { "id": "HOME-01", "suite": "AuthenticatedDemoSmoke", "expected": "Description-only or explicitly empty-question homework returns HTTP 400 VALIDATION" },
+    { "id": "HOME-02", "suite": "AuthenticatedDemoSmoke", "expected": "Question-bearing homework persists; student submission and lecturer retake grading survive restart" },
+    { "id": "RUBRIC-01", "suite": "AuthenticatedDemoSmoke", "expected": "Four question drafts from synthetic document and rubric survive restart until lecturer approval" },
+    { "id": "BROWSER-01", "suite": "BrowserDemoSmoke", "expected": "Lecturer AI draft offers editable MCQ A-D, correct answer and essay rubric" },
+    { "id": "BROWSER-02", "suite": "BrowserDemoSmoke", "expected": "Student sees three exams, submits MCQ/essay/code homework and joins an exam using OTP" },
+    { "id": "AUTH-02", "suite": "AuthenticatedDemoSmoke", "expected": "Second and unassigned lecturers see only owned subjects; student identities and enrollments remain isolated" },
+    { "id": "SCOPE-01", "suite": "AuthenticatedDemoSmoke", "expected": "Second lecturer alone can publish homework and exam in subject 2/class 2, with OTP protected by ownership" },
+    { "id": "SCOPE-02", "suite": "AuthenticatedDemoSmoke", "expected": "Student from class 1 alone cannot read class 2 homework/exams; student submissions remain private across accounts and server restart" }
+  ]
+}

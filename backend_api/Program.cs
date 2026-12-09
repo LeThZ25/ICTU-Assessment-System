@@ -3,30 +3,181 @@ using backend_api.Data;
 using backend_api.Hubs;
 using backend_api.Services;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+
+// Database maintenance runs without starting a web server or opening the live DB.
+if (args.Length >= 1 && args[0] is "--db-backup" or "--db-restore")
+{
+    if (args[0] == "--db-backup" && args.Length == 3)
+    {
+        SqliteDatabaseMaintenance.Backup(args[1], args[2]);
+        Console.WriteLine($"Verified SQLite backup: {Path.GetFullPath(args[2])}");
+        return;
+    }
+    if (args[0] == "--db-restore" && (args.Length == 3 || (args.Length == 4 && args[3] == "--overwrite")))
+    {
+        var preserved = SqliteDatabaseMaintenance.Restore(args[1], args[2], args.Length == 4);
+        Console.WriteLine($"Verified SQLite restore: {Path.GetFullPath(args[2])}");
+        if (preserved != null) Console.WriteLine($"Previous database preserved: {preserved}");
+        return;
+    }
+    throw new ArgumentException("Usage: --db-backup <database.db> <backup.db> | --db-restore <backup.db> <database.db> [--overwrite]");
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add Database Context (SQLite)
-var dbPath = Path.Combine(AppContext.BaseDirectory, "ictu_exam.db");
+var configuredDbPath = builder.Configuration["Database:Path"];
+var dbPath = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDbPath) ? "ictu_exam.db" : configuredDbPath,
+    AppContext.BaseDirectory);
+var sqliteConnectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+{
+    DataSource = dbPath,
+    DefaultTimeout = 30,
+    ForeignKeys = true
+}.ToString();
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite($"Data Source={dbPath}"));
+    options.UseSqlite(sqliteConnectionString));
 
 // Add AI Service Client
 builder.Services.AddHttpClient<IAiServiceClient, AiServiceClient>();
+// Module 3 (Render): rubrics, rubric-based grading, question matrix. No local fallback for these.
+builder.Services.AddHttpClient<IModule3Client, Module3Client>();
+builder.Services.AddScoped<HomeworkAiGrader>();
+builder.Services.AddSingleton<HomeworkAiGradingQueue>();
+builder.Services.AddHostedService<HomeworkAiGradingWorker>();
 
 // Add SignalR
 builder.Services.AddSignalR();
 
+// Add MemoryCache for Rubric drafts (LCMS Section 8)
+builder.Services.AddMemoryCache();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("password-login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "ICTU.Auth.Session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(4);
+        options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
+        options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var idText = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var email = context.Principal?.FindFirstValue(ClaimTypes.Email);
+            var role = context.Principal?.FindFirstValue(ClaimTypes.Role);
+            var passwordVersion = context.Principal?.FindFirstValue("PasswordVersion");
+            var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+            if (!int.TryParse(idText, out var id) || string.IsNullOrWhiteSpace(email) ||
+                !await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.IsActive &&
+                    u.Email == email && u.Role == role &&
+                    (passwordVersion == null || u.PasswordVersion == passwordVersion)))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
+    })
+    .AddOpenIdConnect("Google", options =>
+    {
+        options.Authority = "https://accounts.google.com";
+        options.ClientId = builder.Configuration["Authentication:Google:ClientId"] ?? "not-configured";
+        options.ClientSecret = builder.Configuration["Authentication:Google:ClientSecret"] ?? "not-configured";
+        options.CallbackPath = "/signin-google";
+        options.ResponseType = "code";
+        options.UsePkce = true;
+        options.SaveTokens = false;
+        options.Scope.Add("email");
+        options.TokenValidationParameters.ValidateIssuer = true;
+        options.Events = new OpenIdConnectEvents
+        {
+            OnRedirectToIdentityProvider = context =>
+            {
+                context.ProtocolMessage.LoginHint = context.Properties.GetParameter<string>("login_hint");
+                var prompt = context.Properties.GetParameter<string>("prompt");
+                if (prompt != null) context.ProtocolMessage.Prompt = prompt;
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = async context =>
+            {
+                if (!string.Equals(context.Principal?.FindFirst("email_verified")?.Value, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Fail("Google email has not been verified.");
+                    return;
+                }
+                await backend_api.Services.SsoIdentityMapper.ValidateAndMapAsync(context, "Google", "@ictu.edu.vn");
+            },
+            OnRemoteFailure = context =>
+            {
+                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Authentication.Google").LogWarning("Google SSO failed: {Failure}", context.Failure?.Message);
+                var destination = context.Properties?.RedirectUri?.StartsWith("/admin.html", StringComparison.Ordinal) == true
+                    ? "/admin.html?authError=sso" : "/index.html?authError=sso";
+                context.Response.Redirect(destination);
+                context.HandleResponse();
+                return Task.CompletedTask;
+            }
+        };
+    })
+    .AddOpenIdConnect("Microsoft", options =>
+    {
+        var tenantId = builder.Configuration["Authentication:Microsoft:TenantId"];
+        options.Authority = $"https://login.microsoftonline.com/{(Guid.TryParse(tenantId, out _) ? tenantId : "00000000-0000-0000-0000-000000000000")}/v2.0";
+        options.ClientId = builder.Configuration["Authentication:Microsoft:ClientId"] ?? "not-configured";
+        options.ClientSecret = builder.Configuration["Authentication:Microsoft:ClientSecret"] ?? "not-configured";
+        options.CallbackPath = "/signin-microsoft";
+        options.ResponseType = "code";
+        options.UsePkce = true;
+        options.SaveTokens = false;
+        options.TokenValidationParameters.ValidateIssuer = true;
+        options.Events = new OpenIdConnectEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (!string.Equals(context.Principal?.FindFirst("tid")?.Value, tenantId, StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Fail("Microsoft tenant does not match configuration.");
+                    return;
+                }
+                await backend_api.Services.SsoIdentityMapper.ValidateAndMapAsync(context, "Microsoft", "@ms.ictu.edu.vn");
+            },
+            OnRemoteFailure = context =>
+            {
+                context.Response.Redirect("/student_web.html?authError=sso");
+                context.HandleResponse();
+                return Task.CompletedTask;
+            }
+        };
+    });
+builder.Services.AddAuthorization();
+
+// The disposable HTTP smoke server uses a writable keyring under its isolated publish directory.
+if (builder.Configuration["ICTU_HTTP_SMOKE"] == "1")
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "smoke-keys")));
+
 // Add CORS
 builder.Services.AddCors(options =>
 {
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
     options.AddDefaultPolicy(policy =>
     {
-        policy.AllowAnyHeader()
-              .AllowAnyMethod()
-              .SetIsOriginAllowed(origin => true)
-              .AllowCredentials();
+        if (allowedOrigins.Length > 0)
+            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     });
 });
 
@@ -38,6 +189,8 @@ builder.Services.AddControllers()
     });
 
 var app = builder.Build();
+if (builder.Configuration["ICTU_HTTP_SMOKE"] == "1")
+    Console.WriteLine($"HTTP smoke Data Protection: {app.Services.GetRequiredService<IDataProtectionProvider>().GetType().FullName}");
 
 // Global Exception Handler -> Guarantees JSON response, NEVER raw HTML or text
 app.UseExceptionHandler(errorApp =>
@@ -47,8 +200,8 @@ app.UseExceptionHandler(errorApp =>
         context.Response.StatusCode = 500;
         context.Response.ContentType = "application/json";
         var feature = context.Features.Get<IExceptionHandlerPathFeature>();
-        var errMsg = feature?.Error?.Message ?? "Lỗi xử lý yêu cầu hệ thống.";
-        await context.Response.WriteAsJsonAsync(new { success = false, message = errMsg });
+        app.Logger.LogError(feature?.Error, "Unhandled API error at {Path}", context.Request.Path);
+        await context.Response.WriteAsJsonAsync(new { success = false, message = "Lỗi xử lý yêu cầu hệ thống." });
     });
 });
 
@@ -56,266 +209,17 @@ app.UseExceptionHandler(errorApp =>
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.EnsureCreated();
+    SqliteSchemaVersioning.Migrate(db, app.Environment.IsDevelopment());
 
-    // Vá M7: Bật WAL mode để tránh lỗi "database is locked" khi GV+SV truy cập đồng thời
-    try { db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;"); }
-    catch { /* WAL không hỗ trợ trên một số nền tảng — fallback journal_mode mặc định */ }
+    // Explicit administrator configuration applies to every environment and precedes optional demo data.
+    AdminBootstrap.EnsureConfiguredAccount(db, app.Configuration["Admin:BootstrapEmail"],
+        app.Configuration["Admin:BootstrapPassword"]);
 
-    // Auto-create Users table if DB existed before
     try
     {
-        db.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS ""Users"" (
-                ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Users"" PRIMARY KEY AUTOINCREMENT,
-                ""Email"" TEXT NOT NULL,
-                ""FullName"" TEXT NOT NULL,
-                ""Role"" TEXT NOT NULL,
-                ""StudentCode"" TEXT NULL,
-                ""AuthProvider"" TEXT NOT NULL,
-                ""Department"" TEXT NOT NULL,
-                ""CreatedAt"" TEXT NOT NULL
-            );
-        ");
-
-        // Safe migration for CloCode and BloomLevel in Questions table (check before altering to avoid console errors)
-        try
-        {
-            var conn = db.Database.GetDbConnection();
-            if (conn.State != System.Data.ConnectionState.Open)
-                conn.Open();
-
-            var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Questions\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    existingCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!existingCols.Contains("CloCode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"CloCode\" TEXT DEFAULT 'CLO1';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("BloomLevel"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"BloomLevel\" TEXT DEFAULT 'Thông hiểu';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("CourseClassId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"CourseClassId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("ProgrammingLanguage"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"ProgrammingLanguage\" TEXT DEFAULT 'sql';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("StarterCode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"StarterCode\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("TestCasesJson"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"TestCasesJson\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for ExamAnswers table (CodeAnswer, LecturerScore, LecturerComment)
-            var answerCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"ExamAnswers\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    answerCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!answerCols.Contains("CodeAnswer"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"CodeAnswer\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!answerCols.Contains("LecturerScore"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"LecturerScore\" REAL NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!answerCols.Contains("LecturerComment"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"LecturerComment\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for ExamSessions table (OriginalScore, LecturerFeedback, ReviewedBy, ReviewedAt)
-            var sessionCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"ExamSessions\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    sessionCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!sessionCols.Contains("OriginalScore"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"OriginalScore\" REAL NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("LecturerFeedback"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"LecturerFeedback\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("ReviewedBy"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"ReviewedBy\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("ReviewedAt"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"ReviewedAt\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for CourseClasses schedule columns
-            var classCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"CourseClasses\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    classCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!classCols.Contains("DayOfWeek"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"DayOfWeek\" TEXT DEFAULT 'Thứ Tư';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("Shift"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"Shift\" TEXT DEFAULT 'Tiết 1-3 (07:00 - 09:25)';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("ScheduleDescription"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"ScheduleDescription\" TEXT DEFAULT 'Thứ Tư • Tiết 1-3 • Lab 302-C1';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("LearningMode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"LearningMode\" TEXT DEFAULT 'Thực hành phòng Lab';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for CourseClassId in Exams table
-            var examCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Exams\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    examCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!examCols.Contains("CourseClassId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Exams\" ADD COLUMN \"CourseClassId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for Users table (Title)
-            var userCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Users\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    userCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!userCols.Contains("Title"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Users\" ADD COLUMN \"Title\" TEXT DEFAULT 'Giảng viên';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Create CourseClasses table if not exists
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = @"
-                    CREATE TABLE IF NOT EXISTS ""CourseClasses"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_CourseClasses"" PRIMARY KEY AUTOINCREMENT,
-                        ""ClassCode"" TEXT NOT NULL,
-                        ""ClassName"" TEXT NOT NULL,
-                        ""SubjectId"" INTEGER NOT NULL,
-                        ""LecturerName"" TEXT NOT NULL,
-                        ""LecturerEmail"" TEXT NOT NULL,
-                        ""Semester"" TEXT NOT NULL,
-                        ""AcademicYear"" TEXT NOT NULL,
-                        ""Room"" TEXT NOT NULL,
-                        ""CreatedAt"" TEXT NOT NULL,
-                        CONSTRAINT ""FK_CourseClasses_Subjects_SubjectId"" FOREIGN KEY (""SubjectId"") REFERENCES ""Subjects"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE TABLE IF NOT EXISTS ""ClassEnrollments"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ClassEnrollments"" PRIMARY KEY AUTOINCREMENT,
-                        ""CourseClassId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""StudentName"" TEXT NOT NULL,
-                        ""AdministrativeClass"" TEXT NOT NULL,
-                        ""StudentEmail"" TEXT NOT NULL,
-                        ""EnrolledAt"" TEXT NOT NULL,
-                        CONSTRAINT ""FK_ClassEnrollments_CourseClasses_CourseClassId"" FOREIGN KEY (""CourseClassId"") REFERENCES ""CourseClasses"" (""Id"") ON DELETE CASCADE
-                    );
-                ";
-                cmd.ExecuteNonQuery();
-            }
-        }
-        catch { }
-
-        // Seed default course classes if empty
-        if (!db.CourseClasses.Any())
+        // Demo enrollments must never be provisioned in a production database.
+        if (app.Environment.IsDevelopment() && !db.CourseClasses.Any() &&
+            db.Subjects.Any(subject => subject.Id == 1) && db.Subjects.Any(subject => subject.Id == 2))
         {
             var c1 = new backend_api.Models.CourseClass
             {
@@ -384,14 +288,31 @@ using (var scope = app.Services.CreateScope())
             }
         }
 
-        // Seed default user accounts if empty
-        if (!db.Users.Any())
+        // Provision missing demo identities on developer workstations, including older databases.
+        if (app.Environment.IsDevelopment())
         {
-            db.Users.AddRange(
+            var demoAccounts = new[]
+            {
                 new backend_api.Models.UserAccount
                 {
                     Email = "gv_nguyenvana@ictu.edu.vn",
                     FullName = "TS. Nguyễn Văn A (Giảng viên)",
+                    Role = "Lecturer",
+                    AuthProvider = "Google",
+                    Department = "Khoa Công nghệ Thông tin - ICTU"
+                },
+                new backend_api.Models.UserAccount
+                {
+                    Email = "gv_lethib@ictu.edu.vn",
+                    FullName = "ThS. Lê Thị B",
+                    Role = "Lecturer",
+                    AuthProvider = "Google",
+                    Department = "Khoa Công nghệ Thông tin - ICTU"
+                },
+                new backend_api.Models.UserAccount
+                {
+                    Email = "gv_tranvanc@ictu.edu.vn",
+                    FullName = "TS. Trần Văn C",
                     Role = "Lecturer",
                     AuthProvider = "Google",
                     Department = "Khoa Công nghệ Thông tin - ICTU"
@@ -413,12 +334,102 @@ using (var scope = app.Services.CreateScope())
                     StudentCode = "DTC205122002",
                     AuthProvider = "Microsoft",
                     Department = "Lớp K20-CNTT"
+                },
+                new backend_api.Models.UserAccount
+                {
+                    Email = "admin_lcms@ictu.edu.vn",
+                    FullName = "Quản trị viên LCMS (demo)",
+                    Role = "Admin",
+                    AuthProvider = "Google",
+                    Department = "Quản trị hệ thống"
                 }
-            );
-            db.SaveChanges();
+            };
+            var existingEmails = db.Users.Select(u => u.Email.ToUpper()).ToHashSet();
+            var missingAccounts = demoAccounts
+                .Where(u => !existingEmails.Contains(u.Email.ToUpperInvariant())).ToList();
+            if (missingAccounts.Count > 0)
+            {
+                db.Users.AddRange(missingAccounts);
+                db.SaveChanges();
+            }
+
+            if (builder.Configuration["ICTU_HTTP_SMOKE"] != "1" && !db.Documents.Any())
+            {
+                var demoDocs = new (int SubjectId, string Filename, string Content)[]
+                {
+                    (1, "Bai_giang_CS301_CSDL_va_He_phan_tan.txt", """
+                    BÀI GIẢNG HỌC PHẦN CS301: CƠ SỞ DỮ LIỆU & HỆ PHÂN TÁN (ICTU)
+
+                    1. Chuẩn đầu ra học phần (CLO) và lộ trình ôn tập
+                    - CLO1 (Kiến thức nền tảng & Thiết kế CSDL): Nắm vững mô hình thực thể - liên kết (ERD), đại số quan hệ, phụ thuộc hàm, khóa chính / siêu khóa và quy trình chuẩn hóa lược đồ quan hệ từ 1NF đến 2NF, 3NF và BCNF.
+                    - CLO2 (Ngôn ngữ SQL & Tối ưu hóa truy vấn): Thành thạo câu lệnh SELECT kết hợp JOIN nhiều bảng, GROUP BY - HAVING, truy vấn con (Subquery), chế độ xem (View) và kỹ thuật đánh chỉ mục B-Tree Index để giảm chi phí quét toàn bảng (Full Table Scan).
+                    - CLO3 (Giao dịch, Kiểm soát tương thời & CSDL phân tán): Hiểu và vận dụng 4 thuộc tính ACID của Transaction, các mức cô lập giao dịch (Isolation Levels), giao thức khóa hai pha (Two-Phase Locking - 2PL), phát hiện/xử lý khóa chết (Deadlock), phân mảnh dữ liệu (Sharding), nhân bản (Replication) và định lý CAP trong hệ phân tán.
+                    Lộ trình ôn tập đề xuất: Tuần 1-2 ôn ERD và bài tập chuẩn hóa 2NF/3NF; Tuần 3 luyện viết truy vấn SQL và phân tích Execution Plan với B-Tree Index; Tuần 4 ôn Transaction ACID, 2PL và kiến trúc CSDL phân tán.
+
+                    2. Chuẩn hóa cơ sở dữ liệu quan hệ (1NF, 2NF, 3NF, BCNF)
+                    - Dạng chuẩn 1 (1NF): Mọi thuộc tính trong bảng chỉ chứa giá trị nguyên tố (atomic), không có thuộc tính đa trị hay nhóm lặp.
+                    - Dạng chuẩn 2 (2NF): Lược đồ đã đạt 1NF và mọi thuộc tính không khóa đều phụ thuộc hàm ĐẦY ĐỦ vào khóa chính. Cách nhận biết vi phạm 2NF: xảy ra khi bảng có khóa chính ghép (ví dụ: MaSV, MaHP) mà một thuộc tính không khóa (ví dụ: TenSV) chỉ phụ thuộc vào một phần của khóa ghép (MaSV -> TenSV), gọi là phụ thuộc bộ phận (partial dependency).
+                    - Dạng chuẩn 3 (3NF): Lược đồ đã đạt 2NF và không có thuộc tính không khóa nào phụ thuộc hàm BẮC CẦU (transitive dependency) vào khóa chính. Nghĩa là không tồn tại chuỗi X -> Y -> Z trong đó X là khóa chính, Y không phải siêu khóa và Z là thuộc tính không khóa (ví dụ: MaSV -> MaLop và MaLop -> TenKhoa).
+                    - Điểm phân biệt cốt lõi giữa 2NF và 3NF: 2NF loại bỏ phụ thuộc hàm bộ phận vào một phần của khóa chính ghép, còn 3NF loại bỏ phụ thuộc hàm bắc cầu giữa các thuộc tính không khóa.
+                    - Dạng chuẩn Boyce-Codd (BCNF): Mạnh hơn 3NF; với mọi phụ thuộc hàm không tầm thường X -> Y thì vế trái X bắt buộc phải là một siêu khóa.
+
+                    3. Giao dịch (Transaction) và 4 thuộc tính ACID
+                    Giao dịch (Transaction) là một đơn vị công việc logic gồm một chuỗi các thao tác đọc/ghi CSDL. Để đảm bảo an toàn và toàn vẹn dữ liệu, mọi hệ quản trị CSDL quan hệ tuân thủ 4 thuộc tính ACID:
+                    - Atomicity (Tính nguyên tố): Giao dịch được thực hiện "tất cả hoặc không gì cả" (All-or-Nothing). Nếu bất kỳ bước nào gặp lỗi, toàn bộ thay đổi trước đó phải được hoàn tác (ROLLBACK); chỉ khi mọi bước thành công mới xác nhận (COMMIT). Ví dụ thực tế: Chuyển 500.000đ từ tài khoản A sang tài khoản B gồm 2 bước (trừ tiền A và cộng tiền B); nếu trừ A xong mà hệ thống lỗi trước khi cộng B thì phải ROLLBACK để A không bị mất tiền.
+                    - Consistency (Tính nhất quán): Giao dịch luôn đưa CSDL từ một trạng thái hợp lệ này sang một trạng thái hợp lệ khác, bảo toàn mọi ràng buộc toàn vẹn (khóa ngoại, CHECK số dư >= 0, tổng tiền bảo toàn). Ví dụ: Tổng số dư của A và B trước và sau giao dịch chuyển khoản không đổi.
+                    - Isolation (Tính cô lập): Nhiều giao dịch chạy đồng thời không được gây nhiễu loạn dữ liệu trung gian của nhau (tránh Dirty Read, Non-repeatable Read, Phantom Read). Các mức cô lập chuẩn SQL gồm: Read Uncommitted, Read Committed, Repeatable Read và Serializable.
+                    - Durability (Tính bền vững): Sau khi giao dịch đã COMMIT thành công, kết quả thay đổi được lưu trữ bền vững (nhờ cơ chế Write-Ahead Logging - WAL) ngay cả khi mất điện hay sập máy chủ ngay sau đó.
+
+                    4. Kiểm soát tương thời, SQL Index và Hệ CSDL phân tán
+                    - Giao thức khóa hai pha (Two-Phase Locking - 2PL): Gồm pha phát triển (Growing phase - chỉ xin thêm khóa S/X, không nhả khóa) và pha thu hẹp (Shrinking phase - bắt đầu nhả khóa và không được xin thêm khóa mới), đảm bảo tính khả tuần tự xung đột (conflict serializability).
+                    - Chỉ mục B-Tree Index trong SQL: Tăng tốc tìm kiếm điều kiện WHERE, JOIN và ORDER BY từ O(N) xuống O(log N), nhưng làm tăng chi phí ghi (INSERT/UPDATE/DELETE) nên ưu tiên đánh index trên các cột có độ chọn lọc (selectivity) cao.
+                    - Định lý CAP trong hệ phân tán: Một hệ thống phân tán khi xảy ra phân vùng mạng (Partition tolerance - P) cần cân nhắc đánh đổi giữa Tính nhất quán tức thời (Consistency - C) và Tính sẵn sàng cao (Availability - A).
+                    """),
+                    (2, "Bai_giang_AI402_Tri_tue_nhan_tao_va_RAG.txt", """
+                    BÀI GIẢNG HỌC PHẦN AI402: TRÍ TUỆ NHÂN TẠO VÀ ỨNG DỤNG (ICTU)
+
+                    1. Chuẩn đầu ra học phần (CLO)
+                    - CLO1: Trình bày được nền tảng Học máy, Mô hình ngôn ngữ lớn (Large Language Models - LLM), cơ chế biểu diễn văn bản bằng Vector Embedding và độ đo tương đồng Cosine.
+                    - CLO2: Thiết kế và triển khai quy trình Retrieval-Augmented Generation (RAG) gồm trích xuất văn bản, phân đoạn (chunking có gối chồng overlap), lập chỉ mục trên cơ sở dữ liệu vector ChromaDB và sinh câu trả lời bám ngữ cảnh.
+                    - CLO3: Xây dựng tác tử AI (AI Agent) phục vụ giáo dục (sinh câu hỏi theo thang Bloom, sinh Rubric đánh giá, chấm bài tự động kèm kiểm định đầu ra và phòng chống Prompt Injection).
+
+                    2. Kiến trúc RAG (Retrieval-Augmented Generation)
+                    - Vấn đề của LLM thuần túy: Dễ sinh ảo giác (hallucination - bịa thông tin nghe có vẻ hợp lý) và không nắm được tài liệu nội bộ/giáo trình riêng của từng học phần.
+                    - Giải pháp RAG: Trước khi gọi LLM, hệ thống chuyển câu hỏi của người dùng thành vector (embedding), truy vấn Top-K đoạn văn bản (chunks) gần nhất trong ChromaDB vượt ngưỡng tương đồng (similarity threshold), rồi ghép các đoạn đó làm ngữ cảnh tham chiếu (Reference Context) bắt buộc LLM chỉ trả lời dựa trên tài liệu được cung cấp.
+                    - Khi không có đoạn văn bản nào đạt ngưỡng tương đồng (insufficient context), hệ thống từ chối suy diễn và thông báo rõ tài liệu không đủ thông tin thay vì tự bịa câu trả lời.
+
+                    3. Tác tử AI Đánh giá Học tập và An toàn Hệ thống
+                    - Sinh Rubric và chấm bài: Rubric cần có các tiêu chí độc lập, mức điểm rõ ràng và mô tả quan sát được. Khi phát hiện dấu hiệu bất thường như nghi ngờ chèn lệnh (prompt injection) hoặc bài nộp không đọc được, AI gắn cờ (needs_review) để giảng viên xem xét quyết định cuối cùng.
+                    """)
+                };
+
+                foreach (var item in demoDocs)
+                {
+                    if (!db.Subjects.Any(s => s.Id == item.SubjectId)) continue;
+                    var storageDir = Path.Combine(app.Environment.ContentRootPath, "storage", "subjects", item.SubjectId.ToString());
+                    Directory.CreateDirectory(storageDir);
+                    var filePath = Path.Combine(storageDir, item.Filename);
+                    var cleanText = item.Content.Trim();
+                    File.WriteAllText(filePath, cleanText, System.Text.Encoding.UTF8);
+                    var fi = new FileInfo(filePath);
+                    db.Documents.Add(new backend_api.Models.AcademicDocument
+                    {
+                        SubjectId = item.SubjectId,
+                        Filename = item.Filename,
+                        FilePath = filePath,
+                        FileType = "txt",
+                        FileSize = fi.Length,
+                        WordCount = cleanText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length,
+                        ExtractedContentText = cleanText,
+                        ExtractStatus = "Extracted",
+                        UploadedAt = DateTime.UtcNow
+                    });
+                }
+                db.SaveChanges();
+            }
         }
     }
-    catch (Exception ex)
+    catch (Exception ex) when (app.Environment.IsDevelopment())
     {
         Console.WriteLine($"[DB Init Warning] {ex.Message}");
     }
@@ -426,9 +437,20 @@ using (var scope = app.Services.CreateScope())
 
 app.UseCors();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var name = context.File.Name;
+        if (name.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+            name is "auth.js" or "admin.js" or "app-init.js")
+            context.Context.Response.Headers.CacheControl = "no-cache";
+    }
+});
 
 app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -441,4 +463,8 @@ Console.WriteLine($" Database: {Path.GetFullPath(dbPath)}");
 Console.WriteLine(" SignalR Hub: /examHub                           ");
 Console.WriteLine("=================================================");
 
-app.Run("http://0.0.0.0:5000");
+// Keep the local Development default while honoring explicit test/deployment bindings.
+if (app.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+    app.Run("http://127.0.0.1:5000");
+else app.Run();

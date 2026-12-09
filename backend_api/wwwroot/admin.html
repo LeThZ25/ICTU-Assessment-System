@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị Hệ thống LCMS · ICTU</title>
+  <link rel="stylesheet" href="/css/admin.css?v=2">
+  <script src="/js/admin.js?v=password-login-4" defer></script>
+</head>
+<body>
+  <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="adm-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.36L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.36L21 16"/><path d="M16 16h5v5"/></symbol>
+      <symbol id="adm-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="adm-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="adm-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
+      <symbol id="adm-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="adm-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#content">Đến nội dung chính</a>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/images/ictu_logo.png" alt="Logo ICTU" class="brand-logo">
+      <div><strong>ICTU · LCMS</strong><span>Phân hệ Quản trị Hệ thống</span></div>
+    </div>
+    <div class="top-actions">
+      <span id="signedInAs"></span>
+      <button type="button" id="logoutButton" class="secondary" hidden>
+        <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-logout"></use></svg>
+        <span>Đăng xuất</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="content" class="container">
+    <section id="loginPanel" class="login-card">
+      <div class="eyebrow">Quản trị hệ thống</div>
+      <h1>Đăng nhập Quản trị viên</h1>
+      <p>Quản lý tài khoản giảng viên, sinh viên, phân công phụ trách lớp học phần và tra cứu nhật ký kiểm toán.</p>
+      <form id="adminPasswordForm" method="post" action="/api/auth/password-login" class="demo-login" aria-label="Đăng nhập quản trị bằng mật khẩu">
+        <label for="adminLoginEmail">Email tài khoản</label>
+        <input id="adminLoginEmail" name="email" type="email" autocomplete="username" spellcheck="false" maxlength="254" required>
+        <label for="adminLoginPassword">Mật khẩu</label>
+        <input id="adminLoginPassword" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <label class="checkbox-row"><input id="adminShowPassword" type="checkbox"> Hiện mật khẩu</label>
+        <button type="submit" class="primary">Đăng nhập bằng mật khẩu</button>
+        <p class="footnote">Quên mật khẩu? Nhờ quản trị viên khác đặt lại hoặc dùng Google.</p>
+        <p id="adminLoginError" role="alert"></p>
+      </form>
+      <a class="button primary" href="/api/auth/sso/google?portal=admin">Đăng nhập bằng Google (@ictu.edu.vn)</a>
+      <form id="demoLoginForm" class="demo-login">
+        <label for="demoEmail">Tài khoản trải nghiệm trên localhost (Development)</label>
+        <div class="inline-fields">
+          <input id="demoEmail" name="email" type="email" value="admin_lcms@ictu.edu.vn" autocomplete="username" required>
+          <button type="submit" class="secondary">Đăng nhập demo</button>
+        </div>
+      </form>
+      <p class="footnote">Tài khoản quản trị được đối chiếu danh tính trực tiếp tại máy chủ.</p>
+    </section>
+
+    <div id="adminWorkspace" hidden>
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow">Quản trị đào tạo · ICTU</div>
+          <h1>Quản lý Người dùng &amp; Phân công Lớp học</h1>
+          <p>Mọi thao tác phân quyền và điều chuyển lớp đều được ghi vết kiểm toán tự động.</p>
+        </div>
+        <button id="reloadButton" type="button" class="secondary">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-refresh"></use></svg>
+          <span>Tải lại dữ liệu</span>
+        </button>
+      </div>
+
+      <nav class="tabs" aria-label="Danh mục quản trị">
+        <button type="button" data-panel="usersPanel" aria-current="page">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-users"></use></svg>
+          <span>Tài khoản người dùng</span>
+        </button>
+        <button type="button" data-panel="classesPanel">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-book"></use></svg>
+          <span>Phân công giảng viên</span>
+        </button>
+        <button type="button" data-panel="auditPanel">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-shield"></use></svg>
+          <span>Nhật ký kiểm toán</span>
+        </button>
+      </nav>
+
+      <section id="usersPanel" class="panel">
+        <div class="section-heading">
+          <div><h2>Danh sách tài khoản</h2><p>Phân quyền vai trò, cập nhật thông tin đơn vị và trạng thái hoạt động.</p></div>
+          <button type="button" id="newUserButton" class="primary">
+            <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-plus"></use></svg>
+            <span>Thêm tài khoản</span>
+          </button>
+        </div>
+        <label class="search-label" for="userSearch">Tìm theo họ tên, email hoặc mã sinh viên</label>
+        <input id="userSearch" type="search" placeholder="Nhập từ khóa tìm kiếm…">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Người dùng</th><th>Vai trò</th><th>Mã sinh viên</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+        <p id="usersEmpty" class="empty" hidden>Không tìm thấy tài khoản phù hợp.</p>
+      </section>
+
+      <section id="userEditor" class="panel edit-panel" hidden>
+        <div class="section-heading">
+          <div><h2 id="userEditorTitle">Thêm tài khoản</h2><p>Thông tin đăng nhập được đối chiếu với tên miền ICTU.</p></div>
+          <button type="button" id="cancelEditButton" class="secondary">Đóng</button>
+        </div>
+        <form id="userForm"><input type="hidden" id="editUserId">
+          <div class="form-grid">
+            <label>Họ tên <input id="userFullName" maxlength="160" required></label>
+            <label>Email ICTU <input id="userEmail" type="email" maxlength="254" autocomplete="off" required></label>
+            <label>Vai trò <select id="userRole"><option value="Student">Sinh viên</option><option value="Lecturer">Giảng viên</option><option value="Admin">Quản trị viên</option></select></label>
+            <label id="studentCodeField">Mã sinh viên <input id="userStudentCode" maxlength="40"></label>
+            <label id="userPasswordField">Mật khẩu mới <input id="userPassword" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="userPasswordHelp"></label>
+            <p id="userPasswordHelp" class="footnote">Từ 12 đến 128 ký tự. Để trống để giữ mật khẩu hiện tại hoặc chỉ dùng Google. Đặt lại mật khẩu sẽ kết thúc các phiên đăng nhập bằng mật khẩu cũ.</p>
+            <label>Đơn vị / Lớp <input id="userDepartment" maxlength="200"></label>
+            <label>Học hàm / Chức danh <input id="userTitle" maxlength="100"></label>
+          </div>
+          <label class="checkbox-row"><input id="userActive" type="checkbox" checked> Tài khoản đang hoạt động</label>
+          <div class="form-actions"><button type="submit" class="primary">Lưu tài khoản</button><button type="button" id="cancelEditBottom" class="secondary">Hủy</button></div>
+        </form>
+      </section>
+
+      <section id="classesPanel" class="panel" hidden>
+        <div class="section-heading"><div><h2>Phân công lớp học phần</h2><p>Chỉ giảng viên đang hoạt động mới có thể được gán phụ trách lớp.</p></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Lớp học phần</th><th>Học phần</th><th>Giảng viên hiện tại</th><th>Phân công mới</th></tr></thead>
+            <tbody id="classesBody"></tbody>
+          </table>
+        </div>
+        <p id="classesEmpty" class="empty" hidden>Chưa có lớp học phần.</p>
+      </section>
+
+      <section id="auditPanel" class="panel" hidden>
+        <div class="section-heading"><div><h2>Nhật ký thay đổi hệ thống</h2><p>Ghi nhận người thực hiện, thời điểm và dữ liệu trước/sau khi thay đổi.</p></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Thời gian</th><th>Thao tác</th><th>Người thực hiện</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+        <p id="auditEmpty" class="empty" hidden>Chưa có thay đổi nào được ghi nhận.</p>
+      </section>
+    </div>
+    <div role="status" aria-live="polite" class="toast" id="statusToast" hidden></div>
+  </main>
+</body>
+</html>
