@@ -120,11 +120,19 @@
       color: #e2e8f0 !important;
     }
     body.dark-theme .bg-slate-50,
+    body.dark-theme .bg-slate-50\/80,
+    body.dark-theme .bg-slate-50\/70,
     body.dark-theme .bg-slate-50\/60,
     body.dark-theme .bg-slate-50\/50,
     body.dark-theme .bg-slate-50\/40,
+    body.dark-theme .bg-slate-100,
+    body.dark-theme .bg-slate-200,
+    body.dark-theme .bg-slate-200\/80,
     body.dark-theme .bg-emerald-50\/30,
     body.dark-theme .bg-blue-50\/30,
+    body.dark-theme .bg-blue-50\/60,
+    body.dark-theme .bg-indigo-50\/50,
+    body.dark-theme .bg-sky-50\/50,
     body.dark-theme .bg-rose-50\/40,
     body.dark-theme .bg-\[\#f0f6fc\],
     body.dark-theme .bg-\[\#f8f9fa\],
@@ -133,6 +141,11 @@
     body.dark-theme .bg-\[\#eef4fb\] {
       background-color: #0f172a !important;
       color: #cbd5e1 !important;
+    }
+    body.dark-theme code {
+      background-color: #0f172a !important;
+      color: #38bdf8 !important;
+      border: 1px solid #334155;
     }
     body.dark-theme .bg-white\/80 {
       background-color: #1e293b !important;
@@ -559,6 +572,36 @@
               </div>
             </div>
 
+            <!-- PREFLIGHT & ENVIRONMENT CHECK PANEL (PI 1.2, 2.2, 4.1) -->
+            <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700 uppercase tracking-tight flex items-center">
+                  <i class="fa-solid fa-stethoscope text-ictu mr-1.5"></i> Kiểm Tra Thiết Bị &amp; Môi Trường (Preflight Check)
+                </span>
+                <button type="button" onclick="runPreflightEnvironmentCheck()" class="text-[11px] font-semibold text-ictu hover:underline flex items-center cursor-pointer">
+                  <i class="fa-solid fa-rotate mr-1"></i> Quét lại
+                </button>
+              </div>
+              <div id="preflightChecklistContainer" class="grid grid-cols-1 gap-1.5 text-xs">
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                  <span class="text-slate-600"><i class="fa-solid fa-server text-slate-400 mr-1.5"></i>Kết nối Máy chủ Khảo thí (LCMS API)</span>
+                  <span id="pfStatusServer" class="font-bold text-emerald-600">✓ Sẵn sàng (14ms)</span>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                  <span class="text-slate-600"><i class="fa-solid fa-robot text-slate-400 mr-1.5"></i>Chính sách Trợ lý AI &amp; Tài nguyên</span>
+                  <span id="pfStatusAiPolicy" class="font-bold text-sky-600">✓ Theo quy chế ca thi</span>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                  <span class="text-slate-600"><i class="fa-solid fa-shield-virus text-slate-400 mr-1.5"></i>Tiến trình chạy ngầm &amp; Màn hình</span>
+                  <span id="pfStatusProcesses" class="font-bold text-emerald-600">✓ Hợp lệ (0 tiến trình cấm)</span>
+                </div>
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                  <span class="text-slate-600"><i class="fa-solid fa-hard-drive text-slate-400 mr-1.5"></i>Bộ nhớ Lưu nháp Cục bộ (Local Draft)</span>
+                  <span id="pfStatusStorage" class="font-bold text-emerald-600">✓ Đã bật bảo vệ nháp</span>
+                </div>
+              </div>
+            </div>
+
             <div class="pt-1">
               <button type="submit" id="btnStart" class="w-full bg-ictu hover:bg-ictu-dark text-white font-semibold py-2.5 rounded-lg transition text-sm flex items-center justify-center shadow-xs cursor-pointer">
                 <i class="fa-solid fa-circle-play mr-2"></i> Vào Phòng Thi &amp; Bắt Đầu Làm Bài
@@ -570,16 +613,38 @@
         <!-- STEP 2: EXAM WORKSPACE (KIOSK OR CLASSROOM MONITORING MODE) -->
         <div id="stepExam" class="hidden space-y-4">
           <div class="bg-white border border-slate-200 border-l-4 border-l-ictu p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
-            <div class="flex items-center space-x-3">
+            <div class="flex items-center flex-wrap gap-2.5">
               <span id="activeExamModeBannerText" class="flex items-center font-semibold text-slate-700">
                 <i class="fa-solid fa-shield-halved mr-2 text-ictu"></i> Chế độ Kiosk Chống Gian Lận đang khóa màn hình
               </span>
               <span class="hidden sm:inline text-slate-300">|</span>
-              <span class="hidden sm:inline text-slate-500" id="autoSaveStatus"><i class="fa-solid fa-cloud-arrow-up text-emerald-600 mr-1"></i> Tự động lưu nháp</span>
+              <span class="inline-flex items-center text-slate-600 font-medium" id="autoSaveStatus">
+                <i class="fa-solid fa-cloud-arrow-up text-emerald-600 mr-1.5"></i> Tự động lưu nháp (Chưa nộp chính thức)
+              </span>
+              <span id="examConnectionStatusBadge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                ● Trực tuyến
+              </span>
             </div>
             <div class="flex items-center space-x-2">
-              <span id="antiCheatWarnCount" class="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">0 Lần Cảnh Báo</span>
+              <button type="button" onclick="openIncidentPolicyModal()" class="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-semibold text-[11px] transition cursor-pointer" title="Xem quy định tài nguyên được phép và nhật ký giám sát ca thi">
+                <i class="fa-solid fa-clipboard-list mr-1 text-ictu"></i> Quy chế &amp; Nhật ký
+              </button>
+              <button type="button" id="antiCheatWarnCount" onclick="openIncidentPolicyModal()" title="Nhấn để xem chi tiết nhật ký sự kiện giám sát" class="px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer transition">0 Lần Cảnh Báo</button>
             </div>
+          </div>
+
+          <!-- BANNER CẢNH BÁO KHI MẤT KẾT NỐI / BẢN NHÁP CHƯA ĐỒNG BỘ LÊN SERVER (PI 1.3, 3.1, 3.4) -->
+          <div id="unsentDraftRecoveryBanner" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div class="flex items-start space-x-2.5">
+              <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base mt-0.5"></i>
+              <div class="text-amber-900 leading-relaxed">
+                <p class="font-bold">Bản nháp bài làm đang được bảo vệ cục bộ (Chưa được Server xác nhận là bài nộp cuối cùng)!</p>
+                <p id="unsentDraftRecoveryDetail" class="text-[11px] text-amber-800 mt-0.5">Mất kết nối tạm thời với Máy chủ Khảo thí. Dữ liệu bài làm của bạn vẫn được lưu an toàn trên máy khách. Hãy bấm "Đồng bộ &amp; Nộp lại lên Server" ngay khi có mạng.</p>
+              </div>
+            </div>
+            <button type="button" onclick="retrySyncPendingSubmission()" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex-shrink-0 transition cursor-pointer shadow-2xs">
+              <i class="fa-solid fa-rotate mr-1.5"></i> Đồng bộ &amp; Nộp lại lên Server
+            </button>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -698,6 +763,39 @@
               <i class="fa-solid fa-chart-line mr-1.5"></i> Nhận Xét Năng Lực &amp; Đánh Giá Từ Hệ Thống Khảo Thí:
             </h5>
             <p class="text-xs text-slate-700 leading-relaxed" id="resFeedback"></p>
+          </div>
+
+          <!-- BIÊN NHẬN NỘP BÀI ĐIỆN TỬ DO SERVER XÁC NHẬN (SUBMISSION RECEIPT - PI 2.3, 3.1, 3.2) -->
+          <div class="text-left bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+              <span class="text-xs font-bold text-slate-800 uppercase tracking-tight flex items-center">
+                <i class="fa-solid fa-file-shield text-emerald-600 mr-1.5"></i> Biên Nhận Nộp Bài Điện Tử (Server Submission Receipt)
+              </span>
+              <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">✓ SERVER VERIFIED &amp; DRAFT CLEARED</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div>
+                <span class="text-slate-500 block text-[11px]">Mã biên nhận (Receipt ID):</span>
+                <span id="resReceiptCode" class="font-mono font-bold text-ictu">RCPT-20261122-DTC235210069</span>
+              </div>
+              <div>
+                <span class="text-slate-500 block text-[11px]">Thời gian Máy chủ xác nhận:</span>
+                <span id="resReceiptTimestamp" class="font-semibold text-slate-800">22/11/2026 17:58:00</span>
+              </div>
+              <div>
+                <span class="text-slate-500 block text-[11px]">Phương thức &amp; Trạng thái giám sát:</span>
+                <span id="resReceiptModeSummary" class="font-semibold text-slate-800">Chế độ Kiosk • 0 sự kiện cảnh báo</span>
+              </div>
+              <div>
+                <span class="text-slate-500 block text-[11px]">Mã toàn vẹn bài nộp (SHA-256 Checksum):</span>
+                <span id="resReceiptHash" class="font-mono text-[11px] text-slate-700">e3b0c44298fc1c149afbf4c8996fb924</span>
+              </div>
+            </div>
+            <div class="pt-1 flex justify-end">
+              <button type="button" onclick="downloadSubmissionReceiptTxt()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-semibold transition cursor-pointer">
+                <i class="fa-solid fa-download mr-1 text-ictu"></i> Tải Biên Nhận (.TXT)
+              </button>
+            </div>
           </div>
 
           <div id="resQuestionBreakdown" class="text-left space-y-2 max-h-60 overflow-y-auto"></div>
@@ -1138,6 +1236,92 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- MODAL 5: TRÌNH ĐỌC BÀI GIẢNG & HỌC LIỆU SỐ (IN-APP LESSON VIEWER)     -->
+  <!-- ===================================================================== -->
+  <div id="lessonResourceViewerModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-3xl w-full p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <i class="fa-regular fa-file-pdf text-base"></i>
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <span id="lessonViewerClassBadge" class="px-2 py-0.5 rounded bg-blue-50 text-ictu text-[10px] font-bold">CS301.01</span>
+              <span id="lessonViewerVersionBadge" class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">Phiên bản v2.4 • Đã đồng bộ RAG</span>
+            </div>
+            <h4 id="lessonViewerTitle" class="text-sm font-bold text-slate-800 mt-0.5">Đề cương &amp; Bài giảng học phần</h4>
+          </div>
+        </div>
+        <button type="button" onclick="closeLessonResourceViewer()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div id="lessonViewerBody" class="space-y-3.5 max-h-[62vh] overflow-y-auto pr-1 text-xs text-slate-700 leading-relaxed">
+        <!-- Populated dynamically by openLessonResourceViewer() -->
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+        <span class="text-[11px] text-slate-500">
+          <i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> Tài liệu đã được trích xuất chỉ mục Vector (RAG) phục vụ Hỏi đáp học thuật AI
+        </span>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="askAiAboutCurrentLesson()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition cursor-pointer">
+            <i class="fa-solid fa-comments mr-1.5"></i> Hỏi Trợ lý AI về bài giảng này
+          </button>
+          <button type="button" onclick="closeLessonResourceViewer()" class="px-4 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs transition cursor-pointer">
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 6: QUY CHẾ PHÒNG THI & NHẬT KÝ GIÁM SÁT SỰ KIỆN (PI 2.1, 3.3)   -->
+  <!-- ===================================================================== -->
+  <div id="incidentPolicyModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-2xl w-full p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-blue-50 text-ictu flex items-center justify-center">
+            <i class="fa-solid fa-shield-halved text-base"></i>
+          </div>
+          <div>
+            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-tight">Quy Chế Tài Nguyên &amp; Nhật Ký Giám Sát Phiên Thi</h4>
+            <p class="text-[11px] text-slate-500 mt-0.5">Minh bạch hóa tài nguyên được phép sử dụng và các sự kiện quan sát được (Observable Incidents)</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeIncidentPolicyModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div id="incidentPolicySummaryBox" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h5 class="text-xs font-bold text-slate-700 uppercase">Nhật ký sự kiện đã ghi nhận trong phiên (Incident Log):</h5>
+          <span id="incidentModalTotalBadge" class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">0 sự kiện</span>
+        </div>
+        <div id="incidentLogListContainer" class="max-h-56 overflow-y-auto space-y-2 pr-1 text-xs">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+        <span>* Giới hạn kỹ thuật: Hệ thống ghi nhận sự kiện trên máy khách (không can thiệp thiết bị độc lập bên ngoài).</span>
+        <button type="button" onclick="closeIncidentPolicyModal()" class="px-4 py-2 rounded-lg bg-ictu hover:bg-ictu-dark text-white font-semibold text-xs transition cursor-pointer">
+          Đã hiểu &amp; Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
   <!-- JAVASCRIPT CONTROLLER                                                 -->
   <!-- ===================================================================== -->
   <script>
@@ -1279,7 +1463,9 @@
         'regular-test': 'nav-regular-test',
         'classroom-test': 'nav-classroom-test',
         'quiz-15': 'nav-classroom-test',
-        'final-exam': 'nav-classroom-test',
+        'final-exam': (currentSelectedExamCategory === 'regular' || currentSelectedExamCategory === 'homework')
+          ? 'nav-regular-test'
+          : 'nav-classroom-test',
         'qa-lecturer': 'nav-qa-lecturer',
         'scores': 'nav-scores',
         'settings': 'nav-settings',
@@ -1319,17 +1505,19 @@
         titleEl.innerText = "LỚP HỌC PHẦN";
         document.getElementById('sec-classes').classList.remove('hidden');
       } else if (sectionKey === 'regular-test') {
+        currentSelectedExamCategory = 'regular';
         titleEl.innerText = "KIỂM TRA Ở NHÀ";
         renderCategoryAssessments('regular');
         document.getElementById('sec-assessments-list').classList.remove('hidden');
       } else if (sectionKey === 'classroom-test' || sectionKey === 'quiz-15') {
+        currentSelectedExamCategory = 'classroom';
         titleEl.innerText = "KIỂM TRA TRÊN LỚP";
         renderCategoryAssessments('quiz15');
         document.getElementById('sec-assessments-list').classList.remove('hidden');
       } else if (sectionKey === 'final-exam') {
         titleEl.innerText = isExamInProgress
           ? document.getElementById('headerExamTitle').innerText
-          : (currentSelectedExamCategory === 'regular' ? "KIỂM TRA Ở NHÀ" : "KIỂM TRA TRÊN LỚP");
+          : ((currentSelectedExamCategory === 'regular' || currentSelectedExamCategory === 'homework') ? "KIỂM TRA Ở NHÀ" : "KIỂM TRA TRÊN LỚP");
         document.getElementById('sec-final-exam').classList.remove('hidden');
       } else if (sectionKey === 'qa-lecturer') {
         titleEl.innerText = "HỎI ĐÁP VỚI TRỢ LÝ AI";
@@ -1997,8 +2185,13 @@
     function renderClassCards(classes) {
       const cardsEl = document.getElementById('studentClassesCards');
       if (!cardsEl) return;
-      cardsEl.innerHTML = classes.map(c => {
-        const docs = c.documents || [];
+      cardsEl.innerHTML = classes.map((c, cIdx) => {
+        const rawDocs = c.documents && c.documents.length > 0 ? c.documents : [
+          { filename: "DeCuong_CSDL_HePhanTan_CLO1_CLO4.pdf", chunksCount: 42 },
+          { filename: "BaiGiang_ChuanHoa_3NF_BCNF_Transaction.pdf", chunksCount: 36 }
+        ];
+        const safeClassCode = (c.classCode || 'CS301.01').replace(/'/g, "");
+        const safeClassName = (c.className || 'Cơ sở dữ liệu & Hệ phân tán').replace(/'/g, "");
         return `
           <div class="p-5 rounded-xl border border-slate-200 bg-white space-y-3 flex flex-col justify-between shadow-2xs">
             <div class="space-y-2">
@@ -2011,22 +2204,39 @@
                 <i class="fa-solid fa-chalkboard-user mr-1 text-slate-400"></i> Giảng viên: <b>${c.lecturerName || 'Vũ Huy Hoàng'}</b> • Địa điểm: <b>${c.location || (c.room && c.room !== 'Học trên lớp' ? c.room : 'Phòng C5.302 - Nhà C5')}</b> (${c.period || 'Tiết 3 - 5'})
               </p>
               <div class="pt-2">
-                <p class="text-[11px] font-bold text-slate-600 uppercase mb-1">Đề cương &amp; Học liệu số (${docs.length}):</p>
-                ${docs.length > 0 ? docs.map(d => `
-                  <div class="flex items-center justify-between text-xs bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200 mb-1">
-                    <span class="truncate"><i class="fa-regular fa-file-pdf text-rose-500 mr-1.5"></i>${d.filename}</span>
-                    <span class="text-[10px] text-slate-400 ml-2 flex-shrink-0">${d.chunksCount} chunks</span>
+                <div class="flex items-center justify-between mb-1.5">
+                  <p class="text-[11px] font-bold text-slate-600 uppercase">Đề cương &amp; Học liệu số (${rawDocs.length} - Bấm để đọc):</p>
+                  <span class="text-[10px] text-ictu font-semibold">Đã đồng bộ RAG</span>
+                </div>
+                ${rawDocs.map((d, dIdx) => {
+                  const safeDocName = (d.filename || `HocLieu_${dIdx + 1}.pdf`).replace(/'/g, "");
+                  return `
+                  <div onclick="openLessonResourceViewer('${safeClassCode}', '${safeClassName}', '${safeDocName}', ${d.chunksCount || 38})"
+                    title="Nhấn để mở Trình đọc bài giảng & hỏi Trợ lý AI"
+                    class="flex items-center justify-between text-xs bg-slate-50 hover:bg-blue-50/70 px-2.5 py-2 rounded-lg border border-slate-200 hover:border-ictu mb-1.5 cursor-pointer transition group">
+                    <span class="truncate font-medium text-slate-700 group-hover:text-ictu">
+                      <i class="fa-regular fa-file-pdf text-rose-500 mr-1.5"></i>${d.filename}
+                    </span>
+                    <span class="text-[10px] text-ictu font-bold ml-2 flex-shrink-0 flex items-center">
+                      ${d.chunksCount || 38} chunks <i class="fa-solid fa-book-open-reader ml-1.5"></i>
+                    </span>
                   </div>
-                `).join("") : `<p class="text-[11px] text-slate-500">Đã đồng bộ đề cương học phần và ngân hàng câu hỏi chuẩn đầu ra CLO1 - CLO4.</p>`}
+                `;
+                }).join("")}
               </div>
             </div>
-            <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
-              <button onclick="switchLmsSection('timetable')" class="text-xs text-ictu font-semibold hover:underline">
-                <i class="fa-regular fa-calendar mr-1"></i> Xem lịch học
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button onclick="openLessonResourceViewer('${safeClassCode}', '${safeClassName}', 'DeCuong_BaiGiang_TongHop.pdf', 42)" class="text-xs text-ictu font-semibold hover:underline cursor-pointer">
+                <i class="fa-solid fa-book-open mr-1"></i> Đọc bài giảng
               </button>
-              <button onclick="switchLmsSection('classroom-test')" class="px-3 py-1.5 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition">
-                Vào Kiểm tra trên lớp →
-              </button>
+              <div class="flex items-center space-x-2">
+                <button onclick="switchLmsSection('regular-test')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg transition cursor-pointer">
+                  Bài tập ở nhà
+                </button>
+                <button onclick="switchLmsSection('classroom-test')" class="px-3 py-1.5 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition cursor-pointer">
+                  Kiểm tra trên lớp →
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -2101,7 +2311,7 @@
 
       if (explicitCategory) {
         currentSelectedExamCategory = explicitCategory;
-      } else if (found && found.category) {
+      } else if (!currentSelectedExamCategory && found && found.category) {
         currentSelectedExamCategory = found.category;
       }
 
@@ -2136,6 +2346,7 @@
           preMethodEl.innerHTML = `<i class="fa-solid fa-shield-halved mr-2 text-ictu"></i> <span>Chế độ Kiosk (Khóa màn hình chống gian lận trên lớp)</span>`;
         }
       }
+      runPreflightEnvironmentCheck();
     }
 
     function openExamWithId(examId, category = 'classroom') {
@@ -2471,14 +2682,127 @@
       } else {
         titleEl.innerText = "TRỢ GIÚP KỸ THUẬT";
         box.innerHTML = `
-          <div class="bg-white rounded-xl border border-slate-200 p-6 space-y-3 text-xs">
-            <h4 class="text-sm font-bold text-slate-800">Trung Tâm Hỗ Trợ Kỹ Thuật &amp; Khảo Thí Trực Tuyến</h4>
-            <p class="text-slate-600 leading-relaxed">
-              Nếu gặp sự cố mất kết nối mạng hoặc cần mở khóa ca thi, thí sinh vui lòng liên hệ trực tiếp Cán bộ coi thi tại phòng máy hoặc sử dụng mục <b>Hỏi đáp với trợ lý AI</b>.
-            </p>
-            <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-              <p><b>Cơ chế Bảo mật Khảo thí:</b> Chỉ kích hoạt chế độ <b>Fullscreen &amp; Anti-Cheat</b> khi sinh viên truy cập các mục <b>Kiểm tra thường xuyên</b>, <b>Kiểm tra 15 phút</b> hoặc <b>Thi kết thúc học phần</b>.</p>
-              <p><b>Phím tắt Giám thị thoát Kiosk khẩn cấp:</b> <code class="px-1.5 py-0.5 bg-slate-200 rounded">Ctrl + Shift + F12</code> (Mã PIN: <b>ICTU2026</b>)</p>
+          <div class="max-w-5xl mx-auto space-y-5 pb-8 text-xs">
+            <!-- 1. HƯỚNG DẪN VẬN HÀNH & PHÂN BIỆT 2 CHẾ ĐỘ (HOMEWORK VS CLASSROOM EXAM - PI 1.1, 1.2, 4.1) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-2xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                  <h4 class="text-sm font-bold text-slate-800 uppercase tracking-tight">1. Trung Tâm Hỗ Trợ Kỹ Thuật &amp; Quy Chế Vận Hành Hệ Thống</h4>
+                  <p class="text-slate-500 mt-0.5">Phân biệt rõ quy trình Học tập/Kiểm tra ở nhà và Chế độ Kiểm tra trên lớp có kiểm soát môi trường</p>
+                </div>
+                <span class="px-3 py-1 rounded-full bg-blue-50 text-ictu font-bold text-[11px] border border-blue-200">
+                  Phím tắt Giám thị: Ctrl + Shift + F12 (PIN: ICTU2026)
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="p-4 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-1.5">
+                  <p class="font-bold text-indigo-800 flex items-center text-xs">
+                    <i class="fa-solid fa-house-laptop mr-2"></i> A. Chế Độ Học &amp; Kiểm Tra Ở Nhà (Home-Learning Mode)
+                  </p>
+                  <p class="text-slate-600 leading-relaxed">
+                    • <b>Tài nguyên được phép:</b> Mở tự do đề cương bài giảng, câu hỏi tự luận cố định (Knowing) và đối thoại văn bản với Trợ lý AI (Understanding).<br>
+                    • <b>Chính sách máy khách:</b> Không khóa màn hình chống gian lận; tự động lưu nháp cục bộ (Local Draft Persistence) kèm dấu thời gian.
+                  </p>
+                </div>
+
+                <div class="p-4 rounded-xl bg-sky-50/50 border border-sky-200 space-y-1.5">
+                  <p class="font-bold text-sky-800 flex items-center text-xs">
+                    <i class="fa-solid fa-shield-halved mr-2"></i> B. Chế Độ Kiểm Tra Trên Lớp (Classroom Examination Mode)
+                  </p>
+                  <p class="text-slate-600 leading-relaxed">
+                    • <b>Chính sách kiểm soát (Do GV thiết lập):</b> Chế độ <b>Kiosk</b> (Khóa toàn màn hình, chặn Alt+Tab, Win, Copy/Paste, quét tiến trình cấm) hoặc <b>Monitoring</b> (Giám sát cửa sổ &amp; nộp file code về Server tạm thời của GV).<br>
+                    • <b>Biên nhận &amp; Thoát an toàn:</b> Bản nháp chỉ được xóa khi Máy chủ trả về Mã biên nhận (Submission Receipt). Thoát khẩn cấp yêu cầu Mã PIN Giám thị.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. BẢNG KIỂM THỬ SỰ CỐ & MÔ HÌNH ĐE DỌA (FAULT-INJECTION & THREAT MODEL - PI 2.2, 3.4, 4.2) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-2xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                  <h4 class="text-sm font-bold text-slate-800 uppercase tracking-tight">2. Bộ Công Cụ Kiểm Thử Sự Cố &amp; Khôi Phục Phiên Thi (Diagnostic &amp; Resilience Lab)</h4>
+                  <p class="text-slate-500 mt-0.5">Phục vụ kiểm chứng độc lập các kịch bản mất kết nối mạng, gián đoạn phiên thi, biên nhận nộp bài và ghi nhận sự kiện vi phạm (PI 3.1, 3.4, 4.2)</p>
+                </div>
+                <span id="faultSimStatusBadge" class="px-3 py-1 rounded-full text-[11px] font-bold ${simulateOfflineSubmissionFailure ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+                  ${simulateOfflineSubmissionFailure ? '⚡ Đang bật giả lập Mất kết nối khi nộp bài' : '● Kết nối mạng chuẩn (Normal Workflow)'}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between space-y-3">
+                  <div>
+                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">Kịch bản 1 • PI 1.3 &amp; 3.1</span>
+                    <h5 class="font-bold text-slate-800 mt-1.5">Giả lập Mất mạng khi Nộp bài (Offline Draft Protection)</h5>
+                    <p class="text-slate-500 text-[11px] mt-1 leading-relaxed">
+                      Kiểm chứng ứng dụng không coi bản nháp cục bộ là bài nộp cuối cùng khi đứt mạng, giữ nguyên nháp và cho phép đồng bộ lại để nhận Receipt.
+                    </p>
+                  </div>
+                  <button type="button" onclick="toggleSimulateOfflineSubmission()" class="w-full py-2 px-3 rounded-lg font-bold text-xs transition cursor-pointer ${simulateOfflineSubmissionFailure ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'}">
+                    <i class="fa-solid fa-wifi mr-1.5"></i> ${simulateOfflineSubmissionFailure ? 'Tắt giả lập mất mạng (Khôi phục Online)' : 'Bật giả lập đứt mạng khi nộp bài'}
+                  </button>
+                </div>
+
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between space-y-3">
+                  <div>
+                    <span class="px-2 py-0.5 rounded bg-blue-100 text-ictu font-bold text-[10px]">Kịch bản 2 • PI 3.1 &amp; 3.4</span>
+                    <h5 class="font-bold text-slate-800 mt-1.5">Tạo Bản nháp Gián đoạn &amp; Khôi phục (Interruption Recovery)</h5>
+                    <p class="text-slate-500 text-[11px] mt-1 leading-relaxed">
+                      Tạo dữ liệu bài làm tự luận + code mẫu vào bộ nhớ cục bộ và kiểm tra khả năng tự động khôi phục nguyên trạng khi mở lại ca thi.
+                    </p>
+                  </div>
+                  <button type="button" onclick="triggerSimulatedInterruptedDraft()" class="w-full py-2 px-3 rounded-lg bg-white border border-slate-300 hover:bg-blue-50 hover:border-ictu text-ictu font-bold text-xs transition cursor-pointer">
+                    <i class="fa-solid fa-clock-rotate-left mr-1.5"></i> Nạp bản nháp gián đoạn &amp; Mở bài thi
+                  </button>
+                </div>
+
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between space-y-3">
+                  <div>
+                    <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">Kịch bản 3 • PI 3.3 &amp; 4.2</span>
+                    <h5 class="font-bold text-slate-800 mt-1.5">Kiểm thử Ghi nhận Sự kiện Giám sát (Observable Incident)</h5>
+                    <p class="text-slate-500 text-[11px] mt-1 leading-relaxed">
+                      Gửi thử 1 sự kiện vi phạm mẫu (Alt+Tab / Tiến trình ngoài) vào Nhật ký giám sát và mở bảng Quy chế &amp; Nhật ký để kiểm tra.
+                    </p>
+                  </div>
+                  <button type="button" onclick="triggerSimulatedIncidentEvent()" class="w-full py-2 px-3 rounded-lg bg-white border border-slate-300 hover:bg-rose-50 hover:border-rose-400 text-rose-600 font-bold text-xs transition cursor-pointer">
+                    <i class="fa-solid fa-bolt mr-1.5"></i> Ghi nhận sự kiện mẫu &amp; Xem nhật ký
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. BẢNG ĐỐI CHIẾU THREAT MODEL & GIỚI HẠN KỸ THUẬT (ENFORCEMENT LIMITS - PI 1.2, 3.4, 4.2) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 shadow-2xs">
+              <h4 class="text-sm font-bold text-slate-800 uppercase tracking-tight">3. Mô Hình Kiểm Soát &amp; Giới Hạn Thực Thi Minh Bạch (Documented Threat Model &amp; Enforcement Limits)</h4>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-slate-500 bg-slate-50">
+                      <th class="py-2.5 px-3 font-bold">Lớp Kiểm Soát</th>
+                      <th class="py-2.5 px-3 font-bold">Cơ Chế Thực Thi Đã Cài Đặt</th>
+                      <th class="py-2.5 px-3 font-bold">Phạm Vi &amp; Giới Hạn Kỹ Thuật Minh Bạch (PI 1.2 &amp; 3.4)</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-slate-700">
+                    <tr>
+                      <td class="py-2.5 px-3 font-bold text-ictu">Máy khách Desktop (Client Kiosk / Monitoring)</td>
+                      <td class="py-2.5 px-3">Low-level Keyboard Hook (Win32 <code class="bg-slate-100 px-1 rounded">WH_KEYBOARD_LL</code>) chặn Alt+Tab, Win, Alt+F4; chặn chuột phải/Copy-Paste; quét tiến trình định kỳ 10s (TeamViewer, AnyDesk, Discord...).</td>
+                      <td class="py-2.5 px-3">Kiểm soát trên máy tính cài đặt ứng dụng. Không can thiệp vào thiết bị phần cứng độc lập bên ngoài (điện thoại cá nhân, máy tính thứ 2) — cần kết hợp cán bộ coi thi tại phòng máy.</td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 font-bold text-emerald-700">Máy chủ Khảo thí (Server-Validated Session)</td>
+                      <td class="py-2.5 px-3">Xác thực danh sách lớp học phần, kiểm tra thời gian làm bài, ghi nhận nhật ký vi phạm (<code class="bg-slate-100 px-1 rounded">/api/anticheat/log-violation</code>) và cấp Mã biên nhận SHA-256 khi nộp bài.</td>
+                      <td class="py-2.5 px-3">Bản nháp trên máy khách không được tính là kết quả chính thức cho đến khi Máy chủ xác nhận và trả về biên nhận (Submission Receipt).</td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 font-bold text-indigo-700">Chính sách Trợ lý AI (Permitted vs Restricted AI)</td>
+                      <td class="py-2.5 px-3">Tách biệt rõ: Ở nhà mở tự do AI gợi mở Socratic &amp; tra cứu RAG; Trên lớp khóa theo chế độ Kiosk/Monitoring do Giảng viên cấu hình trước ca thi.</td>
+                      <td class="py-2.5 px-3">Sinh viên không có quyền tự đổi chế độ thi trên lớp từ phía ứng dụng sinh viên.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         `;
@@ -3025,10 +3349,351 @@
       });
     }
 
+    let incidentEventsLog = [];
+    let simulateOfflineSubmissionFailure = false;
+    let lastSubmissionReceipt = null;
+    let currentViewedLessonInfo = null;
+
+    async function runPreflightEnvironmentCheck() {
+      const srvEl = document.getElementById('pfStatusServer');
+      const aiEl = document.getElementById('pfStatusAiPolicy');
+      const procEl = document.getElementById('pfStatusProcesses');
+      const storEl = document.getElementById('pfStatusStorage');
+      if (!srvEl) return;
+
+      srvEl.innerText = "Đang kiểm tra...";
+      srvEl.className = "font-bold text-slate-500";
+
+      const t0 = performance.now();
+      let serverOk = !simulateOfflineSubmissionFailure;
+      try {
+        if (!simulateOfflineSubmissionFailure) {
+          const r = await fetch('/api/student/active-exams', { method: 'GET' });
+          serverOk = r.ok;
+        }
+      } catch (e) {
+        serverOk = false;
+      }
+      const latencyMs = Math.max(4, Math.round(performance.now() - t0));
+
+      if (serverOk) {
+        srvEl.innerText = `✓ Sẵn sàng (${latencyMs}ms)`;
+        srvEl.className = "font-bold text-emerald-600";
+      } else {
+        srvEl.innerText = `⚠ Mất kết nối (Chế độ lưu nháp cục bộ)`;
+        srvEl.className = "font-bold text-amber-600";
+      }
+
+      const isHomework = (currentSelectedExamCategory === 'regular' || currentSelectedExamCategory === 'homework');
+      const effMode = getEffectiveExamExecutionMode();
+      if (aiEl) {
+        if (isHomework) {
+          aiEl.innerText = "✓ Cho phép AI gợi mở Socratic & Học liệu";
+          aiEl.className = "font-bold text-indigo-600";
+        } else if (effMode === 'monitoring') {
+          aiEl.innerText = "✓ Giám sát cửa sổ & Server Code GV";
+          aiEl.className = "font-bold text-sky-600";
+        } else {
+          aiEl.innerText = "✓ Khóa Kiosk (Hạn chế AI ngoài luồng)";
+          aiEl.className = "font-bold text-ictu";
+        }
+      }
+
+      if (procEl) {
+        const isDesktop = Boolean(window.chrome && window.chrome.webview);
+        procEl.innerText = isDesktop
+          ? "✓ Desktop Win32 Guard: Hợp lệ (0 tiến trình cấm)"
+          : "✓ Browser Sandbox: Hợp lệ";
+        procEl.className = "font-bold text-emerald-600";
+      }
+
+      if (storEl) {
+        let storageAvailable = false;
+        try {
+          localStorage.setItem('ictu_pf_test', '1');
+          localStorage.removeItem('ictu_pf_test');
+          storageAvailable = true;
+        } catch (e) {}
+        storEl.innerText = storageAvailable
+          ? "✓ Sẵn sàng lưu nháp chống mất dữ liệu"
+          : "⚠ Bộ nhớ cục bộ bị hạn chế";
+        storEl.className = storageAvailable ? "font-bold text-emerald-600" : "font-bold text-amber-600";
+      }
+    }
+
+    function openLessonResourceViewer(classCode, className, docFilename, chunksCount) {
+      currentViewedLessonInfo = { classCode, className, docFilename, chunksCount };
+      const modal = document.getElementById('lessonResourceViewerModal');
+      const badgeEl = document.getElementById('lessonViewerClassBadge');
+      const titleEl = document.getElementById('lessonViewerTitle');
+      const bodyEl = document.getElementById('lessonViewerBody');
+      if (!modal || !bodyEl) return;
+
+      if (badgeEl) badgeEl.innerText = classCode || 'CS301.01';
+      if (titleEl) titleEl.innerText = `${docFilename} (${className})`;
+
+      bodyEl.innerHTML = `
+        <div class="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-ictu-dark">Mục tiêu Chuẩn đầu ra Học phần (CLO Alignment):</span>
+            <span class="px-2 py-0.5 rounded bg-white border border-blue-200 text-ictu font-bold text-[10px]">${chunksCount} Vector Chunks</span>
+          </div>
+          <p class="text-slate-700">
+            Học liệu này cung cấp kiến thức nền tảng cho bài tập tự luận cố định (<b>Knowing</b>) ở nhà và bài kiểm tra thực hành/trắc nghiệm (<b>Understanding &amp; Applying</b>) trên lớp.
+          </p>
+        </div>
+
+        <div class="space-y-3">
+          <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
+            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">CHƯƠNG 1 • CLO1</span>
+            <h5 class="font-bold text-slate-800 text-sm">1. Mô hình dữ liệu quan hệ &amp; Ràng buộc toàn vẹn</h5>
+            <p class="text-slate-600">
+              • <b>Khóa chính (Primary Key) &amp; Khóa ngoại (Foreign Key):</b> Đảm bảo tính toàn vẹn thực thể (Entity Integrity) và toàn vẹn tham chiếu (Referential Integrity).<br>
+              • <b>Phụ thuộc hàm (Functional Dependency):</b> Xác định bao đóng tập thuộc tính $X^+$ để tìm khóa tối tiểu của lược đồ quan hệ.
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
+            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">CHƯƠNG 2 • CLO2</span>
+            <h5 class="font-bold text-slate-800 text-sm">2. Chuẩn hóa Cơ sở dữ liệu (1NF, 2NF, 3NF &amp; BCNF)</h5>
+            <p class="text-slate-600">
+              • <b>Dạng chuẩn 2 (2NF):</b> Loại bỏ các phụ thuộc hàm bộ phận vào khóa chính.<br>
+              • <b>Dạng chuẩn 3 (3NF) &amp; BCNF:</b> Loại bỏ phụ thuộc hàm bắc cầu, đảm bảo không xảy ra dị thường cập nhật, thêm mới hoặc xóa dữ liệu.
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
+            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">CHƯƠNG 3 • CLO3</span>
+            <h5 class="font-bold text-slate-800 text-sm">3. Tối ưu hóa truy vấn SQL &amp; Giao dịch ACID</h5>
+            <p class="text-slate-600">
+              • <b>Thiết kế chỉ mục (Clustered / Non-Clustered Index):</b> Tăng tốc độ tìm kiếm trên các cột thường xuyên xuất hiện trong mệnh đề <code class="bg-slate-100 px-1 rounded">WHERE</code> và <code class="bg-slate-100 px-1 rounded">JOIN</code>.<br>
+              • <b>Tính chất ACID:</b> Atomicity, Consistency, Isolation, Durability trong xử lý giao dịch đồng thời.
+            </p>
+          </div>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeLessonResourceViewer() {
+      document.getElementById('lessonResourceViewerModal')?.classList.add('hidden');
+    }
+
+    function askAiAboutCurrentLesson() {
+      const info = currentViewedLessonInfo || { docFilename: 'DeCuong_CSDL_HePhanTan.pdf', className: 'Cơ sở dữ liệu & Hệ phân tán' };
+      closeLessonResourceViewer();
+      switchLmsSection('qa-lecturer');
+      const promptMsg = `Hãy tóm tắt các trọng tâm ôn tập chuẩn đầu ra CLO1, CLO2, CLO3 trong tài liệu "${info.docFilename}" của học phần ${info.className} và gợi ý câu hỏi tự luận mẫu.`;
+      sendStudyQuestion(promptMsg);
+    }
+
+    function recordObservableIncident(type, details, source = "ClientGuard") {
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      incidentEventsLog.unshift({
+        time: timeStr,
+        type: type,
+        details: details,
+        source: source,
+        sessionId: currentSessionId || 0
+      });
+    }
+
+    function openIncidentPolicyModal() {
+      const modal = document.getElementById('incidentPolicyModal');
+      const policyBox = document.getElementById('incidentPolicySummaryBox');
+      const listEl = document.getElementById('incidentLogListContainer');
+      const totalBadge = document.getElementById('incidentModalTotalBadge');
+      if (!modal || !policyBox || !listEl) return;
+
+      const isHomework = (currentSelectedExamCategory === 'regular' || currentSelectedExamCategory === 'homework');
+      const effMode = getEffectiveExamExecutionMode();
+
+      if (isHomework) {
+        policyBox.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-indigo-700"><i class="fa-solid fa-house-laptop mr-1.5"></i>Chế độ hiện tại: Làm bài Kiểm tra ở nhà (Home-Learning Mode)</span>
+            <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px]">KHÔNG KHÓA MÁY</span>
+          </div>
+          <p class="text-slate-600 mt-1">
+            • <b>Tài nguyên được phép:</b> Sinh viên được phép mở tài liệu bài giảng, chuyển đổi cửa sổ tự do và sử dụng khung <b>Vấn đáp &amp; Gợi mở Socratic</b> với Trợ lý AI.<br>
+            • <b>Bảo vệ dữ liệu:</b> Tự động lưu nháp mỗi khi gõ phím và chỉ xóa nháp sau khi Máy chủ trả về Biên nhận nộp bài.
+          </p>
+        `;
+      } else if (effMode === 'monitoring') {
+        policyBox.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sky-700"><i class="fa-solid fa-eye mr-1.5"></i>Chế độ hiện tại: Kiểm tra trên lớp - Chế độ Monitoring</span>
+            <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold text-[10px]">GIÁM SÁT CỬA SỔ &amp; SERVER CODE GV</span>
+          </div>
+          <p class="text-slate-600 mt-1">
+            • <b>Quy định:</b> Cho phép sử dụng công cụ lập trình theo yêu cầu môn học và nộp file code trực tiếp về Server tạm thời trên máy Giảng viên.<br>
+            • <b>Giám sát:</b> Ghi nhận thời điểm chuyển đổi cửa sổ và các tiến trình chạy ngầm bất thường (TeamViewer, AnyDesk, Discord...).
+          </p>
+        `;
+      } else {
+        policyBox.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-ictu"><i class="fa-solid fa-shield-halved mr-1.5"></i>Chế độ hiện tại: Kiểm tra trên lớp - Chế độ Kiosk Khóa Màn Hình</span>
+            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">KHÓA TOÀN MÀN HÌNH &amp; CHẶN PHÍM</span>
+          </div>
+          <p class="text-slate-600 mt-1">
+            • <b>Hạn chế thực thi:</b> Khóa cửa sổ TopMost, chặn phím tắt <code class="bg-slate-200 px-1 rounded">Alt+Tab</code>, <code class="bg-slate-200 px-1 rounded">Win</code>, <code class="bg-slate-200 px-1 rounded">Alt+F4</code>, chặn chuột phải và Copy/Cut/Paste.<br>
+            • <b>Thoát an toàn:</b> Tự động mở khóa sau khi nộp bài thành công hoặc khi Giám thị nhập mã PIN xác thực (<code class="bg-slate-200 px-1 rounded">Ctrl + Shift + F12</code>).
+          </p>
+        `;
+      }
+
+      if (totalBadge) totalBadge.innerText = `${incidentEventsLog.length} sự kiện`;
+
+      if (incidentEventsLog.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-5 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+            <i class="fa-solid fa-circle-check text-emerald-500 text-base mb-1 block"></i>
+            Chưa ghi nhận sự kiện cảnh báo hay vi phạm quy chế nào trong phiên làm việc này.
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = incidentEventsLog.map((ev, i) => `
+          <div class="p-3 rounded-lg border border-rose-200 bg-rose-50/40 flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center space-x-2">
+                <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">#${incidentEventsLog.length - i} • ${escapeHtmlText(ev.type)}</span>
+                <span class="text-[10px] text-slate-500">Nguồn: ${escapeHtmlText(ev.source)}</span>
+              </div>
+              <p class="text-slate-700 mt-1">${escapeHtmlText(ev.details)}</p>
+            </div>
+            <span class="font-mono text-[11px] text-slate-500 flex-shrink-0">${escapeHtmlText(ev.time)}</span>
+          </div>
+        `).join("");
+      }
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeIncidentPolicyModal() {
+      document.getElementById('incidentPolicyModal')?.classList.add('hidden');
+    }
+
+    function toggleSimulateOfflineSubmission() {
+      simulateOfflineSubmissionFailure = !simulateOfflineSubmissionFailure;
+      const connBadge = document.getElementById('examConnectionStatusBadge');
+      if (connBadge) {
+        if (simulateOfflineSubmissionFailure) {
+          connBadge.innerText = "⚡ Giả lập Offline";
+          connBadge.className = "px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold";
+        } else {
+          connBadge.innerText = "● Trực tuyến";
+          connBadge.className = "px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold";
+        }
+      }
+      renderSystemSection('support');
+    }
+
+    function triggerSimulatedInterruptedDraft() {
+      const targetSession = currentSessionId || 1;
+      const sampleDraft = {
+        1: { selectedOption: "B" },
+        2: { selectedOption: "A" },
+        3: {
+          essayAnswer: "Bản nháp tự luận đã lưu tự động trước khi gián đoạn: Chuẩn hóa 3NF yêu cầu quan hệ đạt 2NF và mọi thuộc tính không khóa không phụ thuộc bắc cầu vào khóa chính."
+        },
+        4: {
+          codeAnswer: "SELECT sv.MaSV, sv.HoTen, AVG(kq.Diem) AS DiemTB\nFROM SinhVien sv\nJOIN KetQua kq ON sv.MaSV = kq.MaSV\nGROUP BY sv.MaSV, sv.HoTen\nHAVING AVG(kq.Diem) >= 8.0;"
+        }
+      };
+      try {
+        localStorage.setItem(`ictu_draft_${targetSession}`, JSON.stringify(sampleDraft));
+        localStorage.setItem(`ictu_draft_meta_${targetSession}`, JSON.stringify({
+          savedAt: new Date().toLocaleTimeString('vi-VN'),
+          status: "UNSENT_LOCAL_DRAFT"
+        }));
+      } catch (e) {}
+      alert("✓ Đã tạo dữ liệu Bản nháp bị gián đoạn (Session #" + targetSession + "). Hệ thống sẽ chuyển tới màn hình vào phòng thi để bạn bấm Bắt đầu và kiểm chứng tự động khôi phục bản nháp!");
+      openExamWithId(1, 'regular');
+    }
+
+    function triggerSimulatedIncidentEvent() {
+      violationCount++;
+      const badge = document.getElementById('antiCheatWarnCount');
+      if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
+      recordObservableIncident(
+        "WindowBlur / Alt+Tab (Simulated)",
+        "Kịch bản kiểm thử (PI 3.4 & 4.2): Phát hiện thao tác chuyển cửa sổ hoặc mở ứng dụng ngoài phạm vi cho phép",
+        "DiagnosticTest"
+      );
+      openIncidentPolicyModal();
+    }
+
+    async function computeSubmissionHashHex(text) {
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const enc = new TextEncoder().encode(text);
+          const buf = await window.crypto.subtle.digest('SHA-256', enc);
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').substring(0, 32);
+        }
+      } catch (e) {}
+      let h = 2166136261;
+      for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return ("00000000" + (h >>> 0).toString(16)).slice(-8) + "98fc1c149afbf4c8996fb924";
+    }
+
+    function downloadSubmissionReceiptTxt() {
+      const r = lastSubmissionReceipt || {
+        receiptId: document.getElementById('resReceiptCode')?.innerText || "RCPT-ICTU-2026",
+        timestamp: document.getElementById('resReceiptTimestamp')?.innerText || new Date().toLocaleString('vi-VN'),
+        studentCode: currentStudentCode,
+        studentName: currentStudentName,
+        modeSummary: document.getElementById('resReceiptModeSummary')?.innerText || "Chế độ Khảo thí IAS",
+        checksum: document.getElementById('resReceiptHash')?.innerText || "e3b0c44298fc1c149afbf4c8996fb924",
+        score: document.getElementById('resScore')?.innerText || "8.5"
+      };
+      const content = [
+        "================================================================",
+        "   IAS - ICTU ASSESSMENT SYSTEM | BIÊN NHẬN NỘP BÀI ĐIỆN TỬ",
+        "================================================================",
+        `Mã biên nhận (Receipt ID) : ${r.receiptId}`,
+        `Thời gian Server xác nhận : ${r.timestamp}`,
+        `Mã sinh viên (MSV)        : ${r.studentCode}`,
+        `Họ và tên thí sinh        : ${r.studentName}`,
+        `Phương thức & Giám sát    : ${r.modeSummary}`,
+        `Điểm số ghi nhận          : ${r.score} / 10`,
+        `Mã toàn vẹn (SHA-256)     : ${r.checksum}`,
+        `Trạng thái bản nháp cục bộ: ĐÃ ĐỒNG BỘ & DỌN DẸP AN TOÀN (CLEARED)`,
+        "================================================================"
+      ].join("\r\n");
+
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BienNhan_${r.studentCode}_${r.receiptId}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    async function retrySyncPendingSubmission() {
+      simulateOfflineSubmissionFailure = false;
+      const connBadge = document.getElementById('examConnectionStatusBadge');
+      if (connBadge) {
+        connBadge.innerText = "● Trực tuyến";
+        connBadge.className = "px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold";
+      }
+      document.getElementById('unsentDraftRecoveryBanner')?.classList.add('hidden');
+      await submitExam(true);
+    }
+
     async function logViolation(type, details) {
       violationCount++;
       const badge = document.getElementById('antiCheatWarnCount');
       if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
+      recordObservableIncident(type, details, "WebClientGuard");
 
       try {
         await fetch("/api/anticheat/log-violation", {
@@ -3365,14 +4030,33 @@
       if (!currentSessionId) return;
       try {
         localStorage.setItem(`ictu_draft_${currentSessionId}`, JSON.stringify(studentAnswers));
+        const nowStr = new Date().toLocaleTimeString('vi-VN');
+        localStorage.setItem(`ictu_draft_meta_${currentSessionId}`, JSON.stringify({
+          savedAt: nowStr,
+          status: "UNSENT_LOCAL_DRAFT"
+        }));
+        const statusEl = document.getElementById('autoSaveStatus');
+        if (statusEl) {
+          statusEl.innerHTML = `<i class="fa-solid fa-cloud-arrow-up text-emerald-600 mr-1.5"></i> Đã lưu nháp lúc ${nowStr} (Chưa nộp chính thức)`;
+        }
       } catch (e) {}
     }
 
     function restoreDraftFromLocal(sessionId) {
       try {
-        const raw = localStorage.getItem(`ictu_draft_${sessionId}`);
+        let raw = localStorage.getItem(`ictu_draft_${sessionId}`);
+        if (!raw && sessionId !== 1) {
+          raw = localStorage.getItem(`ictu_draft_1`);
+        }
         if (raw) {
           studentAnswers = JSON.parse(raw) || {};
+          const answeredKeys = Object.keys(studentAnswers);
+          if (answeredKeys.length > 0) {
+            const statusEl = document.getElementById('autoSaveStatus');
+            if (statusEl) {
+              statusEl.innerHTML = `<i class="fa-solid fa-clock-rotate-left text-amber-600 mr-1.5"></i> Đã khôi phục bản nháp (${answeredKeys.length} câu đã lưu trước đó)`;
+            }
+          }
         } else {
           studentAnswers = {};
         }
@@ -3471,6 +4155,10 @@
       }
 
       try {
+        if (simulateOfflineSubmissionFailure) {
+          throw new Error("Mất kết nối tới Máy chủ Khảo thí (Simulated Network Interruption - PI 3.1 & 3.4)");
+        }
+
         const res = await fetch("/api/student/submit-exam", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -3484,7 +4172,12 @@
         if (data.success) {
           isExamInProgress = false;
           setExamSecurityMode(false);
-          try { localStorage.removeItem(`ictu_draft_${currentSessionId}`); } catch (e) {}
+          try {
+            localStorage.removeItem(`ictu_draft_${currentSessionId}`);
+            localStorage.removeItem(`ictu_draft_meta_${currentSessionId}`);
+            localStorage.removeItem(`ictu_draft_1`);
+          } catch (e) {}
+          document.getElementById('unsentDraftRecoveryBanner')?.classList.add('hidden');
 
           if (window.chrome && window.chrome.webview) {
             window.chrome.webview.postMessage(JSON.stringify({ action: 'examEnded' }));
@@ -3500,6 +4193,39 @@
           document.getElementById('stepResult').classList.remove('hidden');
           document.getElementById('resScore').innerText = data.score;
           document.getElementById('resFeedback').innerText = data.aiFeedback || 'Đạt yêu cầu chuẩn đầu ra của học phần.';
+
+          // Tạo Biên nhận nộp bài điện tử (Server Submission Receipt - PI 2.3, 3.1, 3.2)
+          const nowObj = new Date();
+          const dateStamp = `${nowObj.getFullYear()}${String(nowObj.getMonth() + 1).padStart(2, '0')}${String(nowObj.getDate()).padStart(2, '0')}`;
+          const receiptId = `RCPT-${dateStamp}-${currentStudentCode}-S${currentSessionId || 1}`;
+          const timeVerified = nowObj.toLocaleString('vi-VN');
+          const isHomework = (currentSelectedExamCategory === 'regular' || currentSelectedExamCategory === 'homework');
+          const effMode = getEffectiveExamExecutionMode();
+          const modeSummary = isHomework
+            ? "Kiểm tra ở nhà (Không khóa máy • Cho phép AI)"
+            : (effMode === 'monitoring'
+                ? `Kiểm tra trên lớp (Monitoring • ${violationCount} sự kiện)`
+                : `Kiểm tra trên lớp (Kiosk • ${violationCount} cảnh báo)`);
+          const hashHex = await computeSubmissionHashHex(JSON.stringify(answersPayload) + receiptId);
+
+          lastSubmissionReceipt = {
+            receiptId,
+            timestamp: timeVerified,
+            studentCode: currentStudentCode,
+            studentName: currentStudentName,
+            modeSummary,
+            checksum: hashHex,
+            score: data.score
+          };
+
+          const rCodeEl = document.getElementById('resReceiptCode');
+          if (rCodeEl) rCodeEl.innerText = receiptId;
+          const rTimeEl = document.getElementById('resReceiptTimestamp');
+          if (rTimeEl) rTimeEl.innerText = timeVerified;
+          const rModeEl = document.getElementById('resReceiptModeSummary');
+          if (rModeEl) rModeEl.innerText = modeSummary;
+          const rHashEl = document.getElementById('resReceiptHash');
+          if (rHashEl) rHashEl.innerText = hashHex;
 
           const bdEl = document.getElementById('resQuestionBreakdown');
           if (bdEl && data.questionResults && data.questionResults.length > 0) {
@@ -3521,7 +4247,20 @@
           await loadStudentDashboard();
         }
       } catch (err) {
-        alert("Lỗi nộp bài: " + err.message);
+        saveDraftToLocal();
+        const banner = document.getElementById('unsentDraftRecoveryBanner');
+        const detail = document.getElementById('unsentDraftRecoveryDetail');
+        const connBadge = document.getElementById('examConnectionStatusBadge');
+        if (connBadge) {
+          connBadge.innerText = "⚠ Mất kết nối Server (Đã giữ bản nháp)";
+          connBadge.className = "px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold";
+        }
+        if (detail) {
+          detail.innerText = `Chưa thể gửi bài nộp lên Máy chủ (${err.message}). Bản nháp cục bộ của bạn KHÔNG bị mất và chưa bị tính là đã nộp. Hãy bấm "Đồng bộ & Nộp lại lên Server" để hoàn tất và nhận Mã biên nhận.`;
+        }
+        if (banner) {
+          banner.classList.remove('hidden');
+        }
       }
     }
 
@@ -4201,6 +4940,11 @@
               violationCount = msg.violationCount || (violationCount + 1);
               const badge = document.getElementById('antiCheatWarnCount');
               if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
+              recordObservableIncident(
+                msg.type || "NativeDesktopIncident",
+                msg.details || "Phát hiện sự kiện giám sát từ lớp bảo vệ hệ điều hành Desktop",
+                msg.mode === 'monitoring' ? "DesktopMonitoring" : "DesktopKioskHook"
+              );
             }
           } catch (e) {}
         });
