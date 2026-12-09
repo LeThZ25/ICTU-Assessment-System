@@ -152,7 +152,8 @@ namespace backend_api.Controllers
                 OtpExpiresAtUtc = now.AddMinutes(15),
                 AllowedIpSubnet = allowedSubnet,
                 Status = "Published",
-                PublishedAtUtc = now
+                PublishedAtUtc = now,
+                SubmissionDeadlineUtc = now.AddMinutes(Math.Max(1, assessment.DurationMinutes))
             };
 
             _db.ExamRoomSessions.Add(session);
@@ -169,6 +170,7 @@ namespace backend_api.Controllers
                     session.CourseClassId,
                     session.SessionOtp,
                     session.OtpExpiresAtUtc,
+                    session.SubmissionDeadlineUtc,
                     session.AllowedIpSubnet,
                     session.Status,
                     session.PublishedAtUtc
@@ -188,6 +190,7 @@ namespace backend_api.Controllers
                 {
                     s.Id, s.CourseClassId, s.InClassAssessmentId, s.Status,
                     s.PublishedAtUtc, s.ClosedAtUtc,
+                    s.SubmissionDeadlineUtc,
                     ClassCode = s.CourseClass != null ? s.CourseClass.ClassCode : "",
                     AssessmentTitle = s.InClassAssessment != null ? s.InClassAssessment.Title : "",
                     SubmissionCount = s.CodeSubmissions.Count
@@ -249,6 +252,7 @@ namespace backend_api.Controllers
                     session.CourseClassId,
                     session.SessionOtp,
                     session.OtpExpiresAtUtc,
+                    submissionDeadlineUtc = session.SubmissionDeadlineUtc ?? session.PublishedAtUtc?.AddMinutes(Math.Max(1, session.InClassAssessment?.DurationMinutes ?? 45)),
                     session.AllowedIpSubnet,
                     session.Status,
                     session.PublishedAtUtc,
@@ -289,6 +293,33 @@ namespace backend_api.Controllers
             return Ok(new { success = true, message = "Đã kết thúc và đóng ca thi." });
         }
 
+        [HttpPost("exam-room-sessions/{id}/reissue-otp")]
+        public async Task<IActionResult> ReissueExamRoomOtp(int id)
+        {
+            var session = await _db.ExamRoomSessions
+                .Include(s => s.CourseClass)
+                .Include(s => s.InClassAssessment)
+                .FirstOrDefaultAsync(s => s.Id == id);
+            if (session == null) return NotFound(new { success = false, code = "NOT_FOUND" });
+            if (!string.Equals(session.CourseClass?.LecturerEmail, LecturerEmailKey, StringComparison.OrdinalIgnoreCase))
+                return StatusCode(403, new { success = false, code = "FORBIDDEN" });
+
+            var now = DateTime.UtcNow;
+            var deadline = session.SubmissionDeadlineUtc ??
+                session.PublishedAtUtc?.AddMinutes(Math.Max(1, session.InClassAssessment?.DurationMinutes ?? 45));
+            if (session.Status is not ("Published" or "InProgress") || (deadline.HasValue && now > deadline.Value))
+                return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Ca thi đã đóng hoặc quá hạn." });
+
+            string otp;
+            do { otp = RandomNumberGenerator.GetInt32(0, 1000000).ToString("D6"); }
+            while (otp == session.SessionOtp);
+            session.SessionOtp = otp;
+            session.OtpExpiresAtUtc = now.AddMinutes(15);
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true, sessionId = id, sessionOtp = otp,
+                otpExpiresAtUtc = session.OtpExpiresAtUtc, submissionDeadlineUtc = deadline, serverNowUtc = now });
+        }
+
         // ---------------------------------------------------------------------
         // 2. CHẤM BÀI NỘP CODE (CodeSubmissions) - Section 9.4
         // ---------------------------------------------------------------------
@@ -318,7 +349,7 @@ namespace backend_api.Controllers
         }
 
         [HttpPost("code-submissions/{id}/grade-by-ai")]
-        public async Task<IActionResult> GradeCodeByAi(int id, [FromServices] IModule3Client module3)
+        public async Task<IActionResult> GradeCodeByAi(int id, [FromServices] IModule3Client module3 = null!)
         {
             var sub = await _db.CodeSubmissions
                 .Include(s => s.ExamRoomSession)
@@ -419,10 +450,13 @@ namespace backend_api.Controllers
             if (aiGradeResult == null)
                 return StatusCode(503, new { success = false, code = "AI_UNAVAILABLE", message = "Dịch vụ chấm bài AI hiện không khả dụng." });
 
-            if (!double.IsFinite(aiGradeResult.Score))
+            if (!aiGradeResult.Success ||
+                aiGradeResult.Source is "heuristic" or "unavailable" ||
+                !double.IsFinite(aiGradeResult.Score) ||
+                aiGradeResult.Score < 0 || aiGradeResult.Score > 10)
                 return StatusCode(503, new { success = false, code = "AI_INVALID_RESULT", message = "Dịch vụ AI trả về điểm số không hợp lệ." });
 
-            var suggestedScore = Math.Round(Math.Clamp(aiGradeResult.Score, 0.0, 10.0), 1);
+            var suggestedScore = Math.Round(aiGradeResult.Score, 1);
             var suggestedFeedback = string.IsNullOrWhiteSpace(aiGradeResult.Ai_Feedback)
                 ? aiGradeResult.Analysis : aiGradeResult.Ai_Feedback;
 
@@ -553,7 +587,8 @@ namespace backend_api.Controllers
                 return StatusCode(403, new { success = false, code = "FORBIDDEN", message = "Bạn không có quyền quản lý bài tập của lớp học phần này." });
             }
 
-            if (dto == null || string.IsNullOrWhiteSpace(dto.Title))
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Title) || dto.Title.Length > 200 ||
+                (dto.Description?.Length ?? 0) > 5000)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Tiêu đề bài kiểm tra ở nhà không được để trống." });
 
             var validFormats = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Quiz", "ShortAnswer", "AIOralInterview" };
@@ -561,12 +596,16 @@ namespace backend_api.Controllers
             if (!validFormats.Contains(fmt))
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Định dạng phải là Quiz, ShortAnswer hoặc AIOralInterview." });
 
-            var threshold = dto.PassThreshold.HasValue && dto.PassThreshold.Value >= 0 && dto.PassThreshold.Value <= 100
-                ? dto.PassThreshold.Value : 60.0;
-            var maxRetake = dto.MaxRetakeCount.HasValue && dto.MaxRetakeCount.Value >= 0 && dto.MaxRetakeCount.Value <= 5
-                ? dto.MaxRetakeCount.Value : 2;
+            if (dto.PassThreshold.HasValue && (!double.IsFinite(dto.PassThreshold.Value) ||
+                dto.PassThreshold < 0 || dto.PassThreshold > 100) ||
+                dto.MaxRetakeCount.HasValue && (dto.MaxRetakeCount < 0 || dto.MaxRetakeCount > 5))
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Ngưỡng đạt phải từ 0 đến 100% và số lần làm lại từ 0 đến 5." });
 
-            var deadline = dto.DeadlineUtc > DateTime.MinValue ? dto.DeadlineUtc : DateTime.UtcNow.AddDays(7);
+            var threshold = dto.PassThreshold ?? 60.0;
+            var maxRetake = dto.MaxRetakeCount ?? 2;
+            var deadline = dto.DeadlineUtc > DateTime.MinValue ? dto.DeadlineUtc.ToUniversalTime() : DateTime.UtcNow.AddDays(7);
+            if (deadline <= DateTime.UtcNow)
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Hạn nộp phải nằm trong tương lai." });
 
             var assignment = new HomeAssignment
             {
@@ -581,8 +620,33 @@ namespace backend_api.Controllers
                 IsActive = dto.IsActive ?? true
             };
 
+            var questionIds = await GetStudioBankQuestionIds(courseClass.SubjectId, classId, dto.QuestionIds);
+            if (questionIds == null)
+                return BadRequest(new { success = false, code = "QUESTION_SCOPE", message = "Câu hỏi ngân hàng thiếu đáp án/barem, chưa duyệt hoặc nằm ngoài lớp học phần." });
+            List<Question> newQuestions;
+            try { newQuestions = BuildStudioDraftQuestions(dto.NewQuestions, courseClass.SubjectId, classId); }
+            catch (ArgumentException ex) { return BadRequest(new { success = false, code = "VALIDATION", message = ex.Message }); }
+            if (questionIds.Count + newQuestions.Count > 100)
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Một bài đánh giá tối đa 100 câu hỏi." });
+            if (questionIds.Count + newQuestions.Count == 0)
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Cần chọn ít nhất một câu hỏi." });
+            var questionOrder = GetStudioQuestionOrder(questionIds, newQuestions.Count, dto.QuestionOrder);
+            if (questionOrder == null)
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Thứ tự câu hỏi trong bài tập không hợp lệ." });
+
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             _db.HomeAssignments.Add(assignment);
+            _db.Questions.AddRange(newQuestions);
             await _db.SaveChangesAsync();
+            var allIds = questionOrder.Select(id => id > 0 ? id : newQuestions[-id - 1].Id).ToList();
+            var questionContent = await _db.Questions.Where(q => allIds.Contains(q.Id))
+                .ToDictionaryAsync(q => q.Id);
+            for (var index = 0; index < allIds.Count; index++)
+                _db.HomeAssignmentQuestions.Add(new HomeAssignmentQuestion
+                    { HomeAssignmentId = assignment.Id, QuestionId = allIds[index], SortOrder = index,
+                        SnapshotJson = ExamQuestion.Capture(questionContent[allIds[index]]) });
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Ok(new
             {
@@ -599,6 +663,7 @@ namespace backend_api.Controllers
                     assignment.PassThreshold,
                     assignment.MaxRetakeCount,
                     assignment.IsActive
+                    , QuestionCount = allIds.Count
                 }
             });
         }
@@ -657,6 +722,16 @@ namespace backend_api.Controllers
             if (assignment == null) return NotFound();
             if (!await CanManageClass(assignment.CourseClassId)) return Forbid();
 
+            var questions = await _db.HomeAssignmentQuestions.AsNoTracking()
+                .Where(q => q.HomeAssignmentId == id)
+                .OrderBy(q => q.SortOrder)
+                .Include(q => q.Question)
+                .ToListAsync();
+            var questionDetails = questions.Select(q =>
+            {
+                var content = q.GetContent();
+                return new { q.QuestionId, q.SortOrder, content.QuestionText, content.Type };
+            });
             var submissions = await _db.HomeSubmissions
                 .Where(s => s.HomeAssignmentId == id)
                 .OrderBy(s => s.StudentCode).ThenByDescending(s => s.AttemptNumber)
@@ -665,7 +740,7 @@ namespace backend_api.Controllers
                     s.GradedBy, s.AiFeedback, s.AiCriteriaJson, s.AiError, s.AiSuggestedResult, s.AiFlags })
                 .ToListAsync();
             var hasApprovedRubric = await _db.AiRubrics.AnyAsync(r => r.HomeAssignmentId == id && r.Status == "Approved");
-            return Ok(new { success = true, assignmentId = id, hasApprovedRubric, submissions });
+            return Ok(new { success = true, assignmentId = id, questions = questionDetails, hasApprovedRubric, submissions });
         }
 
         [HttpPost("home-submissions/{id}/grade")]
@@ -899,15 +974,134 @@ namespace backend_api.Controllers
                 .Where(d => d.SubjectId == id)
                 .OrderByDescending(d => d.Id)
                 .Select(d => new { d.Id, d.SubjectId, d.Filename, d.FileType,
-                    d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId })
+                    d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId, d.ChunksCount, d.WordCount })
                 .ToListAsync();
             return Ok(documents.Select(d => new
             {
-                d.Id, d.SubjectId, d.Filename, d.FileType, d.FileSize, d.ExtractStatus, d.UploadedAt,
+                d.Id, d.SubjectId, d.Filename, d.FileType, d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId,
                 // true when the document is indexed on Module 3 (or can be uploaded there on demand)
                 aiReady = Guid.TryParse(d.AiDocId, out _),
                 aiUploadable = d.FileType == "pdf" || d.FileType == "docx" || d.ExtractStatus == "Extracted"
             }));
+        }
+
+        [HttpPost("subjects/{subjectId}/documents/{documentId}/index-ai")]
+        public async Task<IActionResult> IndexSubjectDocumentForAi(int subjectId, int documentId)
+        {
+            if (!await CanManageSubject(subjectId)) return Forbid();
+            var doc = await _db.Documents.FirstOrDefaultAsync(d => d.Id == documentId && d.SubjectId == subjectId);
+            if (doc == null)
+                return NotFound(new { success = false, code = "DOCUMENT_NOT_FOUND", message = "Không tìm thấy tài liệu thuộc học phần." });
+            if (doc.ExtractStatus != "Extracted" || string.IsNullOrWhiteSpace(doc.ExtractedContentText))
+                return StatusCode(409, new { success = false, code = "DOCUMENT_NOT_EXTRACTED", message = "Tài liệu chưa có văn bản để lập chỉ mục AI." });
+
+            if (string.IsNullOrWhiteSpace(doc.AiDocId))
+            {
+                using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(doc.ExtractedContentText));
+                var result = await _aiClient.UploadDocumentAsync($"{documentId}.txt", stream);
+                if (result is not { Success: true } || string.IsNullOrWhiteSpace(result.Document_Id))
+                    return StatusCode(503, new { success = false, code = "AI_UNAVAILABLE", message = "Dịch vụ AI chưa lập chỉ mục được tài liệu. Hãy kiểm tra dịch vụ và thử lại." });
+
+                doc.AiDocId = result.Document_Id;
+                doc.ChunksCount = result.Chunks_Count;
+                doc.WordCount = result.Word_Count;
+                await _db.SaveChangesAsync();
+            }
+            return Ok(new { success = true, documentId = doc.Id, aiDocId = doc.AiDocId });
+        }
+
+        [HttpGet("subjects/{subjectId}/documents/{documentId}/download")]
+        public async Task<IActionResult> DownloadSubjectDocument(int subjectId, int documentId,
+            [FromServices] Microsoft.AspNetCore.Hosting.IWebHostEnvironment env)
+        {
+            if (!await CanManageSubject(subjectId)) return Forbid();
+            var doc = await _db.Documents.AsNoTracking()
+                .FirstOrDefaultAsync(d => d.SubjectId == subjectId && d.Id == documentId);
+            if (doc == null) return NotFound();
+            if (string.IsNullOrWhiteSpace(doc.FilePath)) return NotFound();
+
+            var folder = Path.GetFullPath(Path.Combine(env.ContentRootPath, "storage", "subjects", subjectId.ToString()));
+            var resolvedPath = Path.GetFullPath(Path.IsPathRooted(doc.FilePath)
+                ? doc.FilePath : Path.Combine(env.ContentRootPath, doc.FilePath));
+            if (!resolvedPath.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return NotFound();
+            if (!System.IO.File.Exists(resolvedPath)) return NotFound();
+
+            return PhysicalFile(resolvedPath, "application/octet-stream", Path.GetFileName(doc.Filename));
+        }
+
+        [HttpPost("generate-studio-document-questions")]
+        public async Task<IActionResult> GenerateStudioDocumentQuestions([FromBody] GenerateStudioDocumentDto dto)
+        {
+            if (dto == null || dto.SubjectId <= 0 || dto.Criteria == null || dto.Criteria.Count == 0 ||
+                dto.Criteria.Count > 20 || dto.Criteria.Any(c => c == null ||
+                    string.IsNullOrWhiteSpace(c.Title) || c.Title.Length > 150 ||
+                    !double.IsFinite(c.Points) || c.Points <= 0 || c.Points > 100))
+                return BadRequest(new { success = false, message = "Vui lòng cung cấp 1–20 tiêu chí Rubric và số điểm hợp lệ." });
+            if (!await CanManageSubject(dto.SubjectId)) return Forbid();
+
+            var doc = await _db.Documents.AsNoTracking()
+                .FirstOrDefaultAsync(d => d.Id == dto.DocumentId && d.SubjectId == dto.SubjectId);
+            if (doc == null || doc.ExtractStatus != "Extracted" || string.IsNullOrWhiteSpace(doc.ExtractedContentText))
+                return StatusCode(409, new { success = false, message = "Tài liệu chưa trích xuất được văn bản để biên soạn câu hỏi." });
+
+            // Combine short slide headings and sentences into substantial passages.
+            // A heading alone cannot support a meaningful assessment question.
+            var sentences = Regex.Split(doc.ExtractedContentText, @"(?<=[.!?。])\s+|\r?\n")
+                .Select(s => Regex.Replace(s, @"\s+", " ").Trim())
+                .Where(s => s.Length > 0).ToList();
+            var excerpts = new List<string>();
+            var passage = new System.Text.StringBuilder();
+            foreach (var sentence in sentences)
+            {
+                if (passage.Length >= 240 && passage.Length + sentence.Length > 700)
+                {
+                    excerpts.Add(passage.ToString());
+                    passage.Clear();
+                }
+                if (passage.Length > 0) passage.Append(' ');
+                passage.Append(sentence);
+            }
+            if (passage.Length > 0) excerpts.Add(passage.ToString());
+            excerpts = excerpts.Where(s => s.Length >= 200 &&
+                    Regex.Matches(s, @"[\p{L}\p{N}]+").Count >= 30)
+                .Select(s => s.Length > 900 ? s[..900] : s)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList();
+            if (excerpts.Count == 0)
+                return StatusCode(409, new { success = false, message = "Chưa tìm thấy đoạn kiến thức đủ rõ trong tài liệu. Hãy tải tài liệu có nội dung văn bản chi tiết hơn." });
+
+            var questions = new List<object>();
+            foreach (var criterion in dto.Criteria)
+            {
+                var title = criterion.Title.Trim();
+                var keywords = Regex.Matches(title, @"[\p{L}\p{N}]{4,}")
+                    .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                var chosen = excerpts.OrderByDescending(s => keywords.Count(k => s.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                    .ThenByDescending(s => s.Length).First();
+                // Rotate passages; one substantial passage can support several different criteria.
+                excerpts.Remove(chosen);
+                excerpts.Add(chosen);
+                var requirement = title.Contains("vận dụng", StringComparison.OrdinalIgnoreCase) ||
+                    title.Contains("thực hành", StringComparison.OrdinalIgnoreCase)
+                    ? "Hãy áp dụng kiến thức trong ngữ liệu vào một tình huống cụ thể và giải thích từng bước thực hiện."
+                    : title.Contains("so sánh", StringComparison.OrdinalIgnoreCase) ||
+                      title.Contains("phân tích", StringComparison.OrdinalIgnoreCase)
+                    ? "Hãy phân tích các ý chính, mối quan hệ và những điểm khác biệt được thể hiện trong ngữ liệu."
+                    : title.Contains("đánh giá", StringComparison.OrdinalIgnoreCase)
+                    ? "Hãy đánh giá nhận định trong ngữ liệu, chỉ ra căn cứ và giới hạn áp dụng."
+                    : "Hãy giải thích các khái niệm và luận điểm chính trong ngữ liệu, sau đó minh họa bằng một ví dụ cụ thể.";
+                questions.Add(new
+                {
+                    type = "essay",
+                    question = $"Dựa trên tài liệu «{doc.Filename}», thực hiện yêu cầu theo tiêu chí «{title}». {requirement}\n\nNgữ liệu tham chiếu:\n{chosen}",
+                    rubric = $"Tiêu chí: {title} ({criterion.Points:0.##} điểm). Đối chiếu tính chính xác và lập luận với ngữ liệu; giảng viên kiểm duyệt câu hỏi và thang điểm trước khi giao.",
+                    points = criterion.Points,
+                    clo_code = "CLO1",
+                    bloom_level = "Vận dụng",
+                    sourceDocument = doc.Filename
+                });
+            }
+            return Ok(new { success = true, generationMethod = "DocumentExcerpt", questions });
         }
 
         [HttpPost("upload-subject-document")]
@@ -1044,14 +1238,37 @@ namespace backend_api.Controllers
                 });
             }
 
-            // Questions include actual excerpts. Essay is used because MCQ requires answer options
-            // and a correct answer, while code questions require verified test cases.
-            var excerpts = Regex.Split(doc.ExtractedContentText, @"(?<=[.!?])\s+|\r?\n")
-                .Select(s => Regex.Replace(s, @"\s+", " ").Trim())
-                .Where(s => s.Length >= 25)
-                .ToArray();
-            if (excerpts.Length == 0)
-                return StatusCode(409, new { success = false, code = "DOCUMENT_NOT_READY", message = "Văn bản trích xuất quá ngắn để soạn câu hỏi." });
+            // Keep related ideas together so slide headings cannot become assessment questions.
+            var passages = new List<string>();
+            var currentPassage = new System.Text.StringBuilder();
+            foreach (var section in Regex.Split(doc.ExtractedContentText, @"(?:\r?\n\s*){2,}"))
+            {
+                var fragments = Regex.Split(section, @"(?<=[.!?。])\s+|\r?\n")
+                    .Select(s => Regex.Replace(s, @"\s+", " ").Trim())
+                    .Where(s => s.Length > 0);
+                foreach (var fragment in fragments)
+                {
+                    if (currentPassage.Length >= 180 && currentPassage.Length + fragment.Length > 700)
+                    {
+                        passages.Add(currentPassage.ToString());
+                        currentPassage.Clear();
+                    }
+                    if (currentPassage.Length > 0) currentPassage.Append(' ');
+                    currentPassage.Append(fragment);
+                }
+                if (currentPassage.Length >= 180)
+                {
+                    passages.Add(currentPassage.ToString());
+                    currentPassage.Clear();
+                }
+            }
+            if (currentPassage.Length > 0) passages.Add(currentPassage.ToString());
+            var excerpts = passages.Where(s => s.Length >= 180 &&
+                    Regex.Matches(s, @"[\p{L}\p{N}]+").Count >= 25)
+                .Select(s => s.Length > 900 ? s[..900] : s)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (excerpts.Count == 0)
+                return StatusCode(409, new { success = false, code = "DOCUMENT_NOT_READY", message = "Tài liệu thiếu đoạn kiến thức đủ chi tiết để tạo câu hỏi. Hãy tải nội dung có giải thích và ví dụ cụ thể." });
 
             var draftId = Guid.NewGuid().ToString("N");
             var draftQuestions = new List<DraftRubricQuestion>();
@@ -1060,14 +1277,29 @@ namespace backend_api.Controllers
                 var keywords = Regex.Matches(crit.Title, @"[\p{L}\p{N}]{4,}")
                     .Select(match => match.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 var excerpt = excerpts.OrderByDescending(line =>
-                    keywords.Count(word => line.Contains(word, StringComparison.OrdinalIgnoreCase))).First();
-                if (excerpt.Length > 500) excerpt = excerpt[..500] + "…";
+                        keywords.Count(word => line.Contains(word, StringComparison.OrdinalIgnoreCase)))
+                    .ThenByDescending(line => line.Length).First();
+                excerpts.Remove(excerpt);
+                excerpts.Add(excerpt);
+                var title = crit.Title.Trim();
+                var requirement = title.Contains("vận dụng", StringComparison.OrdinalIgnoreCase) ||
+                    title.Contains("thực hành", StringComparison.OrdinalIgnoreCase)
+                    ? "Hãy áp dụng kiến thức vào một tình huống cụ thể và trình bày các bước giải quyết."
+                    : title.Contains("so sánh", StringComparison.OrdinalIgnoreCase) ||
+                      title.Contains("phân tích", StringComparison.OrdinalIgnoreCase)
+                    ? "Hãy phân tích các luận điểm và mối quan hệ chính, đồng thời nêu ví dụ minh họa."
+                    : "Hãy giải thích những khái niệm và luận điểm chính, sau đó đưa ra ví dụ minh họa.";
                 draftQuestions.Add(new DraftRubricQuestion
                 {
-                    CriterionTitle = crit.Title.Trim(),
+                    CriterionTitle = title,
                     Points = crit.Points,
                     Type = "essay",
-                    QuestionText = $"Dựa vào đoạn trích từ tài liệu {doc.Filename}: «{excerpt}». Hãy giải thích và vận dụng kiến thức liên quan đến tiêu chí «{crit.Title.Trim()}»."
+                    QuestionText = $"Dựa trên tài liệu «{doc.Filename}», trả lời theo tiêu chí «{title}». {requirement}\n\nNgữ liệu tham chiếu:\n{excerpt}",
+                    Rubric = $"Hướng dẫn chấm đề xuất cho tiêu chí «{title}» ({crit.Points:0.##} điểm):\n" +
+                        $"- Nêu đúng các khái niệm và luận điểm được hỗ trợ bởi ngữ liệu ({crit.Points * 0.6:0.##} điểm).\n" +
+                        $"- Phân tích, liên hệ hoặc minh họa có căn cứ ({crit.Points * 0.3:0.##} điểm).\n" +
+                        $"- Trình bày rõ ràng, mạch lạc ({crit.Points * 0.1:0.##} điểm).\n" +
+                        "Đối chiếu câu trả lời với ngữ liệu tham chiếu. Giảng viên rà soát và hiệu chỉnh hướng dẫn chấm trước khi duyệt."
                 });
             }
 
@@ -1137,6 +1369,7 @@ namespace backend_api.Controllers
                 if (questions == null || questions.Count != draftItem.Criteria.Count ||
                     questions.Any(q => q == null || string.IsNullOrWhiteSpace(q.CriterionTitle) ||
                         string.IsNullOrWhiteSpace(q.QuestionText) || q.QuestionText.Length > 5000 ||
+                        (q.Rubric?.Length ?? 0) > 5000 ||
                         !string.Equals(q.Type, "essay", StringComparison.OrdinalIgnoreCase) ||
                         !double.IsFinite(q.Points) || !new[] { "CLO1", "CLO2", "CLO3", "CLO4" }.Contains(q.CloCode, StringComparer.OrdinalIgnoreCase)) ||
                     draftItem.Criteria.Any(crit => questions.Count(q =>
@@ -1171,6 +1404,7 @@ namespace backend_api.Controllers
                         HomeAssignmentId = draftItem.HomeAssignmentId,
                         Type = "essay",
                         QuestionText = approved.QuestionText.Trim(),
+                        KeyPoints = approved.Rubric?.Trim(),
                         Difficulty = "Medium",
                         CloCode = approved.CloCode.ToUpperInvariant(),
                         BloomLevel = "Vận dụng",
@@ -1218,6 +1452,9 @@ namespace backend_api.Controllers
         public double? PassThreshold { get; set; } = 60.0;
         public int? MaxRetakeCount { get; set; } = 2;
         public bool? IsActive { get; set; } = true;
+        public List<int>? QuestionIds { get; set; }
+        public List<CreateManualQuestionDto>? NewQuestions { get; set; }
+        public List<int>? QuestionOrder { get; set; }
     }
 
     public class EligibilityOverrideDto
@@ -1235,6 +1472,13 @@ namespace backend_api.Controllers
         public List<RubricCriterionInputDto> Criteria { get; set; } = new();
     }
 
+    public class GenerateStudioDocumentDto
+    {
+        public int SubjectId { get; set; }
+        public int DocumentId { get; set; }
+        public List<RubricCriterionInputDto> Criteria { get; set; } = new();
+    }
+
     public class RubricCriterionInputDto
     {
         public string Title { get; set; } = string.Empty;
@@ -1248,6 +1492,7 @@ namespace backend_api.Controllers
         public string Type { get; set; } = "essay";
         public string CloCode { get; set; } = "CLO1";
         public string QuestionText { get; set; } = string.Empty;
+        public string Rubric { get; set; } = string.Empty;
     }
 
     public class RubricDraftCacheItem

@@ -16,6 +16,50 @@ namespace backend_api.Controllers
 {
     public partial class StudentController
     {
+        [HttpGet("exam-room-sessions")]
+        public async Task<IActionResult> GetMyExamRoomSessions()
+        {
+            var studentCode = AuthenticatedStudentCode;
+            if (string.IsNullOrWhiteSpace(studentCode)) return Forbid();
+            var rooms = await _db.ExamRoomSessions.AsNoTracking()
+                .Include(s => s.InClassAssessment).Include(s => s.CourseClass)
+                .Where(s => (s.Status == "Published" || s.Status == "InProgress") &&
+                    _db.ClassEnrollments.Any(e => e.CourseClassId == s.CourseClassId &&
+                        e.StudentCode.Trim().ToUpper() == studentCode))
+                .OrderByDescending(s => s.Id).ToListAsync();
+            return Ok(new { success = true, serverNowUtc = DateTime.UtcNow,
+                sessions = rooms.Select(s => new { s.Id, s.Status, s.CourseClassId,
+                    classCode = s.CourseClass?.ClassCode,
+                    assessmentTitle = s.InClassAssessment?.Title,
+                    submissionDeadlineUtc = s.SubmissionDeadlineUtc ??
+                        s.PublishedAtUtc?.AddMinutes(Math.Max(1, s.InClassAssessment?.DurationMinutes ?? 45)) }) });
+        }
+
+        [HttpGet("exam-room-sessions/{id}/status")]
+        public async Task<IActionResult> GetMyExamRoomStatus(int id)
+        {
+            var studentCode = AuthenticatedStudentCode;
+            if (string.IsNullOrWhiteSpace(studentCode)) return Forbid();
+            var session = await _db.ExamRoomSessions.AsNoTracking().Include(s => s.InClassAssessment)
+                .FirstOrDefaultAsync(s => s.Id == id);
+            if (session == null) return NotFound(new { success = false, code = "NOT_FOUND" });
+            if (!await _db.ClassEnrollments.AnyAsync(e => e.CourseClassId == session.CourseClassId &&
+                e.StudentCode.Trim().ToUpper() == studentCode)) return Forbid();
+            var joined = await _db.ExamRoomJoins.AnyAsync(j => j.ExamRoomSessionId == id &&
+                j.StudentCode.Trim().ToUpper() == studentCode && j.IsAuthorized);
+            var submitted = await _db.CodeSubmissions.AsNoTracking()
+                .Where(s => s.ExamRoomSessionId == id && s.StudentCode.Trim().ToUpper() == studentCode && s.Status != "Reopened")
+                .OrderByDescending(s => s.Id).Select(s => new { s.Id, s.Status, s.OriginalFileName,
+                    s.Score, s.FeedbackReport }).FirstOrDefaultAsync();
+            var now = DateTime.UtcNow;
+            var deadline = session.SubmissionDeadlineUtc ??
+                session.PublishedAtUtc?.AddMinutes(Math.Max(1, session.InClassAssessment?.DurationMinutes ?? 45));
+            return Ok(new { success = true, sessionId = id, session.Status, joined,
+                submission = submitted, serverNowUtc = now, submissionDeadlineUtc = deadline,
+                canSubmit = joined && submitted == null && session.Status == "InProgress" &&
+                    (!deadline.HasValue || now <= deadline.Value) });
+        }
+
         // ---------------------------------------------------------------------
         // 1. JOIN PHÒNG THI TRÊN LỚP (OTP & IP) - Section 6.2
         // ---------------------------------------------------------------------
@@ -59,6 +103,23 @@ namespace backend_api.Controllers
                 .FirstOrDefaultAsync(j => j.ExamRoomSessionId == dto.SessionId && j.StudentCode.Trim().ToUpper() == sCode);
 
             var now = DateTime.UtcNow;
+            var deadline = session.SubmissionDeadlineUtc ??
+                session.PublishedAtUtc?.AddMinutes(Math.Max(1, session.InClassAssessment?.DurationMinutes ?? 45));
+            if (deadline.HasValue && now > deadline.Value)
+                return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Ca thi đã quá hạn nộp bài." });
+
+            var clientIp = LcmsNetworkHelper.GetEffectiveClientIp(HttpContext, config);
+            string clientIpStr = clientIp?.ToString() ?? "0.0.0.0";
+            if (clientIp == null || !LcmsNetworkHelper.IsIpInSubnet(clientIp, session.AllowedIpSubnet))
+                return StatusCode(403, new { success = false, code = "IP_NOT_ALLOWED", message = "Địa chỉ IP không nằm trong dải mạng phòng thi được phép." });
+
+            // A previously authorized student resumes the same room after OTP rotation/expiry.
+            if (join?.IsAuthorized == true)
+                return Ok(new { success = true, resumed = true, serverNowUtc = now,
+                    submissionDeadlineUtc = deadline,
+                    session = new { session.Id, session.InClassAssessmentId,
+                        assessmentTitle = session.InClassAssessment?.Title,
+                        durationMinutes = session.InClassAssessment?.DurationMinutes, status = session.Status } });
 
             // Bước 3: UtcNow < LockedUntilUtc -> 429 OTP_LOCKED
             if (join != null && join.LockedUntilUtc.HasValue && now < join.LockedUntilUtc.Value)
@@ -109,19 +170,6 @@ namespace backend_api.Controllers
             }
 
             // Bước 5: IP không thuộc subnet và subnet không phải ANY -> 403 IP_NOT_ALLOWED
-            var clientIp = LcmsNetworkHelper.GetEffectiveClientIp(HttpContext, config);
-            string clientIpStr = clientIp?.ToString() ?? "0.0.0.0";
-
-            if (clientIp == null || !LcmsNetworkHelper.IsIpInSubnet(clientIp, session.AllowedIpSubnet))
-            {
-                return StatusCode(403, new
-                {
-                    success = false,
-                    code = "IP_NOT_ALLOWED",
-                    message = $"Địa chỉ IP của bạn ({clientIpStr}) không nằm trong dải mạng phòng thi được cho phép ({session.AllowedIpSubnet})."
-                });
-            }
-
             // Bước 6: Tạo / cập nhật join. Nếu status đang Published thì chuyển InProgress
             if (join == null)
             {
@@ -157,6 +205,9 @@ namespace backend_api.Controllers
             {
                 success = true,
                 message = "Tham gia phòng thi thành công.",
+                resumed = false,
+                serverNowUtc = now,
+                submissionDeadlineUtc = deadline,
                 session = new
                 {
                     session.Id,
@@ -223,6 +274,14 @@ namespace backend_api.Controllers
             {
                 return StatusCode(409, new { success = false, code = "SESSION_NOT_OPEN", message = "Ca thi không ở trạng thái đang diễn ra." });
             }
+            var submissionDeadline = session.SubmissionDeadlineUtc ??
+                (session.PublishedAtUtc.HasValue
+                    ? session.PublishedAtUtc.Value.AddMinutes(Math.Max(1,
+                        await _db.InClassAssessments.Where(a => a.Id == session.InClassAssessmentId)
+                            .Select(a => a.DurationMinutes).FirstOrDefaultAsync()))
+                    : (DateTime?)null);
+            if (submissionDeadline.HasValue && DateTime.UtcNow > submissionDeadline.Value)
+                return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Đã hết thời hạn nộp bài." });
 
             // Enrollment might have been revoked after the student joined the room.
             if (!await _db.ClassEnrollments.AnyAsync(e =>
@@ -312,6 +371,8 @@ namespace backend_api.Controllers
             // SQLite takes a write reservation for this transaction, so two simultaneous
             // submissions cannot both pass the check before either one is persisted.
             await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            if (submissionDeadline.HasValue && DateTime.UtcNow > submissionDeadline.Value)
+                return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Đã hết thời hạn nộp bài." });
             if (await _db.CodeSubmissions.AnyAsync(s =>
                 s.ExamRoomSessionId == targetSessionId &&
                 s.StudentCode.Trim().ToUpper() == sCode && s.Status != "Reopened"))
@@ -324,6 +385,11 @@ namespace backend_api.Controllers
                 await using (var fileStream = new FileStream(storedPath, FileMode.CreateNew))
                 {
                     await file.CopyToAsync(fileStream);
+                }
+                if (submissionDeadline.HasValue && DateTime.UtcNow > submissionDeadline.Value)
+                {
+                    System.IO.File.Delete(storedPath);
+                    return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Đã hết thời hạn nộp bài." });
                 }
 
                 var sub = new CodeSubmission
@@ -385,24 +451,39 @@ namespace backend_api.Controllers
             var assignments = await _db.HomeAssignments.AsNoTracking()
                 .Where(a => a.CourseClassId == classId)
                 .OrderByDescending(a => a.DeadlineUtc)
-                .Select(a => new
+                .Include(a => a.Questions).ThenInclude(q => q.Question)
+                .Include(a => a.Submissions)
+                .AsSplitQuery()
+                .ToListAsync();
+            var result = assignments.Select(a => new
+            {
+                a.Id, a.Title, a.Description, a.Format, a.DeadlineUtc,
+                a.PassThreshold, a.MaxRetakeCount, a.IsActive,
+                Questions = a.Questions.OrderBy(q => q.SortOrder).Select(q =>
                 {
-                    a.Id, a.Title, a.Description, a.Format, a.DeadlineUtc,
-                    a.PassThreshold, a.MaxRetakeCount, a.IsActive,
-                    Submissions = a.Submissions
-                        .Where(s => s.StudentCode.Trim().ToUpper() == studentCode)
-                        .OrderByDescending(s => s.AttemptNumber).ThenByDescending(s => s.Id)
-                        .Select(s => new { s.Id, s.AttemptNumber, s.Result, s.RawPercent,
-                            s.Status, s.FailReason, s.LecturerNote, s.SubmittedAtUtc })
-                }).ToListAsync();
-            return Ok(assignments);
+                    var content = q.GetContent();
+                    return new
+                    {
+                        q.QuestionId, q.SortOrder, content.Type,
+                        content.QuestionText, content.OptionA, content.OptionB,
+                        content.OptionC, content.OptionD,
+                        content.StarterCode, content.ProgrammingLanguage
+                    };
+                }),
+                Submissions = a.Submissions
+                    .Where(s => s.StudentCode.Trim().ToUpper() == studentCode)
+                    .OrderByDescending(s => s.AttemptNumber).ThenByDescending(s => s.Id)
+                    .Select(s => new { s.Id, s.AttemptNumber, s.Result, s.RawPercent,
+                        s.Status, s.FailReason, s.LecturerNote, s.SubmittedAtUtc })
+            });
+            return Ok(result);
         }
 
         [HttpPost("home-assignments/{id}/submit")]
         public async Task<IActionResult> SubmitHomeAssignment(
             int id, 
             [FromBody] SubmitHomeAssignmentDto dto,
-            [FromServices] HomeworkAiGradingQueue aiQueue)
+            [FromServices] HomeworkAiGradingQueue aiQueue = null!)
         {
             if (dto == null)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Dữ liệu bài nộp không hợp lệ." });
@@ -427,6 +508,28 @@ namespace backend_api.Controllers
             if (dto.CorrectPercent.HasValue)
                 return BadRequest(new { success = false, code = "UNTRUSTED_SCORE", message = "Sinh viên không được tự cung cấp điểm bài làm." });
             var answerText = dto.AnswerText?.Trim();
+            var assignedQuestions = await _db.HomeAssignmentQuestions.AsNoTracking()
+                .Include(q => q.Question).Where(q => q.HomeAssignmentId == id)
+                .OrderBy(q => q.SortOrder).ToListAsync();
+            if (assignedQuestions.Count > 0)
+            {
+                var answers = dto.Answers ?? new List<HomeQuestionAnswerDto>();
+                if (answers.Count != assignedQuestions.Count ||
+                    answers.Select(a => a.QuestionId).Distinct().Count() != assignedQuestions.Count ||
+                    assignedQuestions.Any(q => !answers.Any(a => a.QuestionId == q.QuestionId)))
+                    return BadRequest(new { success = false, code = "VALIDATION", message = "Cần trả lời đầy đủ từng câu hỏi trong bài tập." });
+                var responses = new List<string>();
+                foreach (var (item, index) in assignedQuestions.Select((q, i) => (q, i)))
+                {
+                    var response = answers.First(a => a.QuestionId == item.QuestionId).AnswerText?.Trim();
+                    if (string.IsNullOrWhiteSpace(response) || response.Length > 20000 ||
+                        (item.GetContent().Type == "mcq" &&
+                         !new[] { "A", "B", "C", "D" }.Contains(response.ToUpperInvariant())))
+                        return BadRequest(new { success = false, code = "VALIDATION", message = $"Câu {index + 1} chưa có câu trả lời hợp lệ." });
+                    responses.Add($"Câu {index + 1} (#{item.QuestionId}):\n{response}");
+                }
+                answerText = string.Join("\n\n", responses);
+            }
             if (string.IsNullOrWhiteSpace(answerText) || answerText.Length > 20000)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Nội dung bài làm phải từ 1 đến 20.000 ký tự." });
 
@@ -604,6 +707,13 @@ namespace backend_api.Controllers
     {
         public double? CorrectPercent { get; set; }
         public string? AnswerText { get; set; }
+        public List<HomeQuestionAnswerDto>? Answers { get; set; }
         public string? StudentCode { get; set; }
+    }
+
+    public class HomeQuestionAnswerDto
+    {
+        public int QuestionId { get; set; }
+        public string? AnswerText { get; set; }
     }
 }

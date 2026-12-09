@@ -1,0 +1,90 @@
+# T00 2026-11-21 local working-tree status (code, tests, docs)
+# Command: git status --short --untracked-files=all
+# Excluded generated directories: .test-runtime/, backend_api/.dotnet-cli/, temporary .authenticated-smoke*/.http-smoke*/
+# Full Git status in workspace also includes generated runtime files.
+
+ M ai_service/app/evaluator.py
+ M ai_service/app/generator.py
+ M ai_service/app/main.py
+ M backend_api/Controllers/AuthController.cs
+ M backend_api/Controllers/LecturerController.cs
+ M backend_api/Controllers/LecturerLcmsController.cs
+ M backend_api/Controllers/StudentController.cs
+ M backend_api/Controllers/StudentLcmsController.cs
+ M backend_api/Data/ApplicationDbContext.cs
+ M backend_api/Data/SqlitePerformanceIndexes.cs
+ M backend_api/Models/AppModels.cs
+ M backend_api/Program.cs
+ M backend_api/Properties/launchSettings.json
+ M backend_api/Services/AiServiceClient.cs
+ M backend_api/Services/SsoIdentityMapper.cs
+ M backend_api/appsettings.json
+ M backend_api/backend_api.csproj
+ M backend_api/backend_api.http
+ M backend_api/wwwroot/css/lecturer.css
+ M backend_api/wwwroot/index.html
+ M backend_api/wwwroot/js/app-init.js
+ M backend_api/wwwroot/js/app-state.js
+ M backend_api/wwwroot/js/auth.js
+ M backend_api/wwwroot/js/classes.js
+ M backend_api/wwwroot/js/exams.js
+ M backend_api/wwwroot/js/lcms-flows.js
+ M backend_api/wwwroot/js/monitoring.js
+ M backend_api/wwwroot/js/question-bank.js
+ M backend_api/wwwroot/js/reports.js
+ M backend_api/wwwroot/js/schedule.js
+ M backend_api/wwwroot/js/settings.js
+ M backend_api/wwwroot/js/studio-creator.js
+ M backend_api/wwwroot/js/tab-navigation.js
+ M backend_api/wwwroot/student_web.html
+ M student_desktop_app/ApiClient.cs
+ M student_desktop_app/ExamKioskForm.cs
+ M student_desktop_app/LoginForm.cs
+ M student_desktop_app/Program.cs
+ M student_desktop_app/student_desktop_app.csproj
+ M tests/test_lcms_ba_spec.py
+?? SKILL.md
+?? backend_api/BUSINESS_AND_DESIGN.md
+?? backend_api/Controllers/AdminController.cs
+?? backend_api/Controllers/LecturerLessonsController.cs
+?? backend_api/Controllers/LecturerStudioQuestions.cs
+?? backend_api/Controllers/StudentLessonsController.cs
+?? backend_api/DEMO_OPERATIONS.md
+?? backend_api/Data/Migrations/DevelopmentSeed.sql
+?? backend_api/Data/Migrations/V002-Indexes.sql
+?? backend_api/Data/Migrations/V002-Snapshots.sql
+?? backend_api/Data/Migrations/V002-Tables.sql
+?? backend_api/Data/SqliteDatabaseMaintenance.cs
+?? backend_api/Data/SqliteSchemaVersioning.cs
+?? backend_api/INTEGRATION_CONTRACT.md
+?? backend_api/LCMS_HANDOVER.md
+?? backend_api/PLAN.md
+?? backend_api/PROPOSAL_ALIGNMENT.md
+?? backend_api/Proposal_H01_DTC235340030_Duong_Le_Thuong_en.md
+?? backend_api/TASK_CHECKLIST.md
+?? backend_api/TEST_EVIDENCE.md
+?? backend_api/Tests/AdminWorkflowTests.cs
+?? backend_api/Tests/AiServiceClientTests.cs
+?? backend_api/Tests/AuthenticatedDemoSmoke.ps1
+?? backend_api/Tests/BackendApiSmokeTests.csproj
+?? backend_api/Tests/Baselines/T00-20261121-source.sha256
+?? backend_api/Tests/BrowserDemoSmoke.mjs
+?? backend_api/Tests/DesktopDemoSmoke.mjs
+?? backend_api/Tests/ExamGroupATests.cs
+?? backend_api/Tests/ExamOtpLifecycleTests.cs
+?? backend_api/Tests/Fixtures/demo-v1.json
+?? backend_api/Tests/Fixtures/demo-v2.json
+?? backend_api/Tests/HttpSmoke.ps1
+?? backend_api/Tests/LcmsGroupBTests.cs
+?? backend_api/Tests/LcmsGroupCTests.cs
+?? backend_api/Tests/LessonPublicationTests.cs
+?? backend_api/Tests/ModuleIntegrationSmoke.py
+?? backend_api/Tests/Program.cs
+?? backend_api/Tests/README.md
+?? backend_api/Tests/SqliteMaintenanceTests.cs
+?? backend_api/USER_GUIDE.md
+?? backend_api/wwwroot/admin.html
+?? backend_api/wwwroot/css/admin.css
+?? backend_api/wwwroot/js/admin.js
+?? backend_api/wwwroot/js/lecturer-shell.js
+?? backend_api/Tests/Baselines/T00-20261121-status.txt

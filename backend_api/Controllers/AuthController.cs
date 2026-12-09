@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using backend_api.Data;
 using backend_api.Models;
+using backend_api.Services;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace backend_api.Controllers
 {
@@ -19,6 +21,8 @@ namespace backend_api.Controllers
     {
         private readonly ApplicationDbContext _db;
         private readonly IWebHostEnvironment _environment;
+        private static readonly string[] LecturerDemoEmails =
+            ["gv_nguyenvana@ictu.edu.vn", "gv_lethib@ictu.edu.vn", "gv_tranvanc@ictu.edu.vn"];
 
         public AuthController(ApplicationDbContext db, IWebHostEnvironment environment)
         {
@@ -35,7 +39,8 @@ namespace backend_api.Controllers
             email = User.FindFirstValue(ClaimTypes.Email),
             fullName = User.FindFirstValue(ClaimTypes.Name),
             role = User.FindFirstValue(ClaimTypes.Role),
-            studentCode = User.FindFirstValue("StudentCode")
+            studentCode = User.FindFirstValue("StudentCode"),
+            signInMethod = User.FindFirstValue("AuthProvider")?.ToLowerInvariant() ?? "demo"
         }});
 
         [Authorize]
@@ -71,7 +76,72 @@ namespace backend_api.Controllers
             var destination = scheme == "Google" ? "/index.html" : "/student_web.html";
             if (scheme == "Google" && Request.Query["portal"] == "student")
                 destination = "/student_web.html";
-            return Challenge(new AuthenticationProperties { RedirectUri = destination }, scheme);
+            if (scheme == "Google" && Request.Query["portal"] == "admin")
+                destination = "/admin.html";
+            var properties = new AuthenticationProperties { RedirectUri = destination };
+            if (scheme == "Google" && Request.Query["portal"] == "lecturer")
+            {
+                properties.RedirectUri = "/index.html?signedIn=google";
+                var email = Request.Query["email"].ToString().Trim();
+                if (email.Length <= 254 && Regex.IsMatch(email, @"^[^@\s]+@ictu\.edu\.vn$", RegexOptions.IgnoreCase))
+                    properties.SetParameter("login_hint", email);
+                else
+                    properties.SetParameter("prompt", "select_account");
+            }
+            return Challenge(properties, scheme);
+        }
+
+        [HttpPost("password-login")]
+        [EnableRateLimiting("password-login")]
+        public async Task<IActionResult> PasswordLogin([FromBody] PasswordLoginDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Email) || dto.Email.Length > 254 ||
+                string.IsNullOrEmpty(dto.Password) || dto.Password.Length > 128 ||
+                dto.Portal is not ("Lecturer" or "Admin"))
+                return BadRequest(new { success = false, message = "Hãy nhập email, mật khẩu và chọn đúng cổng đăng nhập." });
+
+            var origin = Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+                !string.Equals(uri.GetLeftPart(UriPartial.Authority), $"{Request.Scheme}://{Request.Host}", StringComparison.OrdinalIgnoreCase)))
+                return StatusCode(403, new { success = false, message = "Nguồn yêu cầu đăng nhập không hợp lệ." });
+
+            var key = dto.Email.Trim().ToUpperInvariant();
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            var matches = await _db.Users.Where(user => user.Email.Trim().ToUpper() == key)
+                .OrderBy(user => user.Id).Take(2).ToListAsync();
+            var user = matches.Count == 1 ? matches[0] : null;
+            var now = DateTime.UtcNow;
+            if (user == null || !user.IsActive || user.PasswordLockedUntilUtc > now)
+                return Unauthorized(new { success = false, message = "Email hoặc mật khẩu không đúng, hoặc tài khoản tạm thời chưa thể đăng nhập." });
+
+            if (!AccountPasswords.Verify(user, dto.Password))
+            {
+                if (user.PasswordLockedUntilUtc.HasValue && user.PasswordLockedUntilUtc <= now)
+                    user.PasswordFailedAttempts = 0;
+                user.PasswordFailedAttempts++;
+                if (user.PasswordFailedAttempts >= 5) user.PasswordLockedUntilUtc = now.AddMinutes(10);
+                await _db.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return Unauthorized(new { success = false, message = "Email hoặc mật khẩu không đúng, hoặc tài khoản tạm thời chưa thể đăng nhập." });
+            }
+            user.PasswordFailedAttempts = 0;
+            user.PasswordLockedUntilUtc = null;
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            if (user.Role != dto.Portal)
+                return StatusCode(403, new { success = false, message = "Tài khoản không có quyền vào cổng đã chọn." });
+
+            var claims = new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Name, user.FullName),
+                new Claim(ClaimTypes.Role, user.Role), new Claim("AuthProvider", "password"),
+                new Claim("PasswordVersion", user.PasswordVersion!)
+            };
+            await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+                new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
+                new AuthenticationProperties { IsPersistent = false });
+            return Ok(new { success = true });
         }
 
         [HttpPost("login")]
@@ -165,6 +235,9 @@ namespace backend_api.Controllers
             if (matchingUsers.Count != 1)
                 return StatusCode(403, new { success = false, message = "Tài khoản chưa được cấp quyền trong hệ thống." });
             var user = matchingUsers[0];
+            if (!user.IsActive)
+                return StatusCode(403, new { success = false, code = "ACCOUNT_DISABLED", message = "Tài khoản đã bị vô hiệu hóa." });
+            if (user.Role == "Admin") role = "Admin";
             if (user.Role != role)
                 return StatusCode(403, new { success = false, message = "Vai trò tài khoản không khớp với cổng đăng nhập." });
             if (role == "Student" &&
@@ -253,6 +326,25 @@ namespace backend_api.Controllers
                 new { Type = "Giảng viên (Khoa CNTT)", Email = "gv_nguyenvana@ictu.edu.vn", Provider = "Google/Email ICTU", Role = "Lecturer" }
             });
         }
+
+        [HttpGet("lecturer-demo-accounts")]
+        public async Task<IActionResult> GetLecturerDemoAccounts()
+        {
+            if (!IsLocalDevelopment) return NotFound();
+            var accounts = await _db.Users.AsNoTracking()
+                .Where(user => user.IsActive && user.Role == "Lecturer" &&
+                    LecturerDemoEmails.Contains(user.Email.Trim().ToLower()))
+                .OrderBy(user => user.Id)
+                .Select(user => new { user.Email, user.FullName }).ToListAsync();
+            return Ok(new { accounts });
+        }
+    }
+
+    public sealed class PasswordLoginDto
+    {
+        public string Email { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+        public string Portal { get; set; } = "Lecturer";
     }
 
     public class LoginRequestDto

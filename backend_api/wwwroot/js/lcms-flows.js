@@ -1,5 +1,7 @@
 // Lecturer LCMS workflows for documents, rubric approval and programming submissions.
 let currentRubricDraft = null;
+let lcmsClassLessons = [];
+let studioDocumentRequestId = 0;
 
 function lcmsEscape(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -40,12 +42,12 @@ function lcmsFillSelect(select, items, placeholder, label) {
 }
 
 async function loadLcmsDocumentsTab() {
-  const status = document.getElementById('rubricDraftStatus');
+  const status = document.getElementById('uploadedDocumentsList');
   try {
     const subjects = await lcmsJson('/api/lecturer/subjects');
     const select = document.getElementById('docSubjectSelect');
-    lcmsFillSelect(select, subjects, '-- Chọn học phần --', s => `${s.code} - ${s.name}`);
-    await loadRubricDocuments();
+    lcmsFillSelect(select, subjects, '-- Chọn học phần --', s => `${s.code} — ${s.name}`);
+    await onLessonSubjectChanged();
   } catch (error) {
     if (status) status.textContent = `Không tải được học phần: ${error.message}`;
   }
@@ -53,21 +55,255 @@ async function loadLcmsDocumentsTab() {
 
 async function loadRubricDocuments() {
   const subjectId = Number(document.getElementById('docSubjectSelect')?.value);
-  const status = document.getElementById('rubricDraftStatus');
-  currentRubricDraft = null;
-  document.getElementById('rubricApproveButton')?.classList.add('hidden');
-  document.getElementById('rubricDraftQuestions').replaceChildren();
-  if (!subjectId) return;
+  const list = document.getElementById('uploadedDocumentsList');
+  if (!list) return;
+  if (!subjectId) {
+    list.textContent = 'Chọn học phần để xem tài liệu đã tải.';
+    lcmsFillSelect(document.getElementById('lessonDocumentSelect'), [], 'Không đính kèm tài liệu', d => d.filename);
+    return;
+  }
   try {
     const docs = await lcmsJson(`/api/lecturer/subjects/${subjectId}/documents`);
-    lcmsFillSelect(document.getElementById('rubricDocumentSelect'),
-      docs.filter(d => d.extractStatus === 'Extracted'),
-      '-- Chọn tài liệu đã trích xuất --', d => d.filename);
-    await loadRubricTargets();
-    if (status) status.textContent = docs.some(d => d.extractStatus === 'Failed')
-      ? 'Có tài liệu trích xuất thất bại. Chỉ tài liệu trích xuất thành công có thể tạo câu hỏi.' : '';
+    if (Number(document.getElementById('docSubjectSelect')?.value) !== subjectId) return;
+    const lessonDocSelect = document.getElementById('lessonDocumentSelect');
+    const previousDocId = lessonDocSelect?.value;
+    if (lessonDocSelect) {
+      lessonDocSelect.replaceChildren(new Option('Không đính kèm tài liệu', ''),
+        ...docs.map(d => new Option(d.filename, String(d.id))));
+      if (docs.some(d => String(d.id) === previousDocId)) lessonDocSelect.value = previousDocId;
+    }
+    list.innerHTML = docs.length ? docs.map(d => `
+      <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div class="min-w-0 flex-1">
+          <div class="font-semibold text-slate-900 truncate" title="${lcmsEscape(d.filename)}">${lcmsEscape(d.filename)}</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">${lcmsEscape(d.extractStatus === 'Extracted' ? 'Đã trích xuất nội dung' : (d.extractStatus || 'Chưa xử lý'))} · ${Number(d.fileSize || 0).toLocaleString('vi-VN')} bytes</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a class="ui-btn-sm ui-btn-secondary" href="/api/lecturer/subjects/${subjectId}/documents/${Number(d.id)}/download">
+            ${uiIcon('download', 'ui-icon-xs')}
+            <span>Tải xuống</span>
+          </a>
+          ${d.extractStatus === 'Extracted' ? `<button type="button" class="ui-btn-sm ui-btn-primary" onclick="useStudioDocument(${subjectId}, ${Number(d.id)})">Tạo câu hỏi</button>` : ''}
+        </div>
+      </div>`).join('') : '<p class="text-slate-500 py-4 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">Học phần này chưa có tài liệu đính kèm.</p>';
   } catch (error) {
+    if (Number(document.getElementById('docSubjectSelect')?.value) === subjectId)
+      list.textContent = `Không tải được tài liệu: ${error.message}`;
+  }
+}
+
+async function onLessonSubjectChanged() {
+  await loadRubricDocuments();
+  await loadLessonClasses();
+}
+
+async function loadLessonClasses() {
+  const subjectId = Number(document.getElementById('docSubjectSelect')?.value);
+  const select = document.getElementById('lessonClassSelect');
+  const status = document.getElementById('lessonStatus');
+  if (!select) return;
+  if (!subjectId) {
+    select.replaceChildren(new Option('Chọn học phần ở trên', ''));
+    await loadClassLessons();
+    return;
+  }
+  try {
+    const classes = (await lcmsJson('/api/lecturer/classes'))
+      .filter(c => Number(c.subjectId) === subjectId);
+    if (Number(document.getElementById('docSubjectSelect')?.value) !== subjectId) return;
+    lcmsFillSelect(select, classes, '-- Chọn lớp học phần --', c => `${c.classCode} — ${c.className}`);
+    await loadClassLessons();
+  } catch (error) {
+    if (Number(document.getElementById('docSubjectSelect')?.value) !== subjectId) return;
+    select.replaceChildren(new Option('Không tải được lớp', ''));
+    status.textContent = `Không tải được lớp học phần: ${error.message}`;
+  }
+}
+
+async function loadClassLessons(preferredLessonId) {
+  const classId = Number(document.getElementById('lessonClassSelect')?.value);
+  const select = document.getElementById('lessonSelect');
+  const status = document.getElementById('lessonStatus');
+  if (!select) return;
+  if (!classId) {
+    lcmsClassLessons = [];
+    select.replaceChildren(new Option('+ Tạo bài học mới', ''));
+    onLessonSelected();
+    status.textContent = 'Học phần này chưa có lớp hoặc chưa chọn lớp.';
+    return;
+  }
+  try {
+    const previousId = preferredLessonId ?? Number(select.value);
+    const lessons = await lcmsJson(`/api/lecturer/classes/${classId}/lessons`);
+    if (Number(document.getElementById('lessonClassSelect')?.value) !== classId) return;
+    lcmsClassLessons = lessons;
+    select.replaceChildren(new Option('+ Tạo bài học mới', ''), ...lcmsClassLessons.map(lesson => {
+      const latest = lesson.revisions[0];
+      return new Option(`${latest?.title || 'Bài học'} · v${latest?.version || 1}`, String(lesson.id));
+    }));
+    if (lcmsClassLessons.some(lesson => lesson.id === previousId)) select.value = String(previousId);
+    onLessonSelected();
+  } catch (error) {
+    if (Number(document.getElementById('lessonClassSelect')?.value) !== classId) return;
+    lcmsClassLessons = [];
+    select.replaceChildren(new Option('+ Tạo bài học mới', ''));
+    onLessonSelected();
+    status.textContent = `Không tải được bài học: ${error.message}`;
+  }
+}
+
+function onLessonSelected() {
+  const lessonId = Number(document.getElementById('lessonSelect')?.value);
+  const lesson = lcmsClassLessons.find(item => item.id === lessonId);
+  const revisions = document.getElementById('lessonRevisionSelect');
+  revisions.replaceChildren(new Option('Chưa có phiên bản', ''),
+    ...(lesson?.revisions || []).map(r => new Option(`Phiên bản ${r.version}${r.id === lesson.publishedRevisionId ? ' · Đã xuất bản' : ''}`, String(r.id))));
+  if (lesson?.revisions?.length) revisions.value = String(lesson.revisions[0].id);
+  onLessonRevisionChanged();
+}
+
+function onLessonRevisionChanged() {
+  const lessonId = Number(document.getElementById('lessonSelect')?.value);
+  const lesson = lcmsClassLessons.find(item => item.id === lessonId);
+  const revisionId = Number(document.getElementById('lessonRevisionSelect')?.value);
+  const revision = lesson?.revisions.find(item => item.id === revisionId);
+  document.getElementById('lessonTitle').value = revision?.title || '';
+  document.getElementById('lessonContent').value = revision?.content || '';
+  const docSelect = document.getElementById('lessonDocumentSelect');
+  docSelect.value = revision?.academicDocumentId ? String(revision.academicDocumentId) : '';
+  document.getElementById('lessonPublishButton').disabled = !revision;
+  document.getElementById('lessonStatus').textContent = !lesson
+    ? 'Bài học mới. Nhập nội dung rồi lưu để tạo bản nháp.'
+    : revision?.id === lesson.publishedRevisionId
+      ? `Đang xem phiên bản ${revision.version} đã xuất bản. Lưu để tạo phiên bản mới.`
+      : `Đang xem phiên bản ${revision?.version}. Lưu sẽ tạo phiên bản ${lesson.revisions[0].version + 1}.`;
+}
+
+async function saveLesson() {
+  const status = document.getElementById('lessonStatus');
+  const button = document.getElementById('lessonSaveButton');
+  const classId = Number(document.getElementById('lessonClassSelect')?.value);
+  const lessonId = Number(document.getElementById('lessonSelect')?.value);
+  const lesson = lcmsClassLessons.find(item => item.id === lessonId);
+  const title = document.getElementById('lessonTitle').value.trim();
+  const content = document.getElementById('lessonContent').value.trim();
+  const academicDocumentId = Number(document.getElementById('lessonDocumentSelect').value) || null;
+  if (!classId || !title || (!content && !academicDocumentId)) {
+    status.textContent = 'Chọn lớp, nhập tiêu đề và nội dung hoặc đính kèm một tài liệu.';
+    return;
+  }
+  button.disabled = true;
+  try {
+    const data = await lcmsJson(lesson
+      ? `/api/lecturer/lessons/${lesson.id}/revisions`
+      : `/api/lecturer/classes/${classId}/lessons`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, content, academicDocumentId, baseVersion: lesson?.revisions[0]?.version || 0 })
+    });
+    await loadClassLessons(data.lessonId);
+    status.textContent = `Đã lưu bản nháp phiên bản ${data.version}. Chọn Xuất bản để sinh viên xem.`;
+  } catch (error) {
+    status.textContent = `Không lưu được bài học: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function publishLesson() {
+  const status = document.getElementById('lessonStatus');
+  const button = document.getElementById('lessonPublishButton');
+  const lessonId = Number(document.getElementById('lessonSelect')?.value);
+  const revisionId = Number(document.getElementById('lessonRevisionSelect')?.value);
+  if (!lessonId || !revisionId) return;
+  button.disabled = true;
+  try {
+    const result = await lcmsJson(`/api/lecturer/lessons/${lessonId}/publish`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revisionId })
+    });
+    await loadClassLessons(lessonId);
+    document.getElementById('lessonRevisionSelect').value = String(revisionId);
+    onLessonRevisionChanged();
+    status.textContent = `Đã xuất bản phiên bản ${result.version} cho sinh viên thuộc lớp này.`;
+  } catch (error) {
+    status.textContent = `Không xuất bản được: ${error.message}`;
+    button.disabled = false;
+  }
+}
+
+async function loadStudioRubricDocuments() {
+  const requestId = ++studioDocumentRequestId;
+  const subjectId = Number(document.getElementById('examSubjectSelect')?.value);
+  const select = document.getElementById('studioDocumentSelect');
+  const status = document.getElementById('studioDocumentStatus');
+  if (!select) return;
+  if (!subjectId) {
+    lcmsFillSelect(select, [], '-- Chọn học phần trước --', d => d.filename);
+    if (status) status.textContent = '';
+    return;
+  }
+  const previousDocumentId = select.value;
+  lcmsFillSelect(select, [], 'Đang tải tài liệu...', d => d.filename);
+  try {
+    const docs = await lcmsJson(`/api/lecturer/subjects/${subjectId}/documents`);
+    if (requestId !== studioDocumentRequestId ||
+        Number(document.getElementById('examSubjectSelect')?.value) !== subjectId) return;
+    const availableDocs = docs.filter(d => d.extractStatus === 'Extracted');
+    lcmsFillSelect(select, availableDocs,
+      '-- Chọn tài liệu đã trích xuất --', d => d.filename);
+    select.value = availableDocs.some(d => String(d.id) === previousDocumentId) ? previousDocumentId : '';
+    if (status) status.textContent = '';
+  } catch (error) {
+    if (requestId !== studioDocumentRequestId ||
+        Number(document.getElementById('examSubjectSelect')?.value) !== subjectId) return;
+    lcmsFillSelect(select, [], '-- Không tải được tài liệu --', d => d.filename);
     if (status) status.textContent = error.message;
+  }
+}
+
+async function useStudioDocument(subjectId, documentId) {
+  switchTab('exam-creator');
+  const subject = document.getElementById('examSubjectSelect');
+  subject.value = String(subjectId);
+  await onStudioSubjectChanged(subject.value);
+  if (subject.value !== String(subjectId)) return;
+  const drawer = document.getElementById('studioMatrixDrawer');
+  if (drawer?.classList.contains('hidden')) toggleStudioMatrixDrawer();
+  const documentSelect = document.getElementById('studioDocumentSelect');
+  if (!Array.from(documentSelect.options).some(option => option.value === String(documentId))) return;
+  documentSelect.value = String(documentId);
+  documentSelect.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function generateStudioDocumentQuestions() {
+  const status = document.getElementById('studioDocumentStatus');
+  const subjectId = Number(document.getElementById('examSubjectSelect').value);
+  const documentId = Number(document.getElementById('studioDocumentSelect').value);
+  const criteria = document.getElementById('studioRubricCriteria').value.split('\n')
+    .filter(line => line.trim()).map(line => {
+      const [title, points] = line.split('|');
+      return { title: (title || '').trim(), points: Number(points) };
+    });
+  if (!subjectId || !documentId || !criteria.length ||
+      criteria.some(c => !c.title || !Number.isFinite(c.points) || c.points <= 0)) {
+    status.textContent = 'Chọn tài liệu và nhập mỗi tiêu chí theo mẫu Tên tiêu chí | Điểm (> 0).';
+    return;
+  }
+  status.textContent = 'Đang trích xuất nội dung câu hỏi...';
+  try {
+    const result = await lcmsJson('/api/lecturer/generate-studio-document-questions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subjectId, documentId, criteria })
+    });
+    if (Number(document.getElementById('examSubjectSelect').value) !== subjectId ||
+        Number(document.getElementById('studioDocumentSelect').value) !== documentId) return;
+    tempGeneratedQuestions.push(...(result.questions || []).map(studioNormalizeGeneratedQuestion));
+    renderGeneratedQuestions(tempGeneratedQuestions);
+    status.textContent = `Đã thêm ${(result.questions || []).length} bản nháp dựa trên trích đoạn tài liệu. Hãy kiểm tra nội dung trước khi giao.`;
+  } catch (error) {
+    if (Number(document.getElementById('examSubjectSelect').value) === subjectId &&
+        Number(document.getElementById('studioDocumentSelect').value) === documentId)
+      status.textContent = `Không tạo được câu hỏi: ${error.message}`;
   }
 }
 
@@ -115,7 +351,7 @@ async function generateLcmsRubricDraft() {
   const body = { subjectId, documentId, criteria };
   body[kind === 'assessment' ? 'inClassAssessmentId' : 'homeAssignmentId'] = targetId;
   currentRubricDraft = null;
-  document.getElementById('rubricApproveButton').classList.add('hidden');
+  document.getElementById('rubricApproveButton')?.classList.add('hidden');
   try {
     status.textContent = 'Đang tạo bản nháp...';
     const data = await lcmsJson('/api/lecturer/generate-rubric-questions', {
@@ -130,7 +366,7 @@ async function generateLcmsRubricDraft() {
         <textarea class="rubric-text w-full border rounded p-2" rows="3" maxlength="5000">${lcmsEscape(q.questionText)}</textarea>
       </div>`).join('');
     status.textContent = 'Kiểm tra và chỉnh sửa từng câu trước khi duyệt.';
-    document.getElementById('rubricApproveButton').classList.remove('hidden');
+    document.getElementById('rubricApproveButton')?.classList.remove('hidden');
   } catch (error) {
     status.textContent = `Không tạo được bản nháp: ${error.message}`;
   }
@@ -154,7 +390,7 @@ async function approveLcmsRubricDraft() {
       body: JSON.stringify({ draftId: currentRubricDraft, questions })
     });
     currentRubricDraft = null;
-    document.getElementById('rubricApproveButton').classList.add('hidden');
+    document.getElementById('rubricApproveButton')?.classList.add('hidden');
     status.textContent = data.message || 'Đã duyệt câu hỏi.';
   } catch (error) {
     status.textContent = `Không duyệt được: ${error.message}`;
@@ -177,9 +413,24 @@ async function loadLcmsCodeSubmissions() {
   const sessionId = Number(document.getElementById('monitorRoomSessionSelect')?.value);
   const list = document.getElementById('lcmsCodeSubmissionList');
   if (!list) return;
-  if (!sessionId) { list.textContent = 'Chưa có ca thi LCMS để chọn.'; return; }
+  if (!sessionId) {
+    list.textContent = 'Chưa có ca thi LCMS để chọn.';
+    document.getElementById('lcmsRoomOtpStatus').textContent = 'Chọn ca thi để xem mã OTP và hạn dùng.';
+    document.getElementById('lcmsReissueRoomOtpButton').disabled = true;
+    return;
+  }
   try {
+    const detail = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}`);
+    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
+    const room = detail.session;
+    const open = ['Published', 'InProgress'].includes(room.status) &&
+      (!room.submissionDeadlineUtc || Date.parse(room.submissionDeadlineUtc) > Date.now());
+    document.getElementById('lcmsReissueRoomOtpButton').disabled = !open;
+    document.getElementById('lcmsRoomOtpStatus').textContent = open
+      ? `OTP hiện tại: ${room.sessionOtp} · Hết hạn mã: ${new Date(room.otpExpiresAtUtc).toLocaleString('vi-VN')} · Hạn nộp: ${room.submissionDeadlineUtc ? new Date(room.submissionDeadlineUtc).toLocaleString('vi-VN') : 'Chưa thiết lập'}`
+      : `Trạng thái ca thi: ${room.status}. Đã đóng hoặc hết hạn nộp.`;
     const data = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/code-submissions`);
+    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
     const submissions = data.submissions || [];
     if (!submissions.length) { list.textContent = 'Ca thi này chưa có bài lập trình được nộp.'; return; }
     const rubricNote = data.hasApprovedRubric
@@ -196,17 +447,37 @@ async function loadLcmsCodeSubmissions() {
         <div class="flex flex-wrap items-center gap-2">
           <a class="text-ictu underline" href="/api/lecturer/code-submissions/${Number(s.id)}/file">Tải mã nguồn</a>
           ${s.status !== 'LecturerConfirmed' ? `
-            <button data-code-action="ai" class="px-2 py-1 bg-amber-100 rounded">AI gợi ý</button>
-            <input data-code-score type="number" min="0" max="10" step="0.1" value="${s.aiSuggestedScore ?? ''}" placeholder="Điểm 0–10" class="w-24 border rounded p-1">
-            <input data-code-feedback value="${lcmsEscape(s.feedbackReport || '')}" placeholder="Nhận xét giảng viên" class="flex-1 border rounded p-1">
-            <button data-code-action="confirm" class="px-2 py-1 bg-emerald-100 rounded">Xác nhận điểm</button>
-          ` : `<button data-code-action="reopen" class="px-2 py-1 bg-amber-100 rounded">Mở chấm lại</button>`}
+            <button type="button" data-code-action="ai" class="ui-btn ui-btn-blue-soft">Lấy gợi ý AI</button>
+            <input data-code-score type="number" min="0" max="10" step="0.1" value="${s.aiSuggestedScore ?? ''}" placeholder="Điểm 0–10" class="w-28">
+            <input data-code-feedback type="text" value="${lcmsEscape(s.feedbackReport || '')}" placeholder="Nhận xét của giảng viên..." class="flex-1 min-w-[180px]">
+            <button type="button" data-code-action="confirm" class="ui-btn ui-btn-success">Xác nhận điểm</button>
+          ` : `<button type="button" data-code-action="reopen" class="ui-btn ui-btn-amber-soft">Mở chấm lại</button>`}
         </div>
       </div>`).join('');
     list.querySelectorAll('button[data-code-action]').forEach(button => button.addEventListener('click',
       () => performLcmsCodeAction(button.closest('[data-code-submission]'), button.dataset.codeAction)));
   } catch (error) {
     list.textContent = `Không tải được bài lập trình: ${error.message}`;
+    document.getElementById('lcmsReissueRoomOtpButton').disabled = true;
+    document.getElementById('lcmsRoomOtpStatus').textContent = `Không tải được thông tin OTP: ${error.message}`;
+  }
+}
+
+async function reissueLcmsRoomOtp() {
+  const sessionId = Number(document.getElementById('monitorRoomSessionSelect')?.value);
+  const button = document.getElementById('lcmsReissueRoomOtpButton');
+  if (!sessionId || button.disabled || !confirm('Cấp OTP mới sẽ vô hiệu hóa mã cũ ngay. Tiếp tục?')) return;
+  button.disabled = true;
+  try {
+    const result = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/reissue-otp`, { method: 'POST' });
+    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) === sessionId) {
+      document.getElementById('lcmsRoomOtpStatus').textContent =
+        `OTP mới: ${result.sessionOtp} · Hết hạn mã: ${new Date(result.otpExpiresAtUtc).toLocaleString('vi-VN')} · Hạn nộp: ${new Date(result.submissionDeadlineUtc).toLocaleString('vi-VN')}`;
+    }
+  } catch (error) {
+    document.getElementById('lcmsRoomOtpStatus').textContent = `Không cấp lại được OTP: ${error.message}`;
+  } finally {
+    button.disabled = false;
   }
 }
 

@@ -1,21 +1,43 @@
 // ==============================================================
 // 11. EXAM REPORTS, APPEALS & EXPORTS
 // ==============================================================
-    // Reports
+    let reportRequestId = 0;
     async function loadReport(examId) {
-      currentExamId = examId || 1;
+      const requestId = ++reportRequestId;
+      const targetExamId = Number(examId);
+      currentExamId = Number.isSafeInteger(targetExamId) && targetExamId > 0 ? targetExamId : null;
+      const reportSelect = document.getElementById('reportExamSelect');
+      if (reportSelect) {
+        const selectedValue = currentExamId ? String(currentExamId) : '';
+        if (Array.from(reportSelect.options).some(option => option.value === selectedValue)) {
+          reportSelect.value = selectedValue;
+        }
+      }
+      if (typeof syncExamDependentControls === 'function') syncExamDependentControls();
+
+      const box = document.getElementById('reportSummaryBox');
+      const grid = document.getElementById('cloAchievementGrid');
+      const body = document.getElementById('reportBody');
+      document.getElementById('classAttendanceBanner')?.classList.add('hidden');
+      currentReportSessions = [];
+      box.replaceChildren();
+      grid.replaceChildren();
+      body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">${currentExamId ? 'Đang tải kết quả ca thi…' : 'Chọn ca thi để xem báo cáo.'}</td></tr>`;
+      if (!currentExamId) return;
+
       try {
         const res = await fetch(`/api/lecturer/report/${currentExamId}`);
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`Không tải được báo cáo (HTTP ${res.status}).`);
         const data = await res.json();
-        currentReportSessions = data.sessions || [];
+        if (requestId !== reportRequestId) return;
+        currentReportSessions = Array.isArray(data.sessions) ? data.sessions : [];
 
         const attCard = document.getElementById('classAttendanceBanner');
         if (data.courseClass) {
           attCard.classList.remove('hidden');
           document.getElementById('reportClassCode').innerText = `LỚP HỌC PHẦN: ${data.courseClass.classCode}`;
           document.getElementById('reportClassName').innerText = data.courseClass.className;
-          document.getElementById('reportClassTeacher').innerText = `Giảng viên: ${data.courseClass.lecturerName || 'TS. Nguyễn Văn A'}`;
+          document.getElementById('reportClassTeacher').innerText = `Giảng viên: ${data.courseClass.lecturerName || 'Chưa cập nhật'}`;
           document.getElementById('attTotal').innerText = data.courseClass.totalEnrolled;
           document.getElementById('attAttended').innerText = data.courseClass.attendedCount;
           document.getElementById('attRate').innerText = `${data.courseClass.attendanceRate}%`;
@@ -24,100 +46,117 @@
           attCard.classList.add('hidden');
         }
 
-        const box = document.getElementById('reportSummaryBox');
         box.innerHTML = `
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-ictu">
-            <span class="text-xs text-slate-500 font-medium">Điểm Trung Bình</span>
-            <h4 class="text-xl font-bold text-slate-800 mt-1">${data.averageScore == null ? 'Chờ chấm' : data.averageScore + ' / 10'}</h4>
+            <span class="text-xs text-slate-500 font-medium">Điểm trung bình</span>
+            <h4 class="text-xl font-bold text-slate-900 mt-1 tabular-nums">${data.averageScore == null ? 'Chờ chấm' : escapeSubmissionHtml(data.averageScore) + ' / 10'}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-emerald-600">
-            <span class="text-xs text-slate-500 font-medium">Điểm Cao Nhất</span>
-            <h4 class="text-xl font-bold text-emerald-700 mt-1">${data.maxScore == null ? 'Chờ chấm' : data.maxScore + ' / 10'}</h4>
+            <span class="text-xs text-slate-500 font-medium">Điểm cao nhất</span>
+            <h4 class="text-xl font-bold text-emerald-700 mt-1 tabular-nums">${data.maxScore == null ? 'Chờ chấm' : escapeSubmissionHtml(data.maxScore) + ' / 10'}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-sky-600">
-            <span class="text-xs text-slate-500 font-medium">Tổng Bài Nộp</span>
-            <h4 class="text-xl font-bold text-slate-800 mt-1">${data.totalSubmissions}</h4>
+            <span class="text-xs text-slate-500 font-medium">Tổng bài nộp</span>
+            <h4 class="text-xl font-bold text-slate-900 mt-1 tabular-nums">${escapeSubmissionHtml(data.totalSubmissions)}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-rose-600">
-            <span class="text-xs text-slate-500 font-medium">Cảnh Báo Vi Phạm</span>
-            <h4 class="text-xl font-bold text-rose-600 mt-1">${data.totalCheatingAlerts}</h4>
+            <span class="text-xs text-slate-500 font-medium">Cảnh báo vi phạm</span>
+            <h4 class="text-xl font-bold text-rose-600 mt-1 tabular-nums">${escapeSubmissionHtml(data.totalCheatingAlerts)}</h4>
           </div>
         `;
 
         if (data.cloAchievement) {
-          const grid = document.getElementById('cloAchievementGrid');
           const clos = Object.values(data.cloAchievement);
           if (clos.length > 0) {
             grid.innerHTML = clos.map((c, i) => `
-              <div class="bg-white p-3 rounded-lg border border-slate-200">
-                <p class="text-[11px] text-slate-500 font-medium">${c.cloCode || ('CLO ' + (i+1))}</p>
-                <h5 class="text-lg font-bold ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-ictu' : 'text-amber-600'} mt-1">${c.passRate == null ? 'Chờ chấm' : c.passRate + '%'}</h5>
-                <span class="text-[10px] ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-emerald-600' : 'text-amber-600'} font-semibold">${c.passRate == null ? 'Chưa có điểm chính thức' : c.passRate >= 75 ? 'Đạt chuẩn' : 'Cần bồi dưỡng'}</span>
+              <div class="bg-white p-3.5 rounded-lg border border-slate-200">
+                <p class="text-xs text-slate-500 font-semibold">${escapeSubmissionHtml(c.cloCode || ('CLO ' + (i + 1)))}</p>
+                <h5 class="text-lg font-bold ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-ictu' : 'text-amber-600'} mt-1 tabular-nums">${c.passRate == null ? 'Chờ chấm' : escapeSubmissionHtml(c.passRate) + '%'}</h5>
+                <span class="text-[11px] ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-emerald-700' : 'text-amber-700'} font-medium">${c.passRate == null ? 'Chưa có điểm chính thức' : c.passRate >= 75 ? 'Đạt chuẩn' : 'Cần củng cố'}</span>
               </div>
             `).join("");
           }
         }
 
-        const body = document.getElementById('reportBody');
-        if (!data.sessions || data.sessions.length === 0) {
+        if (!grid.hasChildNodes()) grid.textContent = 'Chưa có dữ liệu CLO cho ca thi này.';
+        if (currentReportSessions.length === 0) {
           body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">Chưa có thí sinh nộp bài cho ca thi này.</td></tr>`;
           return;
         }
 
-        body.innerHTML = data.sessions.map(s => `
-          <tr class="hover:bg-slate-50">
-            <td class="py-2.5 px-3 font-mono font-bold text-ictu">${s.studentCode}</td>
-            <td class="py-2.5 px-3 font-medium">${s.studentName}</td>
-            <td class="py-2.5 px-3 font-bold text-emerald-700 text-sm">${s.gradingStatus === 'PendingReview' || s.score == null ? 'Chờ chấm' : s.score}</td>
-            <td class="py-2.5 px-3">
-              <span class="px-2 py-0.5 rounded text-xs font-semibold ${s.cheatingCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'}">
-                ${s.cheatingCount} lần
+        body.innerHTML = currentReportSessions.map(s => {
+          const sessionId = Number(s.id);
+          const hasValidSessionId = Number.isSafeInteger(sessionId) && sessionId > 0;
+          const actionDisabled = hasValidSessionId ? '' : 'disabled';
+          return `
+          <tr>
+            <td class="font-mono font-bold text-ictu">${escapeSubmissionHtml(s.studentCode)}</td>
+            <td class="font-medium text-slate-900">${escapeSubmissionHtml(s.studentName)}</td>
+            <td class="font-bold text-emerald-700 tabular-nums">${s.gradingStatus === 'PendingReview' || s.score == null ? 'Chờ chấm' : escapeSubmissionHtml(s.score)}</td>
+            <td>
+              <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${s.cheatingCount > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'}">
+                ${escapeSubmissionHtml(s.cheatingCount)} lần
               </span>
             </td>
-            <td class="py-2.5 px-3 text-slate-600 max-w-md">${escapeSubmissionHtml(s.aiFeedback || (s.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm' : 'Đã hoàn tất chấm điểm'))}</td>
-            <td class="py-2.5 px-3 text-right">
-              <div class="flex items-center justify-end space-x-1.5">
-                <button onclick="openViolationsTimeline(${s.id}, '${s.studentName}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2 py-1 rounded font-semibold transition" title="Xem dòng thời gian vi phạm & kiểm soát">
-                  <i class="fa-solid fa-shield-halved"></i>
+            <td class="text-slate-600 max-w-md">${escapeSubmissionHtml(s.aiFeedback || (s.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm' : 'Đã hoàn tất chấm điểm'))}</td>
+            <td class="text-right">
+              <div class="inline-flex items-center justify-end gap-1.5">
+                <button type="button" ${actionDisabled} onclick="openReportSessionTimeline(${hasValidSessionId ? sessionId : 0})" class="ui-btn-sm ui-btn-danger-soft !px-2" aria-label="Xem dòng thời gian vi phạm của ${escapeSubmissionHtml(s.studentName)}" title="Xem nhật ký giám sát">
+                  ${uiIcon('shield-alert', 'ui-icon-xs')}
                 </button>
-                <button onclick="openSubmissionDetail(${s.id})" class="text-xs bg-ictu hover:bg-ictu-dark text-white px-2.5 py-1 rounded font-semibold transition shadow-xs flex items-center">
-                  <i class="fa-solid fa-file-pen mr-1"></i> Phúc Khảo
+                <button type="button" ${actionDisabled} onclick="openSubmissionDetail(${hasValidSessionId ? sessionId : 0})" class="ui-btn-sm ui-btn-primary">
+                  ${uiIcon('edit', 'ui-icon-xs')}
+                  <span>Phúc khảo</span>
                 </button>
               </div>
             </td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
       } catch (e) {
         console.error(e);
+        if (requestId !== reportRequestId) return;
+        box.replaceChildren();
+        grid.replaceChildren();
+        currentReportSessions = [];
+        body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-rose-700">${escapeSubmissionHtml(e.message || 'Không thể tải báo cáo.')}</td></tr>`;
       }
     }
 
-    async function handleOverrideScore(sessionId, currentScore) {
+    function openReportSessionTimeline(sessionId) {
+      const session = currentReportSessions.find(item => Number(item.id) === Number(sessionId));
+      openViolationsTimeline(sessionId, session?.studentName || '');
+    }
+
+    async function handleOverrideScore(sessionId) {
       openSubmissionDetail(sessionId);
     }
 
-    // Export CSV
     function exportReportCsv() {
       if (!currentReportSessions || currentReportSessions.length === 0) return alert("Chưa có dữ liệu bài nộp để xuất bảng điểm!");
+      const csvCell = value => {
+        const text = String(value ?? '');
+        const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+        return `"${safeText.replace(/"/g, '""')}"`;
+      };
       let csv = "Mã Sinh Viên,Họ Tên,Điểm Số,Số Lần Cảnh Báo,Đánh Giá Năng Lực\n";
       currentReportSessions.forEach(s => {
-        const cleanFeedback = (s.aiFeedback || "").replace(/"/g, '""');
-        csv += `"${s.studentCode}","${s.studentName}","${s.gradingStatus === 'PendingReview' || s.score == null ? 'Chờ chấm' : s.score}","${s.cheatingCount}","${cleanFeedback}"\n`;
+        csv += [s.studentCode, s.studentName,
+          s.gradingStatus === 'PendingReview' || s.score == null ? 'Chờ chấm' : s.score,
+          s.cheatingCount, s.aiFeedback].map(csvCell).join(',') + '\n';
       });
       const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Bang_Diem_Chuan_Dau_Ra_ICTU_${new Date().toISOString().slice(0,10)}.csv`;
+      a.download = `Bang_Diem_Chuan_Dau_Ra_ICTU_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
     }
 
-
-
     // ==========================================
-    // SUBMISSION REVIEW & APPEALS (Phúc Khảo Bài Thi)
+    // SUBMISSION REVIEW & APPEALS
     // ==========================================
     let currentDetailSession = null;
 
@@ -145,7 +184,7 @@
           sessionId: s.id || s.sessionId,
           studentCode: s.studentCode,
           studentName: s.studentName,
-          className: s.courseClassName || s.className || 'CS301.01',
+          className: s.courseClassName || s.className || 'Chưa cập nhật',
           submittedAt: s.endTime || s.submittedAt,
           originalScore: s.originalScore,
           currentScore: s.officialScore !== undefined ? s.officialScore : (s.score !== undefined ? s.score : s.currentScore),
@@ -164,8 +203,8 @@
             clo: a.cloCode || a.clo,
             maxScore: 10,
             studentAnswer: a.selectedOption || a.essayAnswer || a.codeAnswer,
-            correctAnswer: a.correctOption || 'Theo chuẩn barem',
-            aiScore: a.score,
+            correctAnswer: a.correctOption || a.keyPoints,
+            aiScore: a.type === 'mcq' ? a.score : a.aiSuggestedScore,
             gradingStatus: a.gradingStatus || 'AutoGraded',
             aiFeedback: a.aiFeedback,
             lecturerScore: a.lecturerScore,
@@ -173,8 +212,8 @@
           }))
         };
 
-        document.getElementById('submStudentHeading').innerText = `Thí sinh: ${currentDetailSession.studentCode} - ${currentDetailSession.studentName}`;
-        document.getElementById('submClassName').innerText = currentDetailSession.className || 'CS301.01';
+        document.getElementById('submStudentHeading').innerText = `Thí sinh: ${currentDetailSession.studentCode} — ${currentDetailSession.studentName}`;
+        document.getElementById('submClassName').innerText = currentDetailSession.className;
         document.getElementById('submSubmittedAt').innerText = currentDetailSession.submittedAt ? new Date(currentDetailSession.submittedAt).toLocaleTimeString('vi-VN') : '--:--';
         document.getElementById('submOriginalScore').innerText = currentDetailSession.gradingStatus === 'PendingReview'
           ? 'Chờ chấm' : `${currentDetailSession.originalScore ?? currentDetailSession.currentScore} / 10`;
@@ -217,10 +256,10 @@
             ? `Đã lưu ${before.Answers?.length || 0} câu trả lời của lần thi trước, mở lại phiên thi.`
             : `Điểm ${before.Score ?? '--'} → ${after.Score ?? '--'}, trạng thái ${after.GradingStatus || '--'}.`;
           return `<div class="border-b border-slate-200 py-2 last:border-0">
-            <div class="font-semibold">${escapeSubmissionHtml(item.actorEmail || 'Giảng viên')} · ${escapeSubmissionHtml(new Date(item.changedAtUtc).toLocaleString('vi-VN'))}</div>
+            <div class="font-semibold text-slate-800">${escapeSubmissionHtml(item.actorEmail || 'Giảng viên')} · ${escapeSubmissionHtml(new Date(item.changedAtUtc).toLocaleString('vi-VN'))}</div>
             <div>${escapeSubmissionHtml(description)}</div>
-            <details class="mt-1"><summary class="cursor-pointer text-ictu">Xem dữ liệu trước và sau</summary>
-              <pre class="whitespace-pre-wrap break-all max-h-52 overflow-auto">Trước: ${escapeSubmissionHtml(JSON.stringify(before, null, 2))}\nSau: ${escapeSubmissionHtml(JSON.stringify(after, null, 2))}</pre>
+            <details class="mt-1"><summary class="cursor-pointer text-ictu font-medium">Xem dữ liệu trước và sau</summary>
+              <pre class="whitespace-pre-wrap break-all max-h-52 overflow-auto mt-1 p-2 bg-slate-50 border border-slate-200 rounded text-[11px]">Trước: ${escapeSubmissionHtml(JSON.stringify(before, null, 2))}\nSau: ${escapeSubmissionHtml(JSON.stringify(after, null, 2))}</pre>
             </details>
           </div>`;
         }).join('') : 'Chưa có lịch sử điều chỉnh.';
@@ -237,42 +276,40 @@
       }
 
       container.innerHTML = answers.map((a, idx) => `
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div class="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
           <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-            <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-800 uppercase">Câu ${idx + 1}</span>
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-ictu-light text-ictu font-mono">${escapeSubmissionHtml(a.clo || 'CLO1')}</span>
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 uppercase">${escapeSubmissionHtml(a.questionType || 'mcq')}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-slate-900 uppercase">Câu ${idx + 1}</span>
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-ictu font-mono">${escapeSubmissionHtml(a.clo || 'CLO1')}</span>
+              <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 uppercase">${escapeSubmissionHtml(a.questionType || 'mcq')}</span>
             </div>
-            <div class="text-xs text-slate-500">
-              Điểm tối đa: <b class="text-slate-800">${a.maxScore}</b>
-            </div>
+            <span class="text-xs text-slate-500">Thang điểm: <b class="text-slate-800">${a.maxScore}</b></span>
           </div>
 
-          <p class="text-xs font-semibold text-slate-800 leading-relaxed">${escapeSubmissionHtml(a.questionText)}</p>
+          <p class="text-xs font-semibold text-slate-900 leading-relaxed">${escapeSubmissionHtml(a.questionText)}</p>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div class="bg-slate-50 p-3 rounded-lg border border-slate-200">
-              <span class="font-bold text-slate-600 block mb-1"><i class="fa-solid fa-user-pen mr-1"></i> Bài Làm Của Sinh Viên:</span>
-              <pre class="font-mono text-slate-800 whitespace-pre-wrap text-[11px] bg-white p-2 rounded border border-slate-200 max-h-32 overflow-y-auto">${escapeSubmissionHtml(a.studentAnswer || '(Không có câu trả lời)')}</pre>
+            <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1.5">
+              <span class="font-bold text-slate-700 block">Bài làm của sinh viên:</span>
+              <pre class="font-mono text-slate-800 whitespace-pre-wrap text-xs bg-white p-2.5 rounded border border-slate-200 max-h-36 overflow-y-auto">${escapeSubmissionHtml(a.studentAnswer || '(Không có câu trả lời)')}</pre>
             </div>
 
-            <div class="bg-emerald-50/50 p-3 rounded-lg border border-emerald-200">
-              <span class="font-bold text-emerald-800 block mb-1"><i class="fa-solid fa-robot mr-1"></i> Đánh Giá Ban Đầu & Đáp Án:</span>
-              <p class="text-emerald-900 text-[11px]"><b>Đáp án/Tiêu chí:</b> ${escapeSubmissionHtml(a.correctAnswer || 'Theo barem chuẩn')}</p>
-              <p class="text-slate-700 text-[11px] mt-1"><b>Nhận xét:</b> ${escapeSubmissionHtml(a.aiFeedback || 'Chưa có nhận xét')}</p>
-              <div class="mt-2 text-xs font-bold text-emerald-700">${a.gradingStatus === 'PendingReview' ? 'Điểm AI đề xuất (chưa chính thức): ' : 'Điểm tự động: '}${a.gradingStatus === 'PendingReview' && !a.aiScore ? 'Chờ chấm' : a.aiScore + ' / ' + a.maxScore}</div>
+            <div class="bg-emerald-50/50 p-3 rounded-lg border border-emerald-200 space-y-1">
+              <span class="font-bold text-emerald-900 block">Đáp án chuẩn &amp; Gợi ý chấm:</span>
+              <p class="text-emerald-900 text-xs whitespace-pre-wrap"><b>Tiêu chí:</b> ${escapeSubmissionHtml(a.correctAnswer || 'Chưa có barem')}</p>
+              <p class="text-slate-700 text-xs"><b>Nhận xét tự động:</b> ${escapeSubmissionHtml(a.aiFeedback || 'Chưa có nhận xét')}</p>
+              <div class="pt-1 text-xs font-bold text-emerald-800">${a.questionType === 'mcq' ? 'Điểm tự động: ' : 'Điểm AI gợi ý: '}${a.aiScore == null ? 'Chưa có' : escapeSubmissionHtml(a.aiScore) + ' / ' + a.maxScore}</div>
             </div>
           </div>
 
-          <div class="bg-amber-50/40 p-3 rounded-lg border border-amber-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 flex flex-col sm:flex-row items-end justify-between gap-3 text-xs">
             <div class="flex-1 w-full">
-              <label class="block text-[11px] font-bold text-amber-900 mb-0.5">Nhận xét của Giảng viên cho câu này:</label>
-              <input type="text" id="qComment_${a.answerId}" value="${escapeSubmissionHtml(a.lecturerComment || '')}" placeholder="Nhận xét riêng của giảng viên..." class="w-full px-2.5 py-1.5 border border-amber-300 rounded text-xs bg-white focus:outline-none">
+              <label for="qComment_${a.answerId}" class="block text-xs font-semibold text-slate-700 mb-1">Nhận xét của giảng viên cho câu này</label>
+              <input type="text" id="qComment_${a.answerId}" value="${escapeSubmissionHtml(a.lecturerComment || '')}" placeholder="Nhập nhận xét hoặc căn cứ điều chỉnh điểm..." class="w-full">
             </div>
-            <div class="w-full sm:w-36">
-              <label class="block text-[11px] font-bold text-amber-900 mb-0.5">Điểm Giảng viên:</label>
-              <input type="number" id="qScore_${a.answerId}" step="any" min="0" max="10" value="${a.lecturerScore != null ? a.lecturerScore : (a.gradingStatus === 'PendingReview' ? '' : a.aiScore)}" class="w-full px-2.5 py-1.5 border border-amber-300 rounded text-xs font-bold text-ictu bg-white focus:outline-none" oninput="recalculateTotalAppealScore()">
+            <div class="w-full sm:w-40">
+              <label for="qScore_${a.answerId}" class="block text-xs font-semibold text-slate-700 mb-1">Điểm giảng viên (0–10)</label>
+              <input type="number" id="qScore_${a.answerId}" step="any" min="0" max="10" value="${a.lecturerScore != null ? a.lecturerScore : (a.gradingStatus === 'PendingReview' ? '' : a.aiScore)}" class="w-full font-bold text-ictu" oninput="recalculateTotalAppealScore()">
             </div>
           </div>
         </div>
@@ -335,7 +372,7 @@
         if (data.success) {
           alert("Lưu kết quả phúc khảo thành công!");
           closeSubmissionDetail();
-          loadReport(currentExamId || 1);
+          if (currentExamId) loadReport(currentExamId);
         } else {
           alert("Không thể lưu: " + data.message);
         }
@@ -344,14 +381,12 @@
       }
     }
 
-
-
     function exportExcelScores(examId) {
-      window.open(`/api/lecturer/export-scores/${examId || 1}`, '_blank');
+      if (!Number.isSafeInteger(Number(examId)) || Number(examId) <= 0) return alert('Chọn ca thi để xuất bảng điểm.');
+      window.open(`/api/lecturer/export-scores/${Number(examId)}`, '_blank');
     }
 
     function exportCloReport(examId) {
-      window.open(`/api/lecturer/export-clo-report/${examId || 1}`, '_blank');
+      if (!Number.isSafeInteger(Number(examId)) || Number(examId) <= 0) return alert('Chọn ca thi để xuất báo cáo CLO.');
+      window.open(`/api/lecturer/export-clo-report/${Number(examId)}`, '_blank');
     }
-
-

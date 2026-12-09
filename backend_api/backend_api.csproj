@@ -13,9 +13,16 @@
     <PackageReference Include="PdfPig" Version="0.1.9" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Data/Migrations/*.sql" />
+  </ItemGroup>
+
   <!-- Keep the standalone smoke-check console out of the web app assembly. -->
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove=".dotnet-cli/**/*.cs" />
+    <Content Remove="Tests/**" />
+    <None Remove="Tests/**" />
   </ItemGroup>
 
 </Project>

@@ -377,6 +377,8 @@ namespace backend_api.Controllers
                 ["subject"] = Module3Payloads.Trim(subject.Name, 200),
                 ["items"] = items
             };
+            if (module3 == null)
+                return new(new(), false, null);
             var res = await module3.GenerateQuestionMatrixAsync(request, HttpContext.RequestAborted);
             if (!res.Ok || res.Body?["questions"] is not JsonArray arr)
                 return new(new(), false, string.IsNullOrWhiteSpace(res.Message) ? "Dịch vụ AI không trả về câu hỏi." : res.Message);

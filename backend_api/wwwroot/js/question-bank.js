@@ -5,7 +5,7 @@
       const select = document.getElementById('manClassSelect');
       if (!select) return;
       const matched = currentClassesList.filter(c => c.subjectId == subjectId);
-      select.innerHTML = `<option value="">-- Kho câu hỏi dùng chung toàn môn --</option>` + matched.map(c => 
+      select.innerHTML = `<option value="">-- Kho câu hỏi dùng chung toàn môn --</option>` + matched.map(c =>
         `<option value="${c.id}">Gán riêng cho lớp ${c.classCode} (${c.className})</option>`
       ).join("");
     }
@@ -65,12 +65,12 @@
       }
     }
 
-    // Grouped Question Bank Loader
     async function loadGroupedQuestionBank() {
+      const container = document.getElementById('groupedQuestionBankContainer');
       try {
         const res = await fetch("/api/lecturer/question-bank-grouped");
+        if (!res.ok) throw new Error('Không tải được ngân hàng câu hỏi.');
         const list = await res.json();
-        const container = document.getElementById('groupedQuestionBankContainer');
 
         let totalQuestions = 0;
         container.innerHTML = list.map(subj => {
@@ -78,41 +78,39 @@
           const classBanks = subj.classBanks || [];
           totalQuestions += common.length;
           classBanks.forEach(cb => totalQuestions += (cb.questions || []).length);
+          const subjTotal = common.length + classBanks.reduce((acc, c) => acc + (c.questions?.length || 0), 0);
 
           return `
-            <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 shadow-xs">
-              <!-- Subject Header -->
-              <div class="bg-ictu-light/70 p-4 border-b border-blue-200 flex items-center justify-between">
-                <div class="flex items-center space-x-2">
-                  <span class="px-2.5 py-0.5 bg-ictu text-white text-xs font-bold rounded">${subj.subjectCode}</span>
-                  <h4 class="text-sm font-bold text-slate-800">${subj.subjectName}</h4>
+            <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+              <div class="bg-white px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="px-2 py-0.5 bg-ictu text-white text-xs font-bold rounded font-mono shrink-0">${studioEscape(subj.subjectCode)}</span>
+                  <h4 class="text-sm font-bold text-slate-900 truncate">${studioEscape(subj.subjectName)}</h4>
                 </div>
-                <span class="text-xs text-ictu font-semibold">
-                  Tổng: ${common.length + classBanks.reduce((acc, c) => acc + (c.questions?.length || 0), 0)} câu hỏi
+                <span class="px-2.5 py-0.5 bg-blue-50 text-ictu border border-blue-200 rounded text-xs font-semibold whitespace-nowrap tabular-nums">
+                  Tổng: ${subjTotal} câu hỏi
                 </span>
               </div>
 
               <div class="p-4 space-y-4">
-                <!-- 1. Common Subject Bank -->
                 <div>
-                  <h5 class="text-xs font-bold text-slate-700 uppercase mb-2 flex items-center">
-                    <i class="fa-solid fa-folder-open text-amber-500 mr-2"></i> Kho Câu Hỏi Dùng Chung Toàn Môn (${common.length})
+                  <h5 class="text-xs font-bold text-slate-700 uppercase mb-2.5 flex items-center gap-1.5">
+                    ${uiIcon('folder', 'text-ictu ui-icon-xs')}
+                    <span>Kho câu hỏi dùng chung toàn môn (${common.length})</span>
                   </h5>
                   <div class="space-y-2">
-                    ${common.length === 0 ? '<p class="text-xs text-slate-400 italic">Chưa có câu hỏi dùng chung.</p>' : common.map(q => renderQuestionCard(q)).join("")}
+                    ${common.length === 0 ? '<p class="text-xs text-slate-400">Chưa có câu hỏi dùng chung.</p>' : common.map(q => renderQuestionCard(q)).join("")}
                   </div>
                 </div>
 
-                <!-- 2. Class Specific Banks -->
                 ${classBanks.map(cb => `
-                  <div class="pt-3 border-t border-slate-200">
-                    <div class="flex items-center justify-between mb-2">
-                      <h5 class="text-xs font-bold text-slate-700 uppercase flex items-center">
-                        <i class="fa-solid fa-folder-tree text-ictu mr-2"></i> Lớp ${cb.classCode} - ${cb.className} (${cb.questions?.length || 0})
-                      </h5>
-                    </div>
+                  <div class="pt-3.5 border-t border-slate-200">
+                    <h5 class="text-xs font-bold text-slate-700 uppercase mb-2.5 flex items-center gap-1.5">
+                      ${uiIcon('users', 'text-slate-500 ui-icon-xs')}
+                      <span>Lớp ${studioEscape(cb.classCode)} — ${studioEscape(cb.className)} (${cb.questions?.length || 0})</span>
+                    </h5>
                     <div class="space-y-2">
-                      ${cb.questions?.length === 0 ? '<p class="text-xs text-slate-400 italic">Chưa có câu hỏi gán riêng cho lớp này.</p>' : cb.questions.map(q => renderQuestionCard(q)).join("")}
+                      ${cb.questions?.length === 0 ? '<p class="text-xs text-slate-400">Chưa có câu hỏi gán riêng cho lớp này.</p>' : cb.questions.map(q => renderQuestionCard(q)).join("")}
                     </div>
                   </div>
                 `).join("")}
@@ -121,48 +119,56 @@
           `;
         }).join("");
 
+        if (!list.length) container.textContent = 'Chưa có ngân hàng câu hỏi trong phạm vi phụ trách.';
         document.getElementById('statQuestions').innerText = totalQuestions;
       } catch (err) {
-        console.error("Load grouped bank error:", err);
+        container.textContent = 'Không tải được ngân hàng câu hỏi. Hãy chọn Làm mới để thử lại.';
+        console.error('Load grouped bank error:', err);
       }
     }
 
     function renderQuestionCard(q) {
-      let typeBadge = `<span class="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">Trắc nghiệm</span>`;
+      let typeBadge = `<span class="px-2 py-0.5 bg-blue-50 text-ictu border border-blue-200 rounded font-semibold text-[11px]">Trắc nghiệm</span>`;
       if (q.type === 'code') {
-        typeBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]"><i class="fa-solid fa-code mr-1"></i>Code ${q.programmingLanguage?.toUpperCase()}</span>`;
+        typeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold text-[11px]">${uiIcon('code', 'ui-icon-xs')} Code ${studioEscape(q.programmingLanguage?.toUpperCase())}</span>`;
       } else if (q.type === 'essay') {
-        typeBadge = `<span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold text-[10px]">Tự luận</span>`;
+        typeBadge = `<span class="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded font-semibold text-[11px]">Tự luận</span>`;
       }
 
       return `
-        <div class="p-3 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition flex items-start space-x-3 text-xs">
-          <input type="checkbox" class="q-checkbox mt-1 accent-ictu" value="${q.id}">
-          <div class="flex-1 space-y-1">
-            <div class="flex items-center space-x-2">
-              <span class="font-mono font-bold text-slate-400">#${q.id}</span>
+        <div class="p-3.5 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition flex items-start gap-3 text-xs">
+          <input type="checkbox" class="q-checkbox mt-0.5" aria-label="Chọn câu ${Number(q.id)} để sao chép" value="${Number(q.id)}">
+          <div class="flex-1 min-w-0 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono font-bold text-slate-400">#${Number(q.id)}</span>
               ${typeBadge}
-              <span class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[10px] font-semibold">${q.cloCode}</span>
-              <span class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[10px]">${q.bloomLevel}</span>
+              <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[11px] font-semibold">${studioEscape(q.cloCode)}</span>
+              <span class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[11px]">${studioEscape(q.bloomLevel)}</span>
             </div>
-            <p class="font-semibold text-slate-800 text-xs">${q.questionText}</p>
+            <p class="font-semibold text-slate-900 leading-relaxed">${studioEscape(q.questionText)}</p>
             ${q.type === 'mcq' ? `
-              <div class="grid grid-cols-2 gap-1 text-[11px] text-slate-600 pt-1">
-                <div>A. ${q.optionA}</div>
-                <div>B. ${q.optionB}</div>
-                <div>C. ${q.optionC}</div>
-                <div>D. ${q.optionD}</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600 pt-1">
+                <div class="p-1.5 rounded bg-slate-50 border border-slate-100"><b>A.</b> ${studioEscape(q.optionA)}</div>
+                <div class="p-1.5 rounded bg-slate-50 border border-slate-100"><b>B.</b> ${studioEscape(q.optionB)}</div>
+                <div class="p-1.5 rounded bg-slate-50 border border-slate-100"><b>C.</b> ${studioEscape(q.optionC)}</div>
+                <div class="p-1.5 rounded bg-slate-50 border border-slate-100"><b>D.</b> ${studioEscape(q.optionD)}</div>
               </div>
             ` : ''}
+            ${q.type === 'mcq' || q.type === 'essay' ? `
+              <details class="pt-1">
+                <summary class="cursor-pointer font-semibold text-ictu select-none">${q.type === 'mcq' ? 'Xem đáp án đúng' : 'Xem barem chấm điểm'}</summary>
+                <p class="whitespace-pre-wrap break-words text-slate-700 mt-1 p-2 rounded bg-slate-50 border border-slate-200 font-medium">${studioEscape(q.type === 'mcq'
+                  ? q.correctOption || 'Chưa chọn đáp án' : q.keyPoints || 'Chưa có barem')}</p>
+              </details>
+            ` : ''}
             ${q.type === 'code' && q.starterCode ? `
-              <div class="bg-slate-900 text-emerald-300 p-2 rounded text-[11px] font-mono-code mt-1">${q.starterCode}</div>
+              <pre class="bg-slate-900 text-emerald-300 p-2.5 rounded-lg text-[11px] overflow-x-auto mt-1">${studioEscape(q.starterCode)}</pre>
             ` : ''}
           </div>
         </div>
       `;
     }
 
-    // Copy to Class Modal
     function openCopyToClassModal() {
       const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked'));
       if (checkedBoxes.length === 0) {
@@ -170,8 +176,8 @@
         return;
       }
       const select = document.getElementById('copyTargetClassSelect');
-      select.innerHTML = currentClassesList.map(c => 
-        `<option value="${c.id}">${c.classCode} - ${c.className}</option>`
+      select.innerHTML = currentClassesList.map(c =>
+        `<option value="${c.id}">${c.classCode} — ${c.className}</option>`
       ).join("");
       document.getElementById('copyToClassModal').classList.remove('hidden');
     }
@@ -204,11 +210,6 @@
       }
     }
 
-
-
-    // ==========================================
-    // BATCH QUESTION IMPORT (Nhập Đề Hàng Loạt)
-    // ==========================================
     function openImportQuestionsModal() {
       document.getElementById('modal-import-questions').classList.remove('hidden');
       populateImportClassSelect();
@@ -220,8 +221,8 @@
 
     function populateImportClassSelect() {
       const sel = document.getElementById('importClassSelect');
-      sel.innerHTML = `<option value="">-- Dùng chung toàn bộ học phần --</option>` +
-        currentClassesList.map(c => `<option value="${c.id}">${c.classCode} - ${c.className}</option>`).join("");
+      sel.innerHTML = `<option value="">-- Kho dùng chung toàn học phần --</option>` +
+        currentClassesList.map(c => `<option value="${c.id}">${c.classCode} — ${c.className}</option>`).join("");
     }
 
     async function handleBatchImport(e) {
@@ -235,29 +236,27 @@
       if (!rawText) return alert("Vui lòng nhập nội dung câu hỏi.");
 
       btn.disabled = true;
-      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Đang nạp...`;
+      btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang phân tích...</span>`;
 
       try {
-        const res = await fetch("/api/lecturer/import-questions", {
+        const res = await fetch("/api/lecturer/import-questions-batch", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subjectId, courseClassId: classId, rawText })
         });
         const data = await res.json();
         if (data.success) {
-          alert(data.message);
-          closeImportQuestionsModal();
+          alert(`Thành công: ${data.message}`);
           document.getElementById('importRawText').value = "";
+          closeImportQuestionsModal();
           loadGroupedQuestionBank();
         } else {
-          alert("Không thể nạp: " + data.message);
+          alert("Lỗi: " + (data.message || "Không thể nhập đề"));
         }
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        alert("Lỗi kết nối: " + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up mr-1.5"></i> Phân Tích & Nạp Vào Ngân Hàng`;
+        btn.innerHTML = `${uiIcon('upload')} <span>Phân tích &amp; Lưu vào ngân hàng</span>`;
       }
     }
-
-

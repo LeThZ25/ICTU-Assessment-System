@@ -10,21 +10,27 @@
         document.getElementById('statClasses').innerText = list.length;
         document.getElementById('badgeClassCount').innerText = list.length;
 
-        // Update Exam dropdown & Manual Question dropdown
-        const examClassSelect = document.getElementById('examClassSelect');
-        if (examClassSelect) {
-          examClassSelect.innerHTML = `<option value="">-- Mở chung cho tất cả thí sinh --</option>` + list.map(c => 
-            `<option value="${c.id}">${c.classCode} - ${c.className}</option>`
-          ).join("");
+        const examSubjectSelect = document.getElementById('examSubjectSelect');
+        if (examSubjectSelect) {
+          const previousSubject = examSubjectSelect.value;
+          const subjects = Array.from(new Map(list.map(c => [String(c.subjectId), {
+            id: c.subjectId, name: c.subjectName
+          }])).values());
+          examSubjectSelect.replaceChildren(new Option('-- Chọn học phần --', ''),
+            ...subjects.map(s => new Option(s.name, String(s.id))));
+          examSubjectSelect.value = subjects.some(s => String(s.id) === previousSubject)
+            ? previousSubject : String(subjects[0]?.id || '');
+          onStudioSubjectChanged(examSubjectSelect.value);
         }
 
         const container = document.getElementById('classesListContainer');
         if (list.length === 0) {
           container.innerHTML = `
-            <div class="col-span-2 text-center py-8 bg-slate-50 border border-slate-200 rounded-xl">
-              <p class="text-sm text-slate-500">Giảng viên chưa có lớp học phần nào trong học kỳ này.</p>
-              <button onclick="syncFromPortal()" class="mt-3 px-4 py-2 bg-ictu text-white text-xs font-semibold rounded-lg">
-                <i class="fa-solid fa-arrows-rotate mr-1"></i> Đồng Bộ Thời Khóa Biểu ICTU
+            <div class="col-span-2 text-center py-8 bg-slate-50 border border-dashed border-slate-300 rounded-lg space-y-2.5">
+              <p class="text-xs text-slate-600 font-medium">Chưa có lớp học phần nào được phân công trong học kỳ này.</p>
+              <button type="button" onclick="syncFromPortal()" class="ui-btn-sm ui-btn-primary">
+                ${uiIcon('refresh', 'ui-icon-xs')}
+                <span>Đồng bộ thời khóa biểu</span>
               </button>
             </div>
           `;
@@ -32,36 +38,37 @@
         }
 
         container.innerHTML = list.map(c => `
-          <div class="p-5 bg-slate-50 border border-slate-200 rounded-xl hover:border-ictu transition space-y-3 shadow-xs">
-            <div class="flex items-start justify-between">
-              <div>
-                <span class="px-2.5 py-0.5 bg-ictu-light text-ictu text-xs font-bold rounded">${c.classCode}</span>
-                <h4 class="text-sm font-bold text-slate-800 mt-1.5">${c.className}</h4>
-                <p class="text-xs text-slate-500 mt-0.5">Học phần: <b>${c.subjectName}</b></p>
+          <div class="p-4 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition flex flex-col justify-between gap-3.5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <span class="inline-block px-2 py-0.5 bg-blue-50 text-ictu border border-blue-200 text-xs font-bold rounded font-mono">${escapeNotificationHtml(c.classCode)}</span>
+                <h4 class="text-sm font-bold text-slate-900 mt-1.5">${escapeNotificationHtml(c.className)}</h4>
+                <p class="text-xs text-slate-600 mt-0.5">Học phần: <strong class="text-slate-800">${escapeNotificationHtml(c.subjectName)}</strong></p>
               </div>
-              <span class="text-xs px-2.5 py-1 bg-white border border-slate-200 rounded-md font-semibold text-slate-600">
-                ${c.totalStudents} sinh viên
+              <span class="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 tabular-nums">
+                ${Number(c.totalStudents || 0)} sinh viên
               </span>
             </div>
 
-            <div class="text-xs text-slate-600 space-y-1 bg-white p-3 rounded-lg border border-slate-200">
-              <div class="flex items-center justify-between">
-                <span>Giảng viên:</span>
-                <b class="text-slate-800">${c.lecturerName}</b>
+            <dl class="text-xs text-slate-600 space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Giảng viên:</dt>
+                <dd class="font-semibold text-slate-800 text-right">${escapeNotificationHtml(c.lecturerName)}</dd>
               </div>
-              <div class="flex items-center justify-between">
-                <span>Học kỳ / Năm:</span>
-                <span>${c.semester} • ${c.academicYear}</span>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Học kỳ / Năm học:</dt>
+                <dd class="text-right">${escapeNotificationHtml(c.semester)} · ${escapeNotificationHtml(c.academicYear)}</dd>
               </div>
-              <div class="flex items-center justify-between">
-                <span>Phòng học:</span>
-                <span>${c.room || 'Chưa xếp phòng'}</span>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Phòng học:</dt>
+                <dd class="text-right">${escapeNotificationHtml(c.room || 'Chưa xếp phòng')}</dd>
               </div>
-            </div>
+            </dl>
 
-            <div class="flex items-center justify-end space-x-2 pt-1">
-              <button onclick="showClassDetail(${c.id})" class="text-xs bg-ictu hover:bg-ictu-dark text-white font-semibold px-3 py-1.5 rounded-lg transition">
-                <i class="fa-solid fa-users mr-1"></i> Danh Sách Sinh Viên
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" onclick="showClassDetail(${Number(c.id)})" class="ui-btn-sm ui-btn-primary">
+                ${uiIcon('users', 'ui-icon-xs')}
+                <span>Danh sách sinh viên</span>
               </button>
             </div>
           </div>
@@ -76,30 +83,30 @@
       try {
         const res = await fetch(`/api/lecturer/classes/${classId}`);
         const data = await res.json();
-        
+
         document.getElementById('detailClassCodeBadge').innerText = data.classCode;
         document.getElementById('detailClassName').innerText = data.className;
-        document.getElementById('detailClassMeta').innerText = `Giảng viên: ${data.lecturerName} • Phòng: ${data.room} • Sĩ số: ${data.totalStudents} sinh viên`;
+        document.getElementById('detailClassMeta').innerText = `Giảng viên: ${data.lecturerName} · Phòng: ${data.room || '—'} · Sĩ số: ${data.totalStudents} sinh viên`;
 
         const tbody = document.getElementById('classStudentsTableBody');
         if (!data.students || data.students.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">Lớp học phần này chưa có sinh viên nào. Vui lòng bấm 'Thêm Sinh Viên'.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">Lớp học phần chưa có sinh viên ghi danh. Chọn "Thêm sinh viên" để bổ sung.</td></tr>`;
         } else {
           tbody.innerHTML = data.students.map((st, i) => `
-            <tr class="hover:bg-slate-50">
-              <td class="py-2.5 px-3 text-slate-400 font-medium">${i+1}</td>
-              <td class="py-2.5 px-3 font-mono font-bold text-ictu">${st.studentCode}</td>
-              <td class="py-2.5 px-3 font-semibold text-slate-800">${st.studentName}</td>
-              <td class="py-2.5 px-3 text-slate-600">${st.administrativeClass}</td>
-              <td class="py-2.5 px-3 text-slate-500 font-mono text-[11px]">${st.studentEmail}</td>
-              <td class="py-2.5 px-3">
-                ${st.hasSubmittedExam 
-                  ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800">Đã nộp bài (${st.latestScore}đ)</span>`
-                  : `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">Chưa dự thi</span>`}
+            <tr>
+              <td class="text-slate-400 font-medium">${i + 1}</td>
+              <td class="font-mono font-bold text-ictu">${escapeNotificationHtml(st.studentCode)}</td>
+              <td class="font-semibold text-slate-800">${escapeNotificationHtml(st.studentName)}</td>
+              <td class="text-slate-600">${escapeNotificationHtml(st.administrativeClass)}</td>
+              <td class="text-slate-500 font-mono text-xs">${escapeNotificationHtml(st.studentEmail)}</td>
+              <td>
+                ${st.hasSubmittedExam
+                  ? `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">Đã nộp (${escapeNotificationHtml(st.latestScore)}đ)</span>`
+                  : `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 whitespace-nowrap">Chưa dự thi</span>`}
               </td>
-              <td class="py-2.5 px-3 text-right">
-                <button onclick="removeStudentFromClass(${classId}, '${st.studentCode}')" class="text-rose-600 hover:text-rose-800 text-xs transition">
-                  <i class="fa-solid fa-trash-can"></i>
+              <td class="text-right">
+                <button type="button" onclick="removeStudentFromClass(${Number(classId)}, '${escapeNotificationHtml(st.studentCode)}')" aria-label="Xóa sinh viên ${escapeNotificationHtml(st.studentCode)}" class="ui-btn-sm ui-btn-danger-soft !px-2" title="Xóa khỏi lớp">
+                  ${uiIcon('trash', 'ui-icon-xs')}
                 </button>
               </td>
             </tr>
@@ -199,9 +206,6 @@
       }
     }
 
-    // Manual Question Creator Handlers
-
-
     // Upload Document
     async function handleUploadDoc(e) {
       e.preventDefault();
@@ -215,9 +219,9 @@
       }
 
       btn.disabled = true;
-      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang trích xuất...`;
-      box.className = "mt-4 p-4 rounded-lg text-xs bg-ictu-light text-ictu block border border-blue-200";
-      box.innerHTML = `Đang tải tài liệu lên hệ thống và phân đoạn dữ liệu học phần...`;
+      btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang trích xuất...</span>`;
+      box.className = "p-3.5 rounded-lg text-xs bg-blue-50 text-ictu block border border-blue-200";
+      box.textContent = "Đang tải tài liệu lên hệ thống và trích xuất nội dung học phần...";
 
       const formData = new FormData();
       formData.append("subjectId", subjectId);
@@ -229,18 +233,16 @@
         if (!res.ok || !data.success) throw new Error(data.message || 'Không thể tải tài liệu.');
         if (data.document) {
           const extracted = data.document.extractStatus === 'Extracted';
-          box.className = `mt-4 p-4 rounded-lg text-xs block border ${extracted ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`;
+          box.className = `p-3.5 rounded-lg text-xs block border ${extracted ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`;
           box.textContent = `${data.message || 'Đã lưu tài liệu.'} Tệp: ${data.document.filename}. Trạng thái: ${extracted ? 'Đã trích xuất' : 'Trích xuất thất bại'}.`;
           fileInput.value = "";
           if (typeof loadRubricDocuments === 'function') await loadRubricDocuments();
         }
       } catch (err) {
-        box.className = "mt-4 p-4 rounded-lg text-xs bg-rose-50 text-rose-800 block border border-rose-200";
+        box.className = "p-3.5 rounded-lg text-xs bg-rose-50 text-rose-800 block border border-rose-200";
         box.textContent = `Lỗi: ${err.message}`;
       } finally {
         btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up mr-2"></i> Tải Lên & Trích Xuất Dữ Liệu`;
+        btn.innerHTML = `${uiIcon('upload')} <span>Tải lên &amp; trích xuất</span>`;
       }
     }
-
-

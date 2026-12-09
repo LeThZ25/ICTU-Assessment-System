@@ -96,26 +96,23 @@ namespace backend_api.Controllers
         {
             if (string.IsNullOrWhiteSpace(AuthenticatedStudentCode)) return Forbid();
             if (!string.IsNullOrWhiteSpace(studentCode) && !IsCurrentStudent(studentCode)) return Forbid();
-            studentCode = AuthenticatedStudentCode;
-            var query = _db.Exams.Where(e => e.IsActive)
-                .Include(e => e.Subject)
-                .Include(e => e.CourseClass)
-                .Include(e => e.ExamQuestions)
-                .AsQueryable();
+            var code = AuthenticatedStudentCode;
+            var enrolledClasses = _db.ClassEnrollments.Where(e => e.StudentCode.Trim().ToUpper() == code)
+                .Select(e => e.CourseClassId);
+            var sessions = _db.ExamSessions.Where(s => s.StudentCode.Trim().ToUpper() == code &&
+                s.Exam != null && s.Exam.CourseClassId.HasValue && enrolledClasses.Contains(s.Exam.CourseClassId.Value));
+            var latestAttempts = sessions.GroupBy(s => s.ExamId).Select(group => group.Max(s => s.Id));
+            var inProgress = await sessions.Where(s => latestAttempts.Contains(s.Id) &&
+                    (s.Status == "InExam" || s.Status == "Reopened"))
+                .Select(s => new { s.ExamId, s.StartTime, s.Exam!.DurationMinutes }).ToListAsync();
+            var now = DateTime.UtcNow;
+            var resumableIds = inProgress.Where(s => s.DurationMinutes <= 0 ||
+                    now <= s.StartTime.AddMinutes(s.DurationMinutes).AddSeconds(60))
+                .Select(s => s.ExamId).ToArray();
 
-            if (!string.IsNullOrWhiteSpace(studentCode))
-            {
-                var code = studentCode.Trim().ToUpper();
-                var enrolledClassIds = await _db.ClassEnrollments
-                    .Where(ce => ce.StudentCode.Trim().ToUpper() == code)
-                    .Select(ce => ce.CourseClassId)
-                    .ToListAsync();
-
-                // Only exams assigned to classes in which the authenticated student is enrolled.
-                query = query.Where(e => e.CourseClassId.HasValue && enrolledClassIds.Contains(e.CourseClassId.Value));
-            }
-
-            var exams = await query.Select(e => new
+            var exams = await _db.Exams.Where(e => e.CourseClassId.HasValue && enrolledClasses.Contains(e.CourseClassId.Value) &&
+                    (e.IsActive || resumableIds.Contains(e.Id)))
+                .Select(e => new
             {
                 e.Id,
                 e.Title,
@@ -123,6 +120,9 @@ namespace backend_api.Controllers
                 CourseClassCode = e.CourseClass != null ? e.CourseClass.ClassCode : null,
                 CourseClassName = e.CourseClass != null ? e.CourseClass.ClassName : null,
                 e.DurationMinutes,
+                e.ExamMode,
+                e.IsFinalExam,
+                CanResume = resumableIds.Contains(e.Id),
                 TotalQuestions = e.ExamQuestions.Count
             }).ToListAsync();
 
@@ -142,17 +142,14 @@ namespace backend_api.Controllers
                 .ThenInclude(c => c!.Subject)
                 .Include(e => e.ExamQuestions)
                 .ThenInclude(eq => eq.Question)
-                .FirstOrDefaultAsync(e => e.Id == dto.ExamId && e.IsActive);
+                .FirstOrDefaultAsync(e => e.Id == dto.ExamId);
 
             if (exam == null)
-                return NotFound(new { success = false, message = "Đề thi không tồn tại hoặc đã bị đóng." });
+                return NotFound(new { success = false, message = "Đề thi không tồn tại." });
 
             var courseClass = exam.CourseClass;
             if (courseClass == null)
                 return Forbid();
-
-            if (!string.Equals(exam.AccessCode?.Trim(), dto.AccessCode?.Trim(), StringComparison.OrdinalIgnoreCase))
-                return BadRequest(new { success = false, message = "Mã truy cập phòng thi không chính xác." });
 
             // A student can start only exams belonging to their current class.
             string normCode = dto.StudentCode.Trim().ToUpperInvariant();
@@ -167,35 +164,90 @@ namespace backend_api.Controllers
                 });
             }
 
-            // Home-assignment eligibility applies only to explicitly classified final exams.
-            if (exam.IsFinalExam)
-            {
-                var expiredHome = await _db.HomeAssignments
-                    .Where(a => a.CourseClassId == courseClass.Id && a.IsActive && a.DeadlineUtc < DateTime.UtcNow)
-                    .Include(a => a.Submissions)
-                    .ToListAsync();
-                var eligibilityOverride = await _db.EligibilityOverrides
-                    .Where(o => o.CourseClassId == courseClass.Id && o.StudentCode.Trim().ToUpper() == dto.StudentCode)
-                    .OrderByDescending(o => o.DecidedAtUtc)
-                    .ThenByDescending(o => o.Id)
-                    .FirstOrDefaultAsync();
-                var eligibility = ExamEligibilityPolicy.Evaluate(dto.StudentCode, expiredHome,
-                    courseClass.Subject?.HomeFailBanThresholdPercent ?? 30.0, eligibilityOverride);
-                if (eligibility.Status != "Eligible")
-                    return StatusCode(eligibility.Status == "PendingReview" ? 409 : 403, new
-                    {
-                        success = false,
-                        code = eligibility.Status == "PendingReview" ? "EXAM_ELIGIBILITY_PENDING" : "EXAM_NOT_ELIGIBLE",
-                        eligibility = eligibility.Status,
-                        message = eligibility.Reason
-                    });
-            }
+            // Serialize joins for the same SQLite database. Recheck the room state
+            // after acquiring the write transaction so closing/reissuing an OTP
+            // cannot race with a new admission.
+            await using var startTransaction = await _db.Database.BeginTransactionAsync();
+            await _db.Entry(exam).ReloadAsync();
 
             // Create new session or resume existing active
             var session = await _db.ExamSessions
                 .Where(s => s.ExamId == dto.ExamId && s.StudentCode.Trim().ToUpper() == dto.StudentCode)
                 .OrderByDescending(s => s.Id)
                 .FirstOrDefaultAsync();
+
+            // A valid in-progress attempt can be resumed after OTP expiration or room closure.
+            // For a new attempt, the active room and server-side OTP are authoritative.
+            if (session == null)
+            {
+                if (!exam.IsActive)
+                    return StatusCode(409, new { success = false, code = "EXAM_CLOSED", message = "Phòng thi chưa mở hoặc đã đóng." });
+
+                // Home-assignment eligibility applies only to explicitly classified final exams.
+                if (exam.IsFinalExam)
+                {
+                    var expiredHome = await _db.HomeAssignments
+                        .Where(a => a.CourseClassId == courseClass.Id && a.IsActive && a.DeadlineUtc < DateTime.UtcNow)
+                        .Include(a => a.Submissions)
+                        .ToListAsync();
+                    var eligibilityOverride = await _db.EligibilityOverrides
+                        .Where(o => o.CourseClassId == courseClass.Id && o.StudentCode.Trim().ToUpper() == dto.StudentCode)
+                        .OrderByDescending(o => o.DecidedAtUtc)
+                        .ThenByDescending(o => o.Id)
+                        .FirstOrDefaultAsync();
+                    var eligibility = ExamEligibilityPolicy.Evaluate(dto.StudentCode, expiredHome,
+                        courseClass.Subject?.HomeFailBanThresholdPercent ?? 30.0, eligibilityOverride);
+                    if (eligibility.Status != "Eligible")
+                        return StatusCode(eligibility.Status == "PendingReview" ? 409 : 403, new
+                        {
+                            success = false,
+                            code = eligibility.Status == "PendingReview" ? "EXAM_ELIGIBILITY_PENDING" : "EXAM_NOT_ELIGIBLE",
+                            eligibility = eligibility.Status,
+                            message = eligibility.Reason
+                        });
+                }
+
+                if (exam.RequiresOtp)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    var attempt = await _db.ExamOtpAttempts.AsNoTracking()
+                        .FirstOrDefaultAsync(a => a.ExamId == exam.Id && a.StudentCode == dto.StudentCode);
+                    if (attempt?.LockedUntilUtc > nowUtc)
+                        return StatusCode(429, new { success = false, code = "OTP_LOCKED", message = "Nhập sai OTP quá số lần cho phép. Vui lòng thử lại sau 10 phút." });
+                    if (!exam.OtpExpiresAtUtc.HasValue || exam.OtpExpiresAtUtc.Value <= nowUtc)
+                        return StatusCode(410, new { success = false, code = "OTP_EXPIRED", message = "OTP đã hết hạn. Vui lòng yêu cầu giảng viên cấp lại." });
+
+                    if (!string.Equals(exam.AccessCode, dto.AccessCode?.Trim(), StringComparison.Ordinal))
+                    {
+                        var lockedUntilUtc = nowUtc.AddMinutes(10);
+                        await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                            INSERT INTO ""ExamOtpAttempts"" (""ExamId"", ""StudentCode"", ""FailedCount"", ""LockedUntilUtc"")
+                            VALUES ({exam.Id}, {dto.StudentCode}, 1, NULL)
+                            ON CONFLICT(""ExamId"", ""StudentCode"") DO UPDATE SET
+                                ""LockedUntilUtc"" = CASE WHEN
+                                    ""LockedUntilUtc"" IS NOT NULL AND ""LockedUntilUtc"" <= {nowUtc} THEN NULL
+                                    WHEN ""FailedCount"" >= 4 THEN {lockedUntilUtc}
+                                    ELSE ""LockedUntilUtc"" END,
+                                ""FailedCount"" = CASE WHEN
+                                    ""LockedUntilUtc"" IS NOT NULL AND ""LockedUntilUtc"" <= {nowUtc}
+                                    THEN 1 ELSE ""FailedCount"" + 1 END
+                            WHERE ""LockedUntilUtc"" IS NULL OR ""LockedUntilUtc"" <= {nowUtc};");
+                        var updatedAttempt = await _db.ExamOtpAttempts.AsNoTracking()
+                            .FirstAsync(a => a.ExamId == exam.Id && a.StudentCode == dto.StudentCode);
+                        await startTransaction.CommitAsync();
+                        if (updatedAttempt.LockedUntilUtc > nowUtc)
+                            return StatusCode(429, new { success = false, code = "OTP_LOCKED", message = "Nhập sai OTP quá số lần cho phép. Vui lòng thử lại sau 10 phút." });
+                        return BadRequest(new { success = false, code = "INVALID_OTP", message = "Mã OTP không chính xác." });
+                    }
+
+                    await _db.ExamOtpAttempts
+                        .Where(a => a.ExamId == exam.Id && a.StudentCode == dto.StudentCode)
+                        .ExecuteUpdateAsync(set => set.SetProperty(a => a.FailedCount, 0)
+                            .SetProperty(a => a.LockedUntilUtc, (DateTime?)null));
+                }
+                else if (!string.Equals(exam.AccessCode?.Trim(), dto.AccessCode?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return BadRequest(new { success = false, code = "INVALID_ACCESS_CODE", message = "Mã truy cập phòng thi không chính xác." });
+            }
 
             if (session != null && session.Status != "InExam" && session.Status != "Reopened")
                 return StatusCode(409, new { success = false, message = "Phiên thi đã kết thúc. Chỉ giảng viên mới có thể cho phép thi lại." });
@@ -218,21 +270,27 @@ namespace backend_api.Controllers
                 await _db.SaveChangesAsync();
             }
 
+            await startTransaction.CommitAsync();
+
             // Return question list without correct answers
-            var questions = exam.ExamQuestions.Select(eq => new
+            var questions = exam.ExamQuestions.OrderBy(eq => eq.Id).Select(eq =>
             {
-                eq.Question!.Id,
-                eq.Question.Type,
-                eq.Question.QuestionText,
-                eq.Question.OptionA,
-                eq.Question.OptionB,
-                eq.Question.OptionC,
-                eq.Question.OptionD,
-                eq.Question.ProgrammingLanguage,
-                eq.Question.StarterCode,
-                eq.Question.Difficulty,
-                eq.Question.CloCode,
-                eq.Question.BloomLevel
+                var q = eq.GetContent();
+                return new
+                {
+                    q.Id,
+                    q.Type,
+                    q.QuestionText,
+                    q.OptionA,
+                    q.OptionB,
+                    q.OptionC,
+                    q.OptionD,
+                    q.ProgrammingLanguage,
+                    q.StarterCode,
+                    q.Difficulty,
+                    q.CloCode,
+                    q.BloomLevel
+                };
             }).ToList();
 
             // Deterministic Question Shuffling based on SessionId (Anti-peeking in exam lab)
@@ -254,6 +312,7 @@ namespace backend_api.Controllers
                 SessionId = session.Id,
                 ExamTitle = exam.Title,
                 DurationMinutes = exam.DurationMinutes,
+                ExamMode = exam.ExamMode,
                 StartTime = session.StartTime,
                 ServerNowUtc = DateTime.UtcNow,
                 ExpiresAtUtc = session.StartTime.AddMinutes(exam.DurationMinutes),
@@ -313,16 +372,17 @@ namespace backend_api.Controllers
 
             var answersList = dto.Answers ?? new List<AnswerSubmissionDto>();
             var questionIds = answersList.Select(a => a.QuestionId).ToList();
-            var permittedQuestionIds = await _db.ExamQuestions
+            var examQuestions = await _db.ExamQuestions
                 .Where(eq => eq.ExamId == session.ExamId)
-                .Select(eq => eq.QuestionId)
+                .Include(eq => eq.Question)
                 .ToListAsync();
+            var permittedQuestionIds = examQuestions.Select(eq => eq.QuestionId).ToList();
             if (permittedQuestionIds.Count == 0)
                 return BadRequest(new { success = false, message = "Đề thi chưa có câu hỏi hợp lệ để chấm điểm." });
             if (questionIds.Count != questionIds.Distinct().Count() || questionIds.Except(permittedQuestionIds).Any())
                 return BadRequest(new { success = false, message = "Bài nộp chứa câu hỏi không thuộc đề thi hoặc bị trùng." });
 
-            var questions = await _db.Questions.Where(q => permittedQuestionIds.Contains(q.Id)).ToDictionaryAsync(q => q.Id);
+            var questions = examQuestions.ToDictionary(eq => eq.QuestionId, eq => eq.GetContent());
             var suppliedAnswers = answersList.ToDictionary(a => a.QuestionId);
             var gradedAnswers = new List<ExamAnswer>();
             bool needsReview = false;
@@ -392,9 +452,10 @@ namespace backend_api.Controllers
                         {
                             // A grading-service failure must not turn an essay into a final zero.
                         }
-                        if (gradeRes != null && double.IsFinite(gradeRes.Score))
+                        if (gradeRes is { Success: true } && double.IsFinite(gradeRes.Score) && gradeRes.Score is >= 0 and <= 10)
                         {
-                            examAnswer.Score = Math.Clamp(gradeRes.Score, 0.0, 10.0);
+                            examAnswer.AiSuggestedScore = gradeRes.Score;
+                            examAnswer.Score = gradeRes.Score;
                             examAnswer.AiFeedback = gradeRes.Ai_Feedback ?? "Điểm AI đề xuất, chờ giảng viên xác nhận.";
                         }
                         else
@@ -531,6 +592,21 @@ namespace backend_api.Controllers
             });
         }
 
+        [HttpPost("study-chat")]
+        public async Task<IActionResult> StudyChat([FromBody] StudyChatDto dto)
+        {
+            if (string.IsNullOrWhiteSpace(dto.Message) || dto.Message.Length > 4000)
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Tin nhắn cần có từ 1 đến 4.000 ký tự." });
+
+            var studentCode = AuthenticatedStudentCode;
+            if (string.IsNullOrWhiteSpace(studentCode)) return Forbid();
+
+            var reply = await _aiClient.OralChatAsync(studentCode, 0, dto.Message.Trim(), "Trao đổi học tập");
+            return string.IsNullOrWhiteSpace(reply)
+                ? StatusCode(503, new { success = false, code = "AI_UNAVAILABLE", message = "Trợ lý AI đang tạm gián đoạn." })
+                : Ok(new { success = true, reply });
+        }
+
         [HttpGet("history/{studentCode}")]
         public async Task<IActionResult> GetStudentHistory(string studentCode)
         {
@@ -588,6 +664,8 @@ namespace backend_api.Controllers
         public string? EssayAnswer { get; set; }
         public string? CodeAnswer { get; set; }
     }
+
+    public record StudyChatDto(string Message);
 
     public class OralChatDto
     {
