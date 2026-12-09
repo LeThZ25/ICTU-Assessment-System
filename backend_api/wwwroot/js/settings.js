@@ -1,33 +1,12 @@
 // ==============================================================
-// 4. SYSTEM SETTINGS & THEME ENGINE (OFFICIAL ICTU)
+// 4. SYSTEM SETTINGS & ACADEMIC CLEAN THEME ENGINE
 // ==============================================================
     function applyTheme(theme) {
       sessionStorage.setItem('ictu_theme', 'ictu');
-      const sidebar = document.getElementById('mainSidebar');
       let styleEl = document.getElementById('dynamicThemeStyles');
-      if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = 'dynamicThemeStyles';
-        document.head.appendChild(styleEl);
-      }
-      styleEl.innerHTML = `
-        #mainSidebar { background-color: #003873 !important; border-right-color: #F37021 !important; }
-        .bg-ictu-dark { background-color: #003873 !important; }
-        .bg-ictu { background-color: #0055A5 !important; }
-        .hover\\:bg-ictu-dark:hover { background-color: #003873 !important; }
-        .text-ictu { color: #0055A5 !important; }
-        .border-ictu { border-color: #0055A5 !important; }
-        .bg-ictu-light { background-color: #EEF6FC !important; }
-      `;
-      if (sidebar) {
-        sidebar.style.backgroundColor = '#003873';
-        sidebar.style.borderRightColor = '#F37021';
-      }
+      if (styleEl) styleEl.remove();
     }
 
-
-
-    // System Settings & AI Connection
     function saveSystemSettings() {
       const name = document.getElementById('settingLecturerName')?.value;
       const dept = document.getElementById('settingLecturerDept')?.value;
@@ -70,7 +49,7 @@
         if (tb) tb.innerText = name;
       }
 
-      alert("Cấu hình hệ thống, hồ sơ cán bộ và quy chế thi Kiosk ICTU đã được lưu thành công!");
+      alert("Đã lưu cấu hình hệ thống và thông tin giảng viên.");
     }
 
     function loadSystemSettings() {
@@ -99,6 +78,14 @@
           document.getElementById('settingFontSize').value = s.fontSize;
           applyFontSizePreference(s.fontSize);
         }
+        if (s.sidebarCompact !== undefined && document.getElementById('settingSidebarCompact')) {
+          document.getElementById('settingSidebarCompact').checked = s.sidebarCompact;
+          toggleCompactSidebar(s.sidebarCompact);
+        }
+        if (s.showSeconds !== undefined && document.getElementById('settingShowSeconds')) {
+          document.getElementById('settingShowSeconds').checked = s.showSeconds;
+          toggleShowSeconds(s.showSeconds);
+        }
       } catch (e) {
         console.warn("Could not load system settings:", e);
       }
@@ -110,20 +97,18 @@
       const endpoint = document.getElementById('settingAiEndpoint').value.trim();
 
       btn.disabled = true;
-      btn.innerText = "Kiểm tra...";
-      statusEl.innerHTML = `<span class="text-amber-600 font-semibold"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Đang kết nối tới ${endpoint}...</span>`;
+      btn.innerText = "Đang kiểm tra...";
+      statusEl.innerHTML = `<span class="text-amber-700 font-medium inline-flex items-center gap-1.5">${uiIcon('spinner', 'ui-icon-xs ui-spin')} Đang kết nối tới ${escapeNotificationHtml(endpoint)}...</span>`;
 
       const startTime = Date.now();
       try {
-        const res = await fetch(endpoint, { method: "GET", mode: "no-cors" });
+        await fetch(endpoint, { method: "GET", mode: "no-cors" });
         const ping = Date.now() - startTime;
-        statusEl.innerHTML = `<span class="text-emerald-700 font-bold"><i class="fa-solid fa-circle-check mr-1"></i> Dịch vụ AI phản hồi tốt (Độ trễ: ${ping}ms). Sẵn sàng suy luận chuẩn CLO.</span>`;
+        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold inline-flex items-center gap-1.5">${uiIcon('check-circle', 'ui-icon-xs')} Dịch vụ AI phản hồi (Độ trễ: ${ping}ms).</span>`;
       } catch (err) {
-        statusEl.innerHTML = `<span class="text-sky-700 font-semibold"><i class="fa-solid fa-circle-info mr-1"></i> Máy chủ AI ngoại tuyến. Chế độ Bộ sinh Ma trận Học thuật ICTU tích hợp đang hoạt động bình thường (0 downtime).</span>`;
+        statusEl.innerHTML = `<span class="text-slate-700 font-medium inline-flex items-center gap-1.5">${uiIcon('info', 'ui-icon-xs text-ictu')} Dịch vụ AI ngoại tuyến. Hệ thống LCMS vẫn hoạt động với mẫu câu hỏi cục bộ.</span>`;
       } finally {
         btn.disabled = false;
-        btn.innerText = "Kiểm Tra";
+        btn.innerText = "Kiểm tra";
       }
     }
-
-

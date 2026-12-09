@@ -1,45 +1,122 @@
 // ==============================================================
-// 2. TAB NAVIGATION & RESPONSIVE LAYOUT ENGINE
+// 2. TAB NAVIGATION & 5-GROUP CONTEXTUAL SUB-TAB ENGINE
 // ==============================================================
-    function switchTab(tabId) {
-      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
-      document.querySelectorAll('.side-nav-btn').forEach(btn => {
-        btn.classList.remove('bg-white/15', 'text-white', 'font-semibold');
-        btn.classList.add('text-slate-300', 'font-medium');
-      });
+    const LECTURER_NAV_GROUPS = {
+      overview: {
+        title: 'Tổng quan & Tiến độ',
+        items: [
+          { id: 'dashboard', label: 'Tổng quan' },
+          { id: 'schedule', label: 'Sổ tiến độ & Dự thi' }
+        ]
+      },
+      classes: {
+        title: 'Lớp học & Tài liệu',
+        items: [
+          { id: 'classes', label: 'Lớp học phần' },
+          { id: 'documents', label: 'Đề cương & Bài giảng' }
+        ]
+      },
+      assessments: {
+        title: 'Đề thi & Ngân hàng',
+        items: [
+          { id: 'exam-creator', label: 'Soạn bài đánh giá' },
+          { id: 'question-bank', label: 'Ngân hàng câu hỏi' },
+          { id: 'exams', label: 'Quản lý đề & Ca thi' }
+        ]
+      },
+      monitoring: {
+        title: 'Giám sát & Chấm bài',
+        items: [
+          { id: 'monitoring', label: 'Giám sát phòng thi' }
+        ]
+      },
+      reports: {
+        title: 'Báo cáo & Hệ thống',
+        items: [
+          { id: 'reports', label: 'Báo cáo & Phúc khảo' },
+          { id: 'settings', label: 'Cài đặt hệ thống' },
+          { id: 'help', label: 'Hướng dẫn vận hành' }
+        ]
+      }
+    };
 
-      const activeSection = document.getElementById(`tab-${tabId}`);
-      if (activeSection) activeSection.classList.remove('hidden');
+    function getGroupForTab(tabId) {
+      for (const [groupKey, group] of Object.entries(LECTURER_NAV_GROUPS)) {
+        if (group.items.some(item => item.id === tabId)) return groupKey;
+      }
+      return 'overview';
+    }
 
-      const clickedBtn = Array.from(document.querySelectorAll('.side-nav-btn')).find(b => b.getAttribute('onclick')?.includes(tabId));
-      if (clickedBtn) {
-        clickedBtn.classList.add('bg-white/15', 'text-white', 'font-semibold');
-        clickedBtn.classList.remove('text-slate-300', 'font-medium');
+    function renderGroupSubTabs(groupKey, activeTabId) {
+      const container = document.getElementById('groupSubTabs');
+      const breadcrumb = document.getElementById('currentGroupBreadcrumb');
+      const group = LECTURER_NAV_GROUPS[groupKey] || LECTURER_NAV_GROUPS.overview;
+      if (breadcrumb) breadcrumb.textContent = group.title;
+      if (!container) return;
+
+      if (group.items.length <= 1) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
       }
 
+      container.classList.remove('hidden');
+      container.innerHTML = group.items.map(item => {
+        const isSelected = item.id === activeTabId;
+        return `<button type="button" role="tab" aria-selected="${isSelected}" class="academic-subtab-btn" onclick="switchTab('${item.id}')">${item.label}</button>`;
+      }).join('');
+    }
+
+    function switchTab(tabId) {
+      const activeSection = document.getElementById(`tab-${tabId}`);
+      if (!activeSection) return;
+
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('#sidebarNav .side-nav-btn').forEach(btn => {
+        btn.classList.remove('active');
+        btn.removeAttribute('aria-current');
+      });
+
+      activeSection.classList.remove('hidden');
+
+      const clickedBtn = Array.from(document.querySelectorAll('#sidebarNav .side-nav-btn'))
+        .find(b => b.getAttribute('onclick') === `switchTab('${tabId}')`);
+      if (clickedBtn) {
+        clickedBtn.classList.add('active');
+        clickedBtn.setAttribute('aria-current', 'page');
+      }
+
+      const groupKey = getGroupForTab(tabId);
+      renderGroupSubTabs(groupKey, tabId);
+
+      const wasMobileNavigationOpen = document.body.classList.contains('nav-open');
+      if (typeof closeLecturerNavigation === 'function') closeLecturerNavigation({ restoreFocus: false });
+      if (wasMobileNavigationOpen) document.getElementById('lecturerMain')?.focus();
+
       const headings = {
-        'dashboard': 'TỔNG QUAN HỆ THỐNG',
-        'schedule': 'SỔ TIẾN ĐỘ BÀI VỀ NHÀ & ĐIỀU KIỆN DỰ THI (LCMS)',
-        'classes': 'QUẢN LÝ LỚP HỌC PHẦN & DANH SÁCH SINH VIÊN',
-        'exam-creator': 'TẠO ĐỀ THI & SOẠN CÂU HỎI THEO CHUẨN CLO',
-        'question-bank': 'NGÂN HÀNG CÂU HỎI THEO HỌC PHẦN & LỚP',
-        'exams': 'QUẢN LÝ ĐỀ THI & CA THI TRỰC TUYẾN',
-        'monitoring': 'GIÁM SÁT PHÒNG THI THỜI GIAN THỰC',
-        'documents': 'ĐỀ CƯƠNG & TÀI LIỆU HỌC PHẦN',
-        'reports': 'BÁO CÁO KẾT QUẢ & PHỔ ĐIỂM CHUẨN ĐẦU RA',
-        'settings': 'CÀI ĐẶT HỆ THỐNG & QUY CHẾ THI',
-        'help': 'TRỢ GIÚP & HƯỚNG DẪN VẬN HÀNH KHẢO THÍ'
+        'dashboard': 'Tổng quan hoạt động giảng dạy',
+        'schedule': 'Sổ tiến độ bài tập về nhà & Điều kiện dự thi',
+        'classes': 'Quản lý Lớp học phần & Danh sách sinh viên',
+        'exam-creator': 'Biên soạn Bài đánh giá & Câu hỏi',
+        'question-bank': 'Ngân hàng câu hỏi theo Học phần & Lớp',
+        'exams': 'Quản lý Đề thi & Điều hành Ca thi',
+        'monitoring': 'Giám sát phòng thi trực tiếp & Chấm bài Code',
+        'documents': 'Đề cương học phần & Xuất bản bài giảng',
+        'reports': 'Báo cáo kết quả, Phổ điểm CLO & Phúc khảo',
+        'settings': 'Cài đặt tài khoản & Tham số khảo thí',
+        'help': 'Hướng dẫn vận hành hệ thống LCMS'
       };
-      if (headings[tabId]) document.getElementById('currentPageHeading').innerText = headings[tabId];
+      const headingEl = document.getElementById('currentPageHeading');
+      if (headings[tabId] && headingEl) headingEl.innerText = headings[tabId];
 
       if (tabId === 'schedule') loadSchedule();
       if (tabId === 'classes') loadClasses();
-      if (tabId === 'exam-creator') onManualSubjectChanged(document.getElementById('manSubjectSelect').value);
+      if (tabId === 'exam-creator') onManualSubjectChanged(document.getElementById('manSubjectSelect')?.value);
       if (tabId === 'question-bank') loadGroupedQuestionBank();
       if (tabId === 'exams') loadExams();
       if (tabId === 'monitoring') loadLcmsRoomSessions();
       if (tabId === 'documents') loadLcmsDocumentsTab();
-      if (tabId === 'reports') loadReport(currentExamId || 1);
+      if (tabId === 'reports') loadReport(document.getElementById('reportExamSelect')?.value || currentExamId);
       if (tabId === 'settings') loadSystemSettings();
     }
 
@@ -47,45 +124,19 @@
       const manual = document.getElementById('creatorSubTabManual');
       const auto = document.getElementById('creatorSubTabAuto');
       const pkg = document.getElementById('creatorSubTabPackage');
-      const btnMan = document.getElementById('subTabBtnManual');
-      const btnAuto = document.getElementById('subTabBtnAuto');
-      const btnPkg = document.getElementById('subTabBtnPackage');
-
-      if (manual) manual.classList.add('hidden');
-      if (auto) auto.classList.add('hidden');
-      if (pkg) pkg.classList.add('hidden');
-
-      const inactiveClass = "px-5 py-2.5 text-xs font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition whitespace-nowrap";
-      if (btnMan) btnMan.className = inactiveClass;
-      if (btnAuto) btnAuto.className = inactiveClass;
-      if (btnPkg) btnPkg.className = inactiveClass;
-
-      if (type === 'manual') {
-        if (manual) manual.classList.remove('hidden');
-        if (btnMan) btnMan.className = "px-5 py-2.5 text-xs font-bold border-b-2 border-ictu text-ictu transition whitespace-nowrap";
-      } else if (type === 'auto') {
-        if (auto) auto.classList.remove('hidden');
-        if (btnAuto) btnAuto.className = "px-5 py-2.5 text-xs font-bold border-b-2 border-ictu text-ictu transition whitespace-nowrap";
-      } else if (type === 'package') {
-        if (pkg) pkg.classList.remove('hidden');
-        if (btnPkg) btnPkg.className = "px-5 py-2.5 text-xs font-bold border-b-2 border-ictu text-ictu transition whitespace-nowrap";
-      }
+      if (manual) manual.classList.toggle('hidden', type !== 'manual');
+      if (auto) auto.classList.toggle('hidden', type !== 'auto');
+      if (pkg) pkg.classList.toggle('hidden', type !== 'package');
     }
 
     function onQuestionTypeChanged(type) {
-      document.getElementById('manMcqFields').classList.add('hidden');
-      document.getElementById('manCodeFields').classList.add('hidden');
-      document.getElementById('manEssayFields').classList.add('hidden');
-
-      if (type === 'mcq') document.getElementById('manMcqFields').classList.remove('hidden');
-      if (type === 'code') document.getElementById('manCodeFields').classList.remove('hidden');
-      if (type === 'essay') document.getElementById('manEssayFields').classList.remove('hidden');
+      document.getElementById('manMcqFields')?.classList.toggle('hidden', type !== 'mcq');
+      document.getElementById('manCodeFields')?.classList.toggle('hidden', type !== 'code');
+      document.getElementById('manEssayFields')?.classList.toggle('hidden', type !== 'essay');
     }
 
-
-
     // ==============================================================
-    // SETTINGS SUB-TABS & THEME ENGINE
+    // SETTINGS SUB-TABS & COMPACT SIDEBAR ENGINE
     // ==============================================================
     function switchSettingsSubTab(subTabName) {
       const tabs = ['account', 'appearance', 'policy', 'advanced'];
@@ -105,42 +156,38 @@
       tabs.forEach(t => {
         const el = document.getElementById(tabMap[t]);
         const btn = document.getElementById(btnMap[t]);
-        if (el) {
-          if (t === subTabName) el.classList.remove('hidden');
-          else el.classList.add('hidden');
-        }
+        if (el) el.classList.toggle('hidden', t !== subTabName);
         if (btn) {
-          if (t === subTabName) {
-            btn.className = "px-4 py-2.5 font-bold border-b-2 border-ictu text-ictu transition flex items-center whitespace-nowrap";
-          } else {
-            btn.className = "px-4 py-2.5 font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition flex items-center whitespace-nowrap";
-          }
+          const active = t === subTabName;
+          btn.setAttribute('aria-pressed', String(active));
+          btn.className = active
+            ? "px-4 py-2.5 font-bold border-b-2 border-ictu text-ictu transition inline-flex items-center gap-1.5 whitespace-nowrap"
+            : "px-4 py-2.5 font-medium border-b-2 border-transparent text-slate-500 hover:text-ictu transition inline-flex items-center gap-1.5 whitespace-nowrap";
         }
       });
     }
 
-
-
     function toggleCompactSidebar(isCompact) {
       const sb = document.getElementById('mainSidebar');
       if (!sb) return;
-      if (isCompact) {
-        sb.classList.remove('w-64');
-        sb.classList.add('w-20');
-        sb.querySelectorAll('.side-nav-btn span').forEach(sp => sp.classList.add('hidden'));
-        const brand = sb.querySelector('.leading-tight');
-        if (brand) brand.classList.add('hidden');
-        const profile = sb.querySelector('.truncate');
-        if (profile) profile.classList.add('hidden');
-      } else {
-        sb.classList.remove('w-20');
-        sb.classList.add('w-64');
-        sb.querySelectorAll('.side-nav-btn span').forEach(sp => sp.classList.remove('hidden'));
-        const brand = sb.querySelector('.leading-tight');
-        if (brand) brand.classList.remove('hidden');
-        const profile = sb.querySelector('.truncate');
-        if (profile) profile.classList.remove('hidden');
-      }
+      sb.querySelectorAll('.side-nav-btn').forEach(btn => {
+        const label = btn.querySelector('span');
+        if (!label) return;
+        label.classList.toggle('hidden', isCompact);
+        if (isCompact) {
+          btn.setAttribute('aria-label', label.textContent.trim());
+          btn.title = label.textContent.trim();
+        } else {
+          btn.removeAttribute('aria-label');
+          btn.removeAttribute('title');
+        }
+      });
+      sb.classList.toggle('w-20', isCompact);
+      sb.classList.toggle('w-64', !isCompact);
+      const brand = sb.querySelector('.leading-tight');
+      if (brand) brand.classList.toggle('hidden', isCompact);
+      const profile = sb.querySelector('#sidebarUserName')?.parentElement;
+      if (profile) profile.classList.toggle('hidden', isCompact);
     }
 
     function applyFontSizePreference(sizeClass) {
@@ -150,5 +197,3 @@
         box.classList.add(sizeClass);
       }
     }
-
-

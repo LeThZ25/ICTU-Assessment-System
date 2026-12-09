@@ -28,7 +28,7 @@ public static class SsoIdentityMapper
         var emailKey = email.ToUpperInvariant();
         var matches = await db.Users.AsNoTracking()
             .Where(u => u.Email.Trim().ToUpper() == emailKey)
-            .Take(2).ToListAsync();
+            .OrderBy(u => u.Id).Take(2).ToListAsync();
         // Reject ambiguous identities rather than letting casing choose a provisioned account.
         if (matches.Count != 1)
         {
@@ -36,9 +36,10 @@ public static class SsoIdentityMapper
             return;
         }
         var user = matches[0];
-        if (!string.Equals(user.AuthProvider, provider, StringComparison.OrdinalIgnoreCase) ||
-            (user.Role != "Lecturer" && user.Role != "Student") ||
-            (user.Role == "Lecturer" && provider != "Google"))
+        if (!user.IsActive ||
+            !string.Equals(user.AuthProvider, provider, StringComparison.OrdinalIgnoreCase) ||
+            (user.Role != "Lecturer" && user.Role != "Student" && user.Role != "Admin") ||
+            ((user.Role == "Lecturer" || user.Role == "Admin") && provider != "Google"))
         {
             context.Fail("Account has not been provisioned for this provider and role.");
             return;

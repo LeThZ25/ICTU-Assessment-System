@@ -9,13 +9,42 @@ using Microsoft.AspNetCore.Authentication;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+
+// Database maintenance runs without starting a web server or opening the live DB.
+if (args.Length >= 1 && args[0] is "--db-backup" or "--db-restore")
+{
+    if (args[0] == "--db-backup" && args.Length == 3)
+    {
+        SqliteDatabaseMaintenance.Backup(args[1], args[2]);
+        Console.WriteLine($"Verified SQLite backup: {Path.GetFullPath(args[2])}");
+        return;
+    }
+    if (args[0] == "--db-restore" && (args.Length == 3 || (args.Length == 4 && args[3] == "--overwrite")))
+    {
+        var preserved = SqliteDatabaseMaintenance.Restore(args[1], args[2], args.Length == 4);
+        Console.WriteLine($"Verified SQLite restore: {Path.GetFullPath(args[2])}");
+        if (preserved != null) Console.WriteLine($"Previous database preserved: {preserved}");
+        return;
+    }
+    throw new ArgumentException("Usage: --db-backup <database.db> <backup.db> | --db-restore <backup.db> <database.db> [--overwrite]");
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add Database Context (SQLite)
-var dbPath = Path.Combine(AppContext.BaseDirectory, "ictu_exam.db");
+var configuredDbPath = builder.Configuration["Database:Path"];
+var dbPath = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDbPath) ? "ictu_exam.db" : configuredDbPath,
+    AppContext.BaseDirectory);
+var sqliteConnectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+{
+    DataSource = dbPath,
+    DefaultTimeout = 30,
+    ForeignKeys = true
+}.ToString();
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite($"Data Source={dbPath};Default Timeout=30"));
+    options.UseSqlite(sqliteConnectionString));
 
 // Add AI Service Client
 builder.Services.AddHttpClient<IAiServiceClient, AiServiceClient>();
@@ -25,6 +54,13 @@ builder.Services.AddSignalR();
 
 // Add MemoryCache for Rubric drafts (LCMS Section 8)
 builder.Services.AddMemoryCache();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("password-login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -36,6 +72,22 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromHours(4);
         options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
         options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var idText = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var email = context.Principal?.FindFirstValue(ClaimTypes.Email);
+            var role = context.Principal?.FindFirstValue(ClaimTypes.Role);
+            var passwordVersion = context.Principal?.FindFirstValue("PasswordVersion");
+            var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+            if (!int.TryParse(idText, out var id) || string.IsNullOrWhiteSpace(email) ||
+                !await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.IsActive &&
+                    u.Email == email && u.Role == role &&
+                    (passwordVersion == null || u.PasswordVersion == passwordVersion)))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     })
     .AddOpenIdConnect("Google", options =>
     {
@@ -50,6 +102,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.TokenValidationParameters.ValidateIssuer = true;
         options.Events = new OpenIdConnectEvents
         {
+            OnRedirectToIdentityProvider = context =>
+            {
+                context.ProtocolMessage.LoginHint = context.Properties.GetParameter<string>("login_hint");
+                var prompt = context.Properties.GetParameter<string>("prompt");
+                if (prompt != null) context.ProtocolMessage.Prompt = prompt;
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 if (!string.Equals(context.Principal?.FindFirst("email_verified")?.Value, "true", StringComparison.OrdinalIgnoreCase))
@@ -61,7 +120,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             },
             OnRemoteFailure = context =>
             {
-                context.Response.Redirect("/index.html?authError=sso");
+                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Authentication.Google").LogWarning("Google SSO failed: {Failure}", context.Failure?.Message);
+                var destination = context.Properties?.RedirectUri?.StartsWith("/admin.html", StringComparison.Ordinal) == true
+                    ? "/admin.html?authError=sso" : "/index.html?authError=sso";
+                context.Response.Redirect(destination);
                 context.HandleResponse();
                 return Task.CompletedTask;
             }
@@ -142,557 +204,17 @@ app.UseExceptionHandler(errorApp =>
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.EnsureCreated();
+    SqliteSchemaVersioning.Migrate(db, app.Environment.IsDevelopment());
 
-    // Existing SQLite installations were created without EF migrations.
-    // Add only missing grading columns, and keep pre-upgrade results as AutoGraded.
-    var schemaConnection = db.Database.GetDbConnection();
-    if (schemaConnection.State != System.Data.ConnectionState.Open)
-        schemaConnection.Open();
-    foreach (var table in new[] { "ExamSessions", "ExamAnswers" })
-    {
-        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var check = schemaConnection.CreateCommand())
-        {
-            check.CommandText = $"PRAGMA table_info(\"{table}\");";
-            using var reader = check.ExecuteReader();
-            while (reader.Read()) columns.Add(reader.GetString(1));
-        }
-        if (!columns.Contains("GradingStatus"))
-        {
-            if (table == "ExamSessions")
-                db.Database.ExecuteSqlRaw("ALTER TABLE \"ExamSessions\" ADD COLUMN \"GradingStatus\" TEXT NOT NULL DEFAULT 'AutoGraded';");
-            else
-                db.Database.ExecuteSqlRaw("ALTER TABLE \"ExamAnswers\" ADD COLUMN \"GradingStatus\" TEXT NOT NULL DEFAULT 'AutoGraded';");
-        }
-    }
-    db.Database.ExecuteSqlRaw(@"
-        CREATE TABLE IF NOT EXISTS ""ExamSessionAudits"" (
-            ""Id"" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-            ""ExamSessionId"" INTEGER NOT NULL,
-            ""Action"" TEXT NOT NULL,
-            ""ActorEmail"" TEXT NOT NULL,
-            ""ChangedAtUtc"" TEXT NOT NULL,
-            ""BeforeJson"" TEXT NOT NULL,
-            ""AfterJson"" TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ""IX_ExamSessionAudits_ExamSessionId_ChangedAtUtc""
-            ON ""ExamSessionAudits"" (""ExamSessionId"", ""ChangedAtUtc"");
-    ");
-    db.Database.ExecuteSqlRaw(@"
-        CREATE TABLE IF NOT EXISTS ""RubricDrafts"" (
-            ""Id"" TEXT NOT NULL PRIMARY KEY,
-            ""OwnerEmail"" TEXT NOT NULL,
-            ""SubjectId"" INTEGER NOT NULL,
-            ""InClassAssessmentId"" INTEGER NULL,
-            ""HomeAssignmentId"" INTEGER NULL,
-            ""CriteriaJson"" TEXT NOT NULL,
-            ""QuestionsJson"" TEXT NOT NULL,
-            ""CreatedAtUtc"" TEXT NOT NULL,
-            ""ConsumedAtUtc"" TEXT NULL
-        );
-    ");
+    // Explicit administrator configuration applies to every environment and precedes optional demo data.
+    AdminBootstrap.EnsureConfiguredAccount(db, app.Configuration["Admin:BootstrapEmail"],
+        app.Configuration["Admin:BootstrapPassword"]);
 
-    // Vá M7: Bật WAL mode và busy_timeout để tránh lỗi "database is locked" khi GV+SV truy cập đồng thời
-    try { 
-        db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
-        db.Database.ExecuteSqlRaw("PRAGMA busy_timeout=30000;");
-        db.Database.ExecuteSqlRaw("PRAGMA synchronous=NORMAL;");
-    }
-    catch { /* WAL không hỗ trợ trên một số nền tảng — fallback journal_mode mặc định */ }
-
-    // Auto-create Users table if DB existed before
     try
     {
-        db.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS ""Users"" (
-                ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Users"" PRIMARY KEY AUTOINCREMENT,
-                ""Email"" TEXT NOT NULL,
-                ""FullName"" TEXT NOT NULL,
-                ""Role"" TEXT NOT NULL,
-                ""StudentCode"" TEXT NULL,
-                ""AuthProvider"" TEXT NOT NULL,
-                ""Department"" TEXT NOT NULL,
-                ""CreatedAt"" TEXT NOT NULL
-            );
-        ");
-
-        // Safe migration for CloCode and BloomLevel in Questions table (check before altering to avoid console errors)
-        try
-        {
-            var conn = db.Database.GetDbConnection();
-            if (conn.State != System.Data.ConnectionState.Open)
-                conn.Open();
-
-            var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Questions\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    existingCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!existingCols.Contains("CloCode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"CloCode\" TEXT DEFAULT 'CLO1';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("BloomLevel"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"BloomLevel\" TEXT DEFAULT 'Thông hiểu';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("CourseClassId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"CourseClassId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("ProgrammingLanguage"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"ProgrammingLanguage\" TEXT DEFAULT 'sql';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("StarterCode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"StarterCode\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!existingCols.Contains("TestCasesJson"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"TestCasesJson\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for ExamAnswers table (CodeAnswer, LecturerScore, LecturerComment)
-            var answerCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"ExamAnswers\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    answerCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!answerCols.Contains("CodeAnswer"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"CodeAnswer\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!answerCols.Contains("LecturerScore"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"LecturerScore\" REAL NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!answerCols.Contains("LecturerComment"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamAnswers\" ADD COLUMN \"LecturerComment\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for ExamSessions table (OriginalScore, LecturerFeedback, ReviewedBy, ReviewedAt)
-            var sessionCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"ExamSessions\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    sessionCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!sessionCols.Contains("OriginalScore"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"OriginalScore\" REAL NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("LecturerFeedback"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"LecturerFeedback\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("ReviewedBy"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"ReviewedBy\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!sessionCols.Contains("ReviewedAt"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"ExamSessions\" ADD COLUMN \"ReviewedAt\" TEXT NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for CourseClasses schedule columns
-            var classCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"CourseClasses\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    classCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!classCols.Contains("DayOfWeek"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"DayOfWeek\" TEXT DEFAULT 'Thứ Tư';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("Shift"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"Shift\" TEXT DEFAULT 'Tiết 1-3 (07:00 - 09:25)';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("ScheduleDescription"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"ScheduleDescription\" TEXT DEFAULT 'Thứ Tư • Tiết 1-3 • Lab 302-C1';";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!classCols.Contains("LearningMode"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"CourseClasses\" ADD COLUMN \"LearningMode\" TEXT DEFAULT 'Thực hành phòng Lab';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for CourseClassId in Exams table
-            var examCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Exams\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    examCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!examCols.Contains("CourseClassId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Exams\" ADD COLUMN \"CourseClassId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            if (!examCols.Contains("IsFinalExam"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Exams\" ADD COLUMN \"IsFinalExam\" INTEGER NOT NULL DEFAULT 0;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for Users table (Title)
-            var userCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Users\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    userCols.Add(reader.GetString(1));
-                }
-            }
-
-            if (!userCols.Contains("Title"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Users\" ADD COLUMN \"Title\" TEXT DEFAULT 'Giảng viên';";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Safe migration for Subjects table (LCMS columns - LCMS_BA_SPEC_FOR_DEVS.md Section 3.1)
-            var subjectCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Subjects\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    subjectCols.Add(reader.GetString(1));
-                }
-            }
-
-            void AddSubjectCol(string colName, string def)
-            {
-                if (!subjectCols.Contains(colName))
-                {
-                    using var alterCmd = conn.CreateCommand();
-                    alterCmd.CommandText = $"ALTER TABLE \"Subjects\" ADD COLUMN \"{colName}\" {def};";
-                    alterCmd.ExecuteNonQuery();
-                }
-            }
-
-            AddSubjectCol("TotalCredits", "INTEGER DEFAULT 3");
-            AddSubjectCol("PracticeCredits", "INTEGER DEFAULT 1");
-            AddSubjectCol("Department", "TEXT DEFAULT 'Bộ môn Hệ thống thông tin'");
-            AddSubjectCol("Faculty", "TEXT DEFAULT 'Khoa Công nghệ thông tin'");
-            AddSubjectCol("ExamFormat", "TEXT DEFAULT 'Thực hành'");
-            AddSubjectCol("TotalHours", "INTEGER DEFAULT 150");
-            AddSubjectCol("TheoryHours", "INTEGER DEFAULT 30");
-            AddSubjectCol("DiscussionHours", "INTEGER DEFAULT 0");
-            AddSubjectCol("PracticeHours", "INTEGER DEFAULT 27");
-            AddSubjectCol("PeriodicExamHours", "INTEGER DEFAULT 3");
-            AddSubjectCol("SelfStudyHours", "INTEGER DEFAULT 90");
-            AddSubjectCol("FinalExamType", "TEXT DEFAULT 'Thực hành'");
-            AddSubjectCol("HomeFailBanThresholdPercent", "REAL DEFAULT 30.0");
-
-            // Safe migration for Documents table (LCMS storage - LCMS_BA_SPEC_FOR_DEVS.md Section 3.2)
-            var docCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "PRAGMA table_info(\"Documents\");";
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    docCols.Add(reader.GetString(1));
-                }
-            }
-
-            void AddDocCol(string colName, string def)
-            {
-                if (!docCols.Contains(colName))
-                {
-                    using var alterCmd = conn.CreateCommand();
-                    alterCmd.CommandText = $"ALTER TABLE \"Documents\" ADD COLUMN \"{colName}\" {def};";
-                    alterCmd.ExecuteNonQuery();
-                }
-            }
-
-            AddDocCol("FilePath", "TEXT NULL");
-            AddDocCol("FileType", "TEXT DEFAULT 'txt'");
-            AddDocCol("FileSize", "INTEGER DEFAULT 0");
-            AddDocCol("ExtractedContentText", "TEXT NULL");
-            AddDocCol("ExtractStatus", "TEXT DEFAULT 'Pending'");
-
-            // Safe migration for Questions table (Rubric & Assessment FKs - Section 3.11)
-            if (!existingCols.Contains("RubricCriterionId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"RubricCriterionId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!existingCols.Contains("InClassAssessmentId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"InClassAssessmentId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-            if (!existingCols.Contains("HomeAssignmentId"))
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = "ALTER TABLE \"Questions\" ADD COLUMN \"HomeAssignmentId\" INTEGER NULL;";
-                alterCmd.ExecuteNonQuery();
-            }
-
-            // Create new LCMS tables (LCMS_BA_SPEC_FOR_DEVS.md Sections 3.3 - 3.10)
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = @"
-                    CREATE TABLE IF NOT EXISTS ""InClassAssessments"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_InClassAssessments"" PRIMARY KEY AUTOINCREMENT,
-                        ""SubjectId"" INTEGER NOT NULL,
-                        ""AssessmentOrder"" INTEGER NOT NULL,
-                        ""Title"" TEXT NOT NULL,
-                        ""AssessmentType"" TEXT NOT NULL DEFAULT 'Theory',
-                        ""DurationMinutes"" INTEGER NOT NULL DEFAULT 45,
-                        ""MaxScore"" REAL NOT NULL DEFAULT 10.0,
-                        ""WeightPercentage"" REAL NOT NULL DEFAULT 30.0,
-                        ""IsActive"" INTEGER NOT NULL DEFAULT 1,
-                        CONSTRAINT ""FK_InClassAssessments_Subjects_SubjectId"" FOREIGN KEY (""SubjectId"") REFERENCES ""Subjects"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE UNIQUE INDEX IF NOT EXISTS ""IX_InClassAssessments_Subject_Order"" ON ""InClassAssessments"" (""SubjectId"", ""AssessmentOrder"");
-
-                    CREATE TABLE IF NOT EXISTS ""HomeAssignments"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_HomeAssignments"" PRIMARY KEY AUTOINCREMENT,
-                        ""SubjectId"" INTEGER NOT NULL,
-                        ""CourseClassId"" INTEGER NOT NULL,
-                        ""Title"" TEXT NOT NULL,
-                        ""Description"" TEXT NULL,
-                        ""Format"" TEXT NOT NULL DEFAULT 'Quiz',
-                        ""DeadlineUtc"" TEXT NOT NULL,
-                        ""PassThreshold"" REAL NOT NULL DEFAULT 60.0,
-                        ""MaxRetakeCount"" INTEGER NOT NULL DEFAULT 2,
-                        ""IsActive"" INTEGER NOT NULL DEFAULT 1,
-                        CONSTRAINT ""FK_HomeAssignments_Subjects_SubjectId"" FOREIGN KEY (""SubjectId"") REFERENCES ""Subjects"" (""Id"") ON DELETE CASCADE,
-                        CONSTRAINT ""FK_HomeAssignments_CourseClasses_CourseClassId"" FOREIGN KEY (""CourseClassId"") REFERENCES ""CourseClasses"" (""Id"") ON DELETE CASCADE
-                    );
-
-                    CREATE TABLE IF NOT EXISTS ""HomeSubmissions"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_HomeSubmissions"" PRIMARY KEY AUTOINCREMENT,
-                        ""HomeAssignmentId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""AttemptNumber"" INTEGER NOT NULL DEFAULT 1,
-                        ""Result"" TEXT NOT NULL DEFAULT 'Pending',
-                        ""RawPercent"" REAL NOT NULL DEFAULT 0.0,
-                        ""AnswerText"" TEXT NULL,
-                        ""FailReason"" TEXT NULL,
-                        ""Status"" TEXT NOT NULL DEFAULT 'Submitted',
-                        ""SubmittedAtUtc"" TEXT NOT NULL,
-                        ""LecturerNote"" TEXT NULL,
-                        CONSTRAINT ""FK_HomeSubmissions_HomeAssignments_HomeAssignmentId"" FOREIGN KEY (""HomeAssignmentId"") REFERENCES ""HomeAssignments"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE TABLE IF NOT EXISTS ""ExamRoomSessions"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ExamRoomSessions"" PRIMARY KEY AUTOINCREMENT,
-                        ""InClassAssessmentId"" INTEGER NOT NULL,
-                        ""CourseClassId"" INTEGER NOT NULL,
-                        ""SessionOtp"" TEXT NOT NULL,
-                        ""OtpExpiresAtUtc"" TEXT NOT NULL,
-                        ""AllowedIpSubnet"" TEXT NOT NULL DEFAULT 'ANY',
-                        ""Status"" TEXT NOT NULL DEFAULT 'Draft',
-                        ""PublishedAtUtc"" TEXT NULL,
-                        ""ClosedAtUtc"" TEXT NULL,
-                        CONSTRAINT ""FK_ExamRoomSessions_InClassAssessments_InClassAssessmentId"" FOREIGN KEY (""InClassAssessmentId"") REFERENCES ""InClassAssessments"" (""Id"") ON DELETE CASCADE,
-                        CONSTRAINT ""FK_ExamRoomSessions_CourseClasses_CourseClassId"" FOREIGN KEY (""CourseClassId"") REFERENCES ""CourseClasses"" (""Id"") ON DELETE CASCADE
-                    );
-
-                    CREATE TABLE IF NOT EXISTS ""ExamRoomJoins"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ExamRoomJoins"" PRIMARY KEY AUTOINCREMENT,
-                        ""ExamRoomSessionId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""JoinedAtUtc"" TEXT NOT NULL,
-                        ""ClientIp"" TEXT NOT NULL,
-                        ""FailedOtpCount"" INTEGER NOT NULL DEFAULT 0,
-                        ""LockedUntilUtc"" TEXT NULL,
-                        ""IsAuthorized"" INTEGER NOT NULL DEFAULT 0,
-                        CONSTRAINT ""FK_ExamRoomJoins_ExamRoomSessions_ExamRoomSessionId"" FOREIGN KEY (""ExamRoomSessionId"") REFERENCES ""ExamRoomSessions"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ExamRoomJoins_Session_Student"" ON ""ExamRoomJoins"" (""ExamRoomSessionId"", ""StudentCode"");
-
-                    CREATE TABLE IF NOT EXISTS ""CodeSubmissions"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_CodeSubmissions"" PRIMARY KEY AUTOINCREMENT,
-                        ""ExamRoomSessionId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""StoredPath"" TEXT NOT NULL,
-                        ""OriginalFileName"" TEXT NOT NULL,
-                        ""FileSize"" INTEGER NOT NULL DEFAULT 0,
-                        ""Language"" TEXT NOT NULL DEFAULT 'CSharp',
-                        ""Status"" TEXT NOT NULL DEFAULT 'PendingGrading',
-                        ""AiSuggestedScore"" REAL NULL,
-                        ""AiFeedback"" TEXT NULL,
-                        ""Score"" REAL NULL,
-                        ""FeedbackReport"" TEXT NULL,
-                        ""GradedAtUtc"" TEXT NULL,
-                        CONSTRAINT ""FK_CodeSubmissions_ExamRoomSessions_ExamRoomSessionId"" FOREIGN KEY (""ExamRoomSessionId"") REFERENCES ""ExamRoomSessions"" (""Id"") ON DELETE CASCADE
-                    );
-
-                    CREATE TABLE IF NOT EXISTS ""RubricCriteria"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_RubricCriteria"" PRIMARY KEY AUTOINCREMENT,
-                        ""InClassAssessmentId"" INTEGER NULL,
-                        ""HomeAssignmentId"" INTEGER NULL,
-                        ""Title"" TEXT NOT NULL,
-                        ""Points"" REAL NOT NULL,
-                        ""SortOrder"" INTEGER NOT NULL DEFAULT 0,
-                        CONSTRAINT ""FK_RubricCriteria_InClassAssessments"" FOREIGN KEY (""InClassAssessmentId"") REFERENCES ""InClassAssessments"" (""Id"") ON DELETE CASCADE,
-                        CONSTRAINT ""FK_RubricCriteria_HomeAssignments"" FOREIGN KEY (""HomeAssignmentId"") REFERENCES ""HomeAssignments"" (""Id"") ON DELETE CASCADE
-                    );
-
-                    CREATE TABLE IF NOT EXISTS ""EligibilityOverrides"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_EligibilityOverrides"" PRIMARY KEY AUTOINCREMENT,
-                        ""CourseClassId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""Decision"" TEXT NOT NULL DEFAULT 'Allow',
-                        ""Reason"" TEXT NOT NULL,
-                        ""DecidedByEmail"" TEXT NOT NULL,
-                        ""DecidedAtUtc"" TEXT NOT NULL,
-                        CONSTRAINT ""FK_EligibilityOverrides_CourseClasses"" FOREIGN KEY (""CourseClassId"") REFERENCES ""CourseClasses"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE UNIQUE INDEX IF NOT EXISTS ""IX_EligibilityOverrides_Class_Student"" ON ""EligibilityOverrides"" (""CourseClassId"", ""StudentCode"");
-                ";
-                cmd.ExecuteNonQuery();
-            }
-
-            // Safe additive SQLite migrations for existing databases; never trust older OTP failures as joins.
-            foreach (var (table, column, definition) in new[]
-            {
-                ("HomeSubmissions", "AnswerText", "TEXT NULL"),
-                ("ExamRoomJoins", "IsAuthorized", "INTEGER NOT NULL DEFAULT 0")
-            })
-            {
-                var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                using (var inspect = conn.CreateCommand())
-                {
-                    inspect.CommandText = $"PRAGMA table_info(\"{table}\");";
-                    using var reader = inspect.ExecuteReader();
-                    while (reader.Read()) columns.Add(reader.GetString(1));
-                }
-                if (!columns.Contains(column))
-                {
-                    using var alter = conn.CreateCommand();
-                    alter.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition};";
-                    alter.ExecuteNonQuery();
-                }
-            }
-
-            // Create CourseClasses table if not exists
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = @"
-                    CREATE TABLE IF NOT EXISTS ""CourseClasses"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_CourseClasses"" PRIMARY KEY AUTOINCREMENT,
-                        ""ClassCode"" TEXT NOT NULL,
-                        ""ClassName"" TEXT NOT NULL,
-                        ""SubjectId"" INTEGER NOT NULL,
-                        ""LecturerName"" TEXT NOT NULL,
-                        ""LecturerEmail"" TEXT NOT NULL,
-                        ""Semester"" TEXT NOT NULL,
-                        ""AcademicYear"" TEXT NOT NULL,
-                        ""Room"" TEXT NOT NULL,
-                        ""CreatedAt"" TEXT NOT NULL,
-                        CONSTRAINT ""FK_CourseClasses_Subjects_SubjectId"" FOREIGN KEY (""SubjectId"") REFERENCES ""Subjects"" (""Id"") ON DELETE CASCADE
-                    );
-                    CREATE TABLE IF NOT EXISTS ""ClassEnrollments"" (
-                        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_ClassEnrollments"" PRIMARY KEY AUTOINCREMENT,
-                        ""CourseClassId"" INTEGER NOT NULL,
-                        ""StudentCode"" TEXT NOT NULL,
-                        ""StudentName"" TEXT NOT NULL,
-                        ""AdministrativeClass"" TEXT NOT NULL,
-                        ""StudentEmail"" TEXT NOT NULL,
-                        ""EnrolledAt"" TEXT NOT NULL,
-                        CONSTRAINT ""FK_ClassEnrollments_CourseClasses_CourseClassId"" FOREIGN KEY (""CourseClassId"") REFERENCES ""CourseClasses"" (""Id"") ON DELETE CASCADE
-                    );
-                ";
-                cmd.ExecuteNonQuery();
-            }
-
-            // EnsureCreated only builds indexes for a new DB. Upgrade older SQLite DBs in place,
-            // after all additive column/table migrations have completed.
-            SqlitePerformanceIndexes.EnsureCreated(conn);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"SQLite startup migration failed: {ex}");
-            throw;
-        }
-
         // Demo enrollments must never be provisioned in a production database.
-        if (app.Environment.IsDevelopment() && !db.CourseClasses.Any())
+        if (app.Environment.IsDevelopment() && !db.CourseClasses.Any() &&
+            db.Subjects.Any(subject => subject.Id == 1) && db.Subjects.Any(subject => subject.Id == 2))
         {
             var c1 = new backend_api.Models.CourseClass
             {
@@ -807,6 +329,14 @@ using (var scope = app.Services.CreateScope())
                     StudentCode = "DTC205122002",
                     AuthProvider = "Microsoft",
                     Department = "Lớp K20-CNTT"
+                },
+                new backend_api.Models.UserAccount
+                {
+                    Email = "admin_lcms@ictu.edu.vn",
+                    FullName = "Quản trị viên LCMS (demo)",
+                    Role = "Admin",
+                    AuthProvider = "Google",
+                    Department = "Quản trị hệ thống"
                 }
             };
             var existingEmails = db.Users.Select(u => u.Email.ToUpper()).ToHashSet();
@@ -819,7 +349,7 @@ using (var scope = app.Services.CreateScope())
             }
         }
     }
-    catch (Exception ex)
+    catch (Exception ex) when (app.Environment.IsDevelopment())
     {
         Console.WriteLine($"[DB Init Warning] {ex.Message}");
     }
@@ -827,9 +357,19 @@ using (var scope = app.Services.CreateScope())
 
 app.UseCors();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var name = context.File.Name;
+        if (name.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+            name is "auth.js" or "admin.js" or "app-init.js")
+            context.Context.Response.Headers.CacheControl = "no-cache";
+    }
+});
 
 app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

@@ -250,20 +250,13 @@
         </button>
 
         <button onclick="switchLmsSection('regular-test')" id="nav-regular-test" class="lms-nav-item">
-          <i class="fa-solid fa-flag nav-icon"></i>
-          <span>Kiểm tra thường xuyên</span>
+          <i class="fa-solid fa-house-laptop nav-icon"></i>
+          <span>Kiểm tra ở nhà</span>
         </button>
 
-        <button onclick="switchLmsSection('quiz-15')" id="nav-quiz-15" class="lms-nav-item">
+        <button onclick="switchLmsSection('classroom-test')" id="nav-classroom-test" class="lms-nav-item">
           <i class="fa-solid fa-clipboard-check nav-icon"></i>
-          <span>Kiểm tra 15 phút</span>
-          <span id="badgeQuiz15" class="lms-badge-lock">KHÓA</span>
-        </button>
-
-        <button onclick="switchLmsSection('final-exam')" id="nav-final-exam" class="lms-nav-item">
-          <i class="fa-solid fa-award nav-icon"></i>
-          <span>Thi kết thúc học phần</span>
-          <span id="badgeFinalExam" class="lms-badge-lock">KHÓA</span>
+          <span>Kiểm tra trên lớp</span>
         </button>
 
         <button onclick="switchLmsSection('qa-lecturer')" id="nav-qa-lecturer" class="lms-nav-item">
@@ -337,7 +330,7 @@
       <div class="flex items-center space-x-2">
         <span id="examSecurityStatusBadge" class="hidden px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold items-center space-x-1.5">
           <i class="fa-solid fa-shield-halved"></i>
-          <span>Chế độ Fullscreen &amp; Anti-Cheat: ĐANG BẬT</span>
+          <span id="examSecurityStatusText">Kiosk: Đang giám sát và khóa màn hình</span>
         </span>
 
         <button type="button" id="btnDesktopProctorExit" onclick="handleDesktopProctorExit()" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition flex items-center space-x-1 shadow-xs">
@@ -455,7 +448,7 @@
       </section>
 
       <!-- ================================================================= -->
-      <!-- SECTION 4: KIỂM TRA THƯỜNG XUYÊN & KIỂM TRA 15 PHÚT               -->
+      <!-- SECTION 4: BÀI TẬP Ở NHÀ & KIỂM TRA TRÊN LỚP                       -->
       <!-- ================================================================= -->
       <section id="sec-assessments-list" class="lms-section hidden p-6 space-y-5">
         <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
@@ -464,12 +457,39 @@
               <h3 id="assessmentListHeading" class="text-base font-bold text-slate-800">Danh Sách Bài Kiểm Tra</h3>
               <p id="assessmentListSub" class="text-xs text-slate-500 mt-0.5">Chọn ca kiểm tra và nhập mã phòng thi do giảng viên cung cấp.</p>
             </div>
-            <span class="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold">
+            <span id="assessmentAccessHint" class="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold">
               <i class="fa-solid fa-key mr-1"></i> Mã mở khóa do giảng viên cung cấp
             </span>
           </div>
 
           <div id="categoryExamsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+        <div id="codeRoomPanel" class="hidden bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">Phòng thực hành lập trình LCMS</h3>
+              <p class="text-xs text-slate-500 mt-1">Vào phòng bằng OTP, sau đó nộp một tệp mã nguồn (tối đa 2 MB).</p>
+            </div>
+            <button type="button" onclick="loadStudentCodeRooms()" class="text-xs font-semibold text-ictu">Làm mới</button>
+          </div>
+          <div id="codeRoomList" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm text-slate-500" aria-live="polite">Đang tải phòng thi...</div>
+          <div id="codeRoomWorkspace" class="hidden border-t border-slate-100 pt-4 space-y-3">
+            <p id="codeRoomHeading" class="text-sm font-semibold text-slate-800"></p>
+            <p id="codeRoomCountdown" class="text-xs font-semibold text-amber-700" aria-live="polite"></p>
+            <form id="codeRoomJoinForm" onsubmit="joinSelectedCodeRoom(event)" class="flex flex-wrap items-end gap-2">
+              <label class="text-xs font-semibold text-slate-700">OTP phòng thi
+                <input id="codeRoomOtp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" placeholder="6 chữ số" class="mt-1 block p-2 border border-slate-300 rounded-lg w-36" required>
+              </label>
+              <button id="codeRoomJoinButton" class="bg-ictu text-white text-xs font-semibold rounded-lg px-4 py-2.5">Tham gia phòng</button>
+            </form>
+            <form id="codeRoomUploadForm" onsubmit="submitSelectedCodeFile(event)" class="hidden flex flex-wrap gap-3 items-end">
+              <label class="text-xs font-semibold text-slate-700">Tệp bài làm (.cs, .py, .java, .sql, .cpp, .h, .zip)
+                <input id="codeRoomFile" type="file" accept=".cs,.py,.java,.sql,.cpp,.h,.zip" class="mt-1 block text-xs max-w-full" required>
+              </label>
+              <button id="codeRoomSubmitButton" class="bg-emerald-700 text-white text-xs font-semibold rounded-lg px-4 py-2.5">Nộp bài lập trình</button>
+            </form>
+            <p id="codeRoomStatus" class="text-xs text-slate-600" aria-live="polite"></p>
+          </div>
         </div>
       </section>
 
@@ -488,26 +508,27 @@
 
           <form onsubmit="handleStartExam(event)" class="space-y-3.5">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Sinh Viên / Mã Sinh Viên (MSV)</label>
-              <input type="text" id="inpStudentCode" required value="" placeholder="Nhập Mã sinh viên hoặc Email sinh viên" oninput="detectDomain(this.value)" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu font-medium">
-              <span id="detectedDomainBadge" class="hidden text-[11px] text-slate-400 font-medium mt-1">• Nhập mã SV hoặc email sinh viên</span>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Mã Sinh Viên (MSV) Đã Xác Thực</label>
+              <div id="lblPreExamStudentCode" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50 text-sm font-mono font-bold text-ictu">Đang xác thực...</div>
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Họ Và Tên Thí Sinh</label>
-              <input type="text" id="inpStudentName" required value="" placeholder="Nhập họ và tên thí sinh" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu">
+              <div id="lblPreExamStudentName" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800">Đang xác thực...</div>
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Ca Thi / Bài Kiểm Tra Học Phần</label>
-              <select id="inpExamId" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu font-medium">
-                <option value="1">Đánh giá Kiểm tra Chuẩn đầu ra CSDL - Lớp CS301.01</option>
+              <select id="inpExamId" required disabled onchange="updateSelectedExamSummary()" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu font-medium">
+                <option value="">Đang tải danh sách bài kiểm tra...</option>
               </select>
+              <p id="lblPreExamTitle" class="text-xs text-slate-500 mt-1">Danh sách được tải theo các lớp học phần đã ghi danh.</p>
+              <p id="lblPreExamMode" class="text-xs font-medium text-ictu mt-1" aria-live="polite"></p>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Mã Mở Khóa Phòng Thi (Access Code)</label>
+              <label for="inpAccessCode" class="block text-xs font-semibold text-slate-700 mb-1">Mã Mở Khóa Phòng Thi (Access Code)</label>
               <input type="text" id="inpAccessCode" required value="" placeholder="Nhập mã mở khóa phòng thi" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu font-mono font-bold text-ictu bg-slate-50">
             </div>
 
-            <button type="submit" id="btnStart" class="w-full bg-ictu hover:bg-ictu-dark text-white font-semibold py-2.5 rounded-lg transition text-sm flex items-center justify-center shadow-xs">
+              <button type="submit" id="btnStart" disabled class="w-full bg-ictu hover:bg-ictu-dark disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-2.5 rounded-lg transition text-sm flex items-center justify-center shadow-xs">
               <i class="fa-solid fa-lock-open mr-2"></i> Mở Khóa &amp; Vào Phòng Thi An Toàn
             </button>
           </form>
@@ -517,8 +538,8 @@
         <div id="stepExam" class="hidden space-y-4">
           <div class="bg-white border border-slate-200 border-l-4 border-l-ictu p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
             <div class="flex items-center space-x-3">
-              <span class="flex items-center font-semibold text-slate-700">
-                <i class="fa-solid fa-shield-halved mr-2 text-ictu"></i> Chế độ Kiosk Chống Gian Lận đang khóa màn hình
+              <span id="activeExamModeBannerText" class="flex items-center font-semibold text-slate-700" aria-live="polite">
+                <i class="fa-solid fa-shield-halved mr-2 text-ictu"></i> Đang xác định chế độ thi
               </span>
               <span class="hidden sm:inline text-slate-300">|</span>
               <span class="hidden sm:inline text-slate-500" id="autoSaveStatus"><i class="fa-solid fa-cloud-arrow-up text-emerald-600 mr-1"></i> Tự động lưu nháp</span>
@@ -1006,26 +1027,46 @@
     let currentStudentName = "";
     let currentStudentEmail = "dtc235210069@student.edu.vn";
     let currentExamId = 1;
+    let currentExamMode = 'kiosk';
     let isExamInProgress = false;
     let isExamSecurityActive = false;
     let antiCheatInitialized = false;
     let cachedDashboardData = null;
+    let selectedCodeRoomId = 0;
+    let codeRoomJoined = false;
+    let codeRoomSubmitting = false;
+    let codeRoomDeadlineMs = null;
+    let codeRoomCountdownTimer = null;
+    let codeRoomActiveNativeId = 0;
+    let codeRoomServerAtSyncMs = 0;
+    let codeRoomMonotonicAtSyncMs = 0;
+    let codeRoomListRequestId = 0;
 
     // -----------------------------------------------------------------------
     // 1. SIDEBAR, SECTION NAVIGATION & CONDITIONAL FULLSCREEN / ANTI-CHEAT
     // -----------------------------------------------------------------------
     function setExamSecurityMode(enable) {
       isExamSecurityActive = Boolean(enable);
+      const isKiosk = currentExamMode !== 'monitoring';
       const badge = document.getElementById('examSecurityStatusBadge');
+      const statusText = document.getElementById('examSecurityStatusText');
       const btnProctor = document.getElementById('btnDesktopProctorExit');
+      const modeBanner = document.getElementById('activeExamModeBannerText');
+
+      if (modeBanner) modeBanner.textContent = isKiosk
+        ? 'Kiosk: Đang giám sát và khóa màn hình theo cấu hình giảng viên'
+        : 'Monitoring: Đang giám sát hoạt động theo cấu hình giảng viên';
 
       if (isExamSecurityActive) {
         if (badge) {
           badge.classList.remove('hidden');
           badge.classList.add('inline-flex');
         }
+        if (statusText) statusText.textContent = isKiosk
+          ? 'Kiosk: Đang giám sát và khóa màn hình'
+          : 'Monitoring: Đang ghi nhận hoạt động';
         if (btnProctor) {
-          btnProctor.classList.remove('hidden');
+          btnProctor.classList.toggle('hidden', !isKiosk);
         }
         setupAntiCheat();
 
@@ -1035,13 +1076,15 @@
             action: 'enableExamMode',
             sessionId: currentSessionId,
             studentCode: currentStudentCode,
-            studentName: currentStudentName
+            studentName: currentStudentName,
+            examMode: currentExamMode
           }));
         }
 
-        // Kích hoạt Fullscreen trên trình duyệt khi người dùng bấm vào các mục Kiểm tra / Thi
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        if (isKiosk && !document.fullscreenElement && document.documentElement.requestFullscreen) {
           document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!isKiosk && document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
         }
       } else {
         if (badge) {
@@ -1075,7 +1118,12 @@
       renderWeeklyScheduleGrid();
     }
 
-    function switchLmsSection(sectionKey) {
+    function switchLmsSection(sectionKey, preferFinalExam = false) {
+      if (sectionKey === 'quiz-15') sectionKey = 'classroom-test';
+      if (codeRoomActiveNativeId && sectionKey !== 'classroom-test') {
+        alert('Bạn đang ở phòng lập trình. Hãy nộp bài hoặc chờ phòng kết thúc trước khi chuyển trang.');
+        return;
+      }
       if (isExamInProgress && sectionKey !== 'final-exam') {
         alert("Bạn đang trong thời gian làm bài thi an toàn (Safe Exam). Vui lòng nộp bài trước khi chuyển sang mục khác!");
         return;
@@ -1092,8 +1140,8 @@
         'timetable': 'nav-timetable',
         'classes': 'nav-classes',
         'regular-test': 'nav-regular-test',
-        'quiz-15': 'nav-quiz-15',
-        'final-exam': 'nav-final-exam',
+        'classroom-test': 'nav-classroom-test',
+        'final-exam': 'nav-classroom-test',
         'qa-lecturer': 'nav-qa-lecturer',
         'scores': 'nav-scores',
         'settings': 'nav-settings',
@@ -1128,16 +1176,25 @@
         titleEl.innerText = "LỚP HỌC PHẦN";
         document.getElementById('sec-classes').classList.remove('hidden');
       } else if (sectionKey === 'regular-test') {
-        titleEl.innerText = "KIỂM TRA THƯỜNG XUYÊN";
-        renderCategoryAssessments('regular');
+        titleEl.innerText = "KIỂM TRA Ở NHÀ";
+        document.getElementById('codeRoomPanel').classList.add('hidden');
+        renderCategoryAssessments('home');
         document.getElementById('sec-assessments-list').classList.remove('hidden');
-      } else if (sectionKey === 'quiz-15') {
-        titleEl.innerText = "KIỂM TRA 15 PHÚT";
-        renderCategoryAssessments('quiz15');
+      } else if (sectionKey === 'classroom-test') {
+        titleEl.innerText = "KIỂM TRA TRÊN LỚP";
+        document.getElementById('codeRoomPanel').classList.remove('hidden');
+        renderCategoryAssessments('classroom');
         document.getElementById('sec-assessments-list').classList.remove('hidden');
+        loadStudentCodeRooms();
       } else if (sectionKey === 'final-exam') {
-        titleEl.innerText = isExamInProgress ? document.getElementById('headerExamTitle').innerText : "THI KẾT THÚC HỌC PHẦN";
+        if (preferFinalExam && !isExamInProgress) {
+          const select = document.getElementById('inpExamId');
+          const finalOption = Array.from(select?.options || []).find(option => option.dataset.isFinalExam === 'true');
+          if (select) select.value = finalOption?.value || '';
+        }
+        if (!isExamInProgress) titleEl.innerText = "PHÒNG THI AN TOÀN";
         document.getElementById('sec-final-exam').classList.remove('hidden');
+        if (!isExamInProgress) updateSelectedExamSummary();
       } else if (sectionKey === 'qa-lecturer') {
         titleEl.innerText = "HỎI ĐÁP VỚI TRỢ LÝ AI";
         document.getElementById('sec-qa-lecturer').classList.remove('hidden');
@@ -1608,18 +1665,37 @@
         // Read the authenticated student's homework for each enrolled class.
         await Promise.all(data.classes.map(async c => {
           if (!c.courseClassId) return;
-          try {
-            const response = await fetch(`/api/student/classes/${Number(c.courseClassId)}/home-assignments`);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            c.homeAssignments = await response.json();
-          } catch (error) {
-            c.homeAssignments = [];
-            c.homeAssignmentsError = 'Không tải được bài tập ở nhà. Hãy thử tải lại trang.';
-            console.error('Homework load error:', c.courseClassId, error);
-          }
+          await Promise.all([
+            (async () => {
+              try {
+                const response = await fetch(`/api/student/classes/${Number(c.courseClassId)}/home-assignments`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                c.homeAssignments = await response.json();
+              } catch (error) {
+                c.homeAssignments = [];
+                c.homeAssignmentsError = 'Không tải được bài tập ở nhà. Hãy thử tải lại trang.';
+                console.error('Homework load error:', c.courseClassId, error);
+              }
+            })(),
+            (async () => {
+              try {
+                const response = await fetch(`/api/student/classes/${Number(c.courseClassId)}/lessons`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                c.lessons = await response.json();
+              } catch (error) {
+                c.lessons = [];
+                c.lessonsError = 'Không tải được bài học đã xuất bản. Hãy thử tải lại trang.';
+                console.error('Lessons load error:', c.courseClassId, error);
+              }
+            })()
+          ]);
         }));
 
         cachedDashboardData = data;
+        updateAvailableExams(data.activeExams);
+        if (!document.getElementById('sec-assessments-list').classList.contains('hidden')) {
+          renderCategoryAssessments(document.getElementById('nav-classroom-test').classList.contains('active') ? 'classroom' : 'home');
+        }
 
         if (data.student) {
           const apiName = data.student.fullName || currentStudentName;
@@ -1728,13 +1804,17 @@
         nameEl.title = currentStudentName;
       }
       document.getElementById('sidebarStudentCode').innerText = currentStudentCode;
+      const examCode = document.getElementById('lblPreExamStudentCode');
+      const examName = document.getElementById('lblPreExamStudentName');
+      if (examCode) examCode.textContent = currentStudentCode || 'Chưa xác thực';
+      if (examName) examName.textContent = currentStudentName || 'Chưa xác thực';
     }
 
     function renderClassCards(classes) {
       const cardsEl = document.getElementById('studentClassesCards');
       if (!cardsEl) return;
       cardsEl.innerHTML = classes.map(c => {
-        const docs = c.documents || [];
+        const lessons = c.lessons || [];
         const homeAssignments = c.homeAssignments || [];
         return `
           <div class="p-5 rounded-xl border border-slate-200 bg-white space-y-3 flex flex-col justify-between shadow-2xs">
@@ -1748,12 +1828,17 @@
                 <i class="fa-solid fa-chalkboard-user mr-1 text-slate-400"></i> Giảng viên: <b>${escapeHtmlText(c.lecturerName || 'Chưa có thông tin')}</b> • Địa điểm: <b>${escapeHtmlText(c.location || 'Chưa có thông tin')}</b> ${c.period ? `(${escapeHtmlText(c.period)})` : ''}
               </p>
               <div class="pt-2">
-                <p class="text-[11px] font-bold text-slate-600 uppercase mb-1">Đề cương &amp; Học liệu số (${docs.length}):</p>
-                ${docs.length > 0 ? docs.map(d => `
-                  <div class="flex items-center justify-between text-xs bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200 mb-1">
-                    <span class="truncate"><i class="fa-regular fa-file-pdf text-rose-500 mr-1.5"></i>${escapeHtmlText(d.filename)}</span>
-                  </div>
-                `).join("") : `<p class="text-[11px] text-slate-500">Chưa có học liệu được cung cấp từ API.</p>`}
+                <p class="text-[11px] font-bold text-slate-600 uppercase mb-1">Bài học &amp; học liệu đã xuất bản (${lessons.length})</p>
+                ${c.lessonsError ? `<p class="text-xs text-rose-600">${escapeHtmlText(c.lessonsError)}</p>` :
+                  lessons.length ? lessons.map(lesson => `
+                    <article class="text-xs bg-slate-50 p-3 rounded border border-slate-200 mb-2 space-y-2">
+                      <div class="flex items-center justify-between gap-2">
+                        <h5 class="font-semibold text-slate-800">${escapeHtmlText(lesson.title)}</h5>
+                        <span class="text-[11px] text-slate-500 whitespace-nowrap">v${Number(lesson.version)}</span>
+                      </div>
+                      <p class="text-slate-600 whitespace-pre-wrap break-words">${escapeHtmlText(lesson.content || '')}</p>
+                      ${lesson.resourceUrl ? `<a class="inline-flex items-center gap-1 text-ictu font-semibold underline" href="/api/student/classes/${Number(c.courseClassId)}/lessons/${Number(lesson.id)}/resource" download>${escapeHtmlText(lesson.filename || 'Tải học liệu')}</a>` : ''}
+                    </article>`).join('') : `<p class="text-[11px] text-slate-500">Giảng viên chưa xuất bản bài học cho lớp này.</p>`}
               </div>
               <div class="pt-2 space-y-2">
                 <p class="text-[11px] font-bold text-slate-600 uppercase">Bài tập ở nhà (${homeAssignments.length})</p>
@@ -1769,13 +1854,20 @@
                       `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'} (${latest.rawPercent ?? 0}%)`;
                     const retakeLabel = latest?.status === 'RetakeRequested' ? ' · Đang chờ duyệt làm lại' :
                       latest?.status === 'RetakeApproved' ? ' · Đã duyệt làm lại' : '';
-                    return `<div class="rounded-lg border border-slate-200 p-3 space-y-2 text-xs">
+                    return `<div id="home-assignment-${Number(a.id)}" class="rounded-lg border border-slate-200 p-3 space-y-2 text-xs">
                       <div class="font-semibold text-slate-800">${escapeHtmlText(a.title)}</div>
                       <p class="text-slate-600 whitespace-pre-line">${escapeHtmlText(a.description || '')}</p>
                       <p class="text-slate-500">Hạn nộp: ${new Date(a.deadlineUtc).toLocaleString('vi-VN')} · Cần đạt ${a.passThreshold}% · Tối đa ${1 + a.maxRetakeCount} lượt</p>
                       <p class="font-medium">${resultLabel}${retakeLabel}${latest ? ` · Lượt ${latest.attemptNumber}` : ''}</p>
                       ${latest?.lecturerNote ? `<p class="text-slate-600">Nhận xét: ${escapeHtmlText(latest.lecturerNote)}</p>` : ''}
-                      ${canSubmit ? `<textarea id="homeAnswer-${Number(a.id)}" rows="3" maxlength="20000" placeholder="Nhập bài làm (tối đa 20.000 ký tự)" class="w-full border rounded-lg p-2"></textarea>
+                      ${canSubmit ? `${(a.questions || []).length ? (a.questions || []).map((q, index) => `
+                        <div class="space-y-2 border-t border-slate-100 pt-2" data-home-question="${Number(q.questionId)}" data-home-assignment="${Number(a.id)}">
+                          <label class="font-semibold text-slate-800 block whitespace-pre-wrap">Câu ${index + 1}. ${escapeHtmlText(q.questionText)}</label>
+                          ${q.type === 'mcq' ? `<div class="grid gap-1">${['A', 'B', 'C', 'D'].map(letter => `
+                            <label class="flex items-start gap-2 p-1.5 rounded border border-slate-200"><input type="radio" name="home-choice-${Number(a.id)}-${Number(q.questionId)}" value="${letter}">
+                              <span>${letter}. ${escapeHtmlText(q['option' + letter] || '')}</span></label>`).join('')}</div>`
+                            : `<textarea rows="4" maxlength="20000" data-home-answer="${Number(q.questionId)}" placeholder="${q.type === 'code' ? 'Nhập mã nguồn/bài giải' : 'Nhập câu trả lời'}" class="w-full border rounded-lg p-2 font-mono"></textarea>`}
+                        </div>`).join('') : `<textarea id="homeAnswer-${Number(a.id)}" rows="3" maxlength="20000" placeholder="Nhập bài làm (tối đa 20.000 ký tự)" class="w-full border rounded-lg p-2"></textarea>`}
                         <button onclick="submitStudentHomeAssignment(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-ictu text-white px-3 py-1.5 rounded-lg">${latest ? 'Nộp bài làm lại' : 'Nộp bài'}</button>` : ''}
                       ${canRequestRetake ? `<button onclick="requestStudentHomeRetake(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-amber-100 text-amber-900 px-3 py-1.5 rounded-lg">Xin làm lại</button>` : ''}
                     </div>`;
@@ -1786,8 +1878,8 @@
               <button onclick="switchLmsSection('timetable')" class="text-xs text-ictu font-semibold hover:underline">
                 <i class="fa-regular fa-calendar mr-1"></i> Xem lịch học
               </button>
-              <button onclick="switchLmsSection('final-exam')" class="px-3 py-1.5 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition">
-                Vào phòng thi học phần →
+              <button onclick="switchLmsSection('classroom-test')" class="px-3 py-1.5 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition">
+                Xem bài kiểm tra →
               </button>
             </div>
           </div>
@@ -1804,18 +1896,41 @@
       cls.homeAssignments = data;
       cls.homeAssignmentsError = null;
       renderClassCards(cachedDashboardData.classes);
+      if (!document.getElementById('sec-assessments-list').classList.contains('hidden')) {
+        renderCategoryAssessments('home');
+      }
     }
 
     async function submitStudentHomeAssignment(assignmentId, classId) {
-      const answerText = document.getElementById(`homeAnswer-${assignmentId}`)?.value.trim();
-      if (!answerText || answerText.length > 20000) {
+      const cls = cachedDashboardData?.classes?.find(c => Number(c.courseClassId) === classId);
+      const assignment = cls?.homeAssignments?.find(a => Number(a.id) === assignmentId);
+      if (!assignment) {
+        alert('Không tìm thấy bài tập. Vui lòng tải lại trang.');
+        return;
+      }
+      const questions = assignment.questions || [];
+      const answers = questions.map(q => {
+        const container = Array.from(document.querySelectorAll('[data-home-assignment]'))
+          .find(el => Number(el.dataset.homeAssignment) === assignmentId && Number(el.dataset.homeQuestion) === Number(q.questionId));
+        const answerText = q.type === 'mcq'
+          ? container?.querySelector('input[type="radio"]:checked')?.value || ''
+          : container?.querySelector('textarea')?.value.trim() || '';
+        return { questionId: q.questionId, answerText };
+      });
+      const answerText = document.getElementById(`homeAnswer-${assignmentId}`)?.value.trim() || '';
+      if (questions.length && (answers.some(a => !a.answerText || a.answerText.length > 20000) ||
+          answers.reduce((size, a) => size + a.answerText.length, 0) + questions.length * 30 > 20000)) {
+        alert('Trả lời đầy đủ từng câu và giữ tổng nội dung bài làm dưới 20.000 ký tự.');
+        return;
+      }
+      if (!questions.length && (!answerText || answerText.length > 20000)) {
         alert('Nội dung bài làm phải từ 1 đến 20.000 ký tự.');
         return;
       }
       try {
         const response = await fetch(`/api/student/home-assignments/${assignmentId}/submit`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ answerText })
+          body: JSON.stringify(questions.length ? { answers } : { answerText })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || data.success === false) throw new Error(data.message || `HTTP ${response.status}`);
@@ -1838,25 +1953,230 @@
       }
     }
 
+    async function codeRoomJson(url, options = {}) {
+      const response = await fetch(url, { credentials: 'same-origin', ...options });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success === false) {
+        throw new Error(data.message || data.code || `HTTP ${response.status}`);
+      }
+      return data;
+    }
+
+    function codeRoomStorageKey() {
+      return `ictu_code_room_${currentStudentCode}`;
+    }
+
+    function codeRoomSyncTime(data) {
+      codeRoomDeadlineMs = data.submissionDeadlineUtc ? Date.parse(data.submissionDeadlineUtc) : null;
+      codeRoomServerAtSyncMs = Date.parse(data.serverNowUtc) || Date.now();
+      codeRoomMonotonicAtSyncMs = performance.now();
+      updateCodeRoomCountdown();
+    }
+
+    function codeRoomRemainingMs() {
+      return codeRoomDeadlineMs == null ? Infinity :
+        codeRoomDeadlineMs - codeRoomServerAtSyncMs - (performance.now() - codeRoomMonotonicAtSyncMs);
+    }
+
+    function notifyCodeRoomNative(action, id) {
+      if (window.chrome?.webview) {
+        window.chrome.webview.postMessage(JSON.stringify({ action, roomSessionId: id, examMode: 'monitoring' }));
+      }
+    }
+
+    function startCodeRoomNative() {
+      if (!selectedCodeRoomId || codeRoomActiveNativeId === selectedCodeRoomId) return;
+      if (codeRoomActiveNativeId) notifyCodeRoomNative('examRoomEnded', codeRoomActiveNativeId);
+      codeRoomActiveNativeId = selectedCodeRoomId;
+      notifyCodeRoomNative('examRoomStarted', codeRoomActiveNativeId);
+    }
+
+    function endCodeRoomNative() {
+      if (!codeRoomActiveNativeId) return;
+      notifyCodeRoomNative('examRoomEnded', codeRoomActiveNativeId);
+      codeRoomActiveNativeId = 0;
+    }
+
+    function updateCodeRoomCountdown() {
+      const el = document.getElementById('codeRoomCountdown');
+      if (!el) return;
+      const remaining = codeRoomRemainingMs();
+      if (remaining === Infinity) {
+        el.textContent = 'Phòng chưa có hạn nộp được xác định.';
+        return;
+      }
+      if (remaining <= 0) {
+        el.textContent = 'Đã hết thời gian nộp bài theo máy chủ.';
+        document.getElementById('codeRoomSubmitButton').disabled = true;
+        endCodeRoomNative();
+        return;
+      }
+      const seconds = Math.ceil(remaining / 1000);
+      el.textContent = `Thời gian còn lại: ${Math.floor(seconds / 60)} phút ${String(seconds % 60).padStart(2, '0')} giây`;
+    }
+
+    async function loadStudentCodeRooms() {
+      const list = document.getElementById('codeRoomList');
+      const requestId = ++codeRoomListRequestId;
+      list.textContent = 'Đang tải phòng thi...';
+      try {
+        const data = await codeRoomJson('/api/student/exam-room-sessions');
+        if (requestId !== codeRoomListRequestId) return;
+        const rooms = data.sessions || [];
+        list.innerHTML = rooms.map(room => `<button type="button" onclick="selectStudentCodeRoom(${Number(room.id)})" class="text-left rounded-lg border border-slate-200 p-3 hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-600">
+          <b class="block text-slate-800">${escapeHtmlText(room.assessmentTitle || 'Bài thực hành')}</b>
+          <span class="block text-slate-500 mt-1">${escapeHtmlText(room.classCode || '')} · Ca #${Number(room.id)} · ${escapeHtmlText(room.status)}</span>
+          <span class="block text-slate-500 mt-1">Hạn nộp: ${room.submissionDeadlineUtc ? new Date(room.submissionDeadlineUtc).toLocaleString('vi-VN') : 'Chưa xác định'}</span>
+        </button>`).join('') || 'Chưa có phòng thực hành lập trình đang mở.';
+        const savedId = Number(localStorage.getItem(codeRoomStorageKey())) || 0;
+        const targetId = selectedCodeRoomId || savedId;
+        if (targetId) await selectStudentCodeRoom(targetId);
+      } catch (error) {
+        if (requestId === codeRoomListRequestId) list.textContent = `Không tải được phòng thi: ${error.message}`;
+      }
+    }
+
+    async function selectStudentCodeRoom(id) {
+      if (!Number.isSafeInteger(id) || id <= 0 || (codeRoomActiveNativeId && codeRoomActiveNativeId !== id)) return;
+      selectedCodeRoomId = id;
+      localStorage.setItem(codeRoomStorageKey(), String(id));
+      const workspace = document.getElementById('codeRoomWorkspace');
+      workspace.classList.remove('hidden');
+      document.getElementById('codeRoomHeading').textContent = `Phòng thực hành #${id}`;
+      document.getElementById('codeRoomStatus').textContent = 'Đang xác minh lượt tham gia...';
+      try {
+        const data = await codeRoomJson(`/api/student/exam-room-sessions/${id}/status`);
+        if (selectedCodeRoomId !== id) return;
+        codeRoomJoined = Boolean(data.joined);
+        codeRoomSyncTime(data);
+        clearInterval(codeRoomCountdownTimer);
+        codeRoomCountdownTimer = setInterval(updateCodeRoomCountdown, 1000);
+        const canSubmit = Boolean(data.canSubmit) && codeRoomRemainingMs() > 0;
+        document.getElementById('codeRoomJoinForm').classList.toggle('hidden', codeRoomJoined || data.status === 'Closed' || codeRoomRemainingMs() <= 0);
+        document.getElementById('codeRoomUploadForm').classList.toggle('hidden', !canSubmit);
+        document.getElementById('codeRoomSubmitButton').disabled = !canSubmit;
+        const submission = data.submission;
+        document.getElementById('codeRoomStatus').textContent = submission
+          ? `Đã nộp ${submission.originalFileName}. ${submission.score == null ? 'Đang chờ giảng viên chấm.' : `Điểm: ${submission.score}/10.`} ${submission.feedbackReport || ''}`
+          : canSubmit ? 'Đã vào phòng. Chọn tệp mã nguồn để nộp một lần.'
+            : codeRoomJoined ? 'Lượt tham gia đã được ghi nhận. Phòng hiện không nhận bài.'
+              : 'Nhập OTP từ giảng viên để vào phòng.';
+        if (canSubmit) startCodeRoomNative(); else endCodeRoomNative();
+      } catch (error) {
+        document.getElementById('codeRoomStatus').textContent = `Không xác minh được phòng thi: ${error.message}`;
+        document.getElementById('codeRoomJoinForm').classList.add('hidden');
+        document.getElementById('codeRoomUploadForm').classList.add('hidden');
+      }
+    }
+
+    async function joinSelectedCodeRoom(event) {
+      event.preventDefault();
+      if (!selectedCodeRoomId || codeRoomSubmitting) return;
+      const button = document.getElementById('codeRoomJoinButton');
+      button.disabled = true;
+      try {
+        const data = await codeRoomJson('/api/student/join-exam-room', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: selectedCodeRoomId, otp: document.getElementById('codeRoomOtp').value.trim() })
+        });
+        codeRoomSyncTime(data);
+        document.getElementById('codeRoomOtp').value = '';
+        await selectStudentCodeRoom(selectedCodeRoomId);
+      } catch (error) {
+        document.getElementById('codeRoomStatus').textContent = `Không thể tham gia phòng: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function submitSelectedCodeFile(event) {
+      event.preventDefault();
+      if (!selectedCodeRoomId || !codeRoomJoined || codeRoomSubmitting) return;
+      const file = document.getElementById('codeRoomFile').files[0];
+      if (!file || file.size === 0 || file.size > 2097152 || !/\.(cs|py|java|sql|cpp|h|zip)$/i.test(file.name)) {
+        document.getElementById('codeRoomStatus').textContent = 'Chọn tệp đúng định dạng, dung lượng 1 byte đến 2 MB.';
+        return;
+      }
+      if (codeRoomRemainingMs() <= 0) { updateCodeRoomCountdown(); return; }
+      if (!confirm(`Xác nhận nộp ${file.name}? Mỗi ca chỉ nhận một bài.`)) return;
+      codeRoomSubmitting = true;
+      const button = document.getElementById('codeRoomSubmitButton');
+      button.disabled = true;
+      let submitted = false;
+      try {
+        const body = new FormData();
+        body.append('sessionId', String(selectedCodeRoomId));
+        body.append('file', file);
+        await codeRoomJson('/api/student/submit-code-file', { method: 'POST', body });
+        submitted = true;
+        document.getElementById('codeRoomFile').value = '';
+      } catch (error) {
+        document.getElementById('codeRoomStatus').textContent = `Nộp bài chưa thành công: ${error.message}`;
+      } finally {
+        codeRoomSubmitting = false;
+        if (submitted) await selectStudentCodeRoom(selectedCodeRoomId);
+        else if (codeRoomRemainingMs() > 0) button.disabled = false;
+      }
+    }
+
     function renderCategoryAssessments(category) {
       const heading = document.getElementById('assessmentListHeading');
       const sub = document.getElementById('assessmentListSub');
       const container = document.getElementById('categoryExamsContainer');
       const allExams = (cachedDashboardData && cachedDashboardData.activeExams) ? cachedDashboardData.activeExams : [];
+      const accessHint = document.getElementById('assessmentAccessHint');
 
-      if (category === 'regular') {
-        heading.innerText = "Danh Sách Bài Kiểm Tra Thường Xuyên";
-        sub.innerText = "Đánh giá quá trình học tập theo từng chương và rèn luyện chuẩn đầu ra CLO";
-      } else {
-        heading.innerText = "Danh Sách Bài Kiểm Tra 15 Phút (Đang Khóa Mã Truy Cập)";
-        sub.innerText = "Nhập mã mở khóa phòng thi do giảng viên cung cấp để bắt đầu làm bài";
+      if (category === 'home') {
+        heading.innerText = 'Danh Sách Bài Kiểm Tra Ở Nhà';
+        sub.innerText = 'Xem bài được giao, thời hạn, kết quả và mở bài làm theo lớp học phần.';
+        accessHint.classList.add('hidden');
+        const classes = cachedDashboardData?.classes || [];
+        const assignments = classes.flatMap(course => (course.homeAssignments || [])
+          .map(assignment => ({ course, assignment })));
+        const errors = classes.filter(course => course.homeAssignmentsError).map(course => `
+          <p class="col-span-full text-xs text-rose-600">${escapeHtmlText(course.className)}: ${escapeHtmlText(course.homeAssignmentsError)}</p>`);
+        const cards = assignments.map(({ course, assignment }) => {
+          const latest = (assignment.submissions || [])[0];
+          const withinDeadline = assignment.isActive && new Date(assignment.deadlineUtc).getTime() >= Date.now();
+          const canSubmit = withinDeadline && (!latest || latest.status === 'RetakeApproved');
+          const canRequestRetake = withinDeadline && latest?.result === 'Fail' &&
+            latest.status === 'Submitted' && latest.attemptNumber < 1 + assignment.maxRetakeCount;
+          const resultLabel = !latest ? (withinDeadline ? 'Chưa nộp' : 'Đã hết hạn') :
+            latest.result === 'Pending' ? 'Chờ giảng viên chấm' :
+              `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'} (${latest.rawPercent ?? 0}%)`;
+          const retakeLabel = latest?.status === 'RetakeRequested' ? ' • Đang chờ duyệt làm lại' :
+            latest?.status === 'RetakeApproved' ? ' • Đã duyệt làm lại' : '';
+          return `<div class="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded"><i class="fa-solid fa-house-laptop mr-1"></i>Bài tập ở nhà</span>
+                <span class="text-xs font-medium text-slate-600">${escapeHtmlText(resultLabel + retakeLabel)}</span>
+              </div>
+              <h4 class="text-sm font-bold text-slate-800">${escapeHtmlText(assignment.title)}</h4>
+              <p class="text-xs text-slate-500">Lớp học phần: <b>${escapeHtmlText(course.className || course.classCode)}</b></p>
+              <p class="text-xs text-slate-600 whitespace-pre-line">${escapeHtmlText(assignment.description || '')}</p>
+              <p class="text-xs text-slate-500">Hạn nộp: ${new Date(assignment.deadlineUtc).toLocaleString('vi-VN')} • ${(assignment.questions || []).length} câu hỏi • Cần đạt ${Number(assignment.passThreshold)}%</p>
+            </div>
+            <div class="pt-3 border-t border-slate-200/70 flex items-center justify-end">
+              <button onclick="openHomeAssignmentInClass(${Number(assignment.id)})" class="px-4 py-2 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition">
+                <i class="fa-solid fa-arrow-right-to-bracket mr-1.5"></i>${canSubmit ? 'Mở bài làm' : canRequestRetake ? 'Xem & xin làm lại' : 'Xem bài và kết quả'}
+              </button>
+            </div>
+          </div>`;
+        });
+        container.innerHTML = [...errors, ...cards].join('') ||
+          '<p class="text-xs text-slate-500 py-4 col-span-2">Chưa có bài tập ở nhà được giao cho các lớp học phần.</p>';
+        return;
       }
+      accessHint.classList.remove('hidden');
 
-      const filtered = allExams.filter(e => e.category === category);
-      const listToShow = filtered.length > 0 ? filtered : allExams;
+      heading.innerText = 'Danh Sách Bài Kiểm Tra Trên Lớp';
+      sub.innerText = 'Chọn ca kiểm tra hoặc bài thi đang mở, sau đó nhập mã phòng thi do giảng viên cung cấp.';
+
+      const listToShow = allExams;
 
       if (listToShow.length === 0) {
-        container.innerHTML = `<p class="text-xs text-slate-400 py-4 col-span-2">Chưa có bài kiểm tra nào trong danh mục này.</p>`;
+        container.innerHTML = `<p class="text-xs text-slate-500 py-4 col-span-2">Chưa có ca kiểm tra hoặc bài thi đang mở.</p>`;
         return;
       }
 
@@ -1864,28 +2184,44 @@
         <div class="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between space-y-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between">
-              <span class="px-2.5 py-0.5 bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold rounded flex items-center">
-                <i class="fa-solid fa-lock mr-1"></i> KHÓA MÃ PHÒNG THI
+              <span class="px-2.5 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-bold rounded flex items-center">
+                <i class="fa-solid fa-chalkboard-user mr-1"></i> ${ex.isFinalExam ? 'Thi kết thúc học phần' : 'Kiểm tra trên lớp'}
               </span>
-              <span class="text-xs font-semibold text-slate-600"><i class="fa-regular fa-clock mr-1"></i>${ex.durationMinutes} phút • ${ex.totalQuestions} câu</span>
+              <span class="text-xs font-semibold text-slate-600"><i class="fa-regular fa-clock mr-1"></i>${Number(ex.durationMinutes)} phút • ${Number(ex.totalQuestions)} câu</span>
             </div>
-            <h4 class="text-sm font-bold text-slate-800">${ex.title}</h4>
-            <p class="text-xs text-slate-500">Học phần: <b>${ex.subjectName}</b> • Phạm vi: ${ex.courseClassName || 'Toàn khóa'}</p>
+            <h4 class="text-sm font-bold text-slate-800">${escapeHtmlText(ex.title)}</h4>
+            <p class="text-xs text-slate-500">Học phần: <b>${escapeHtmlText(ex.subjectName)}</b> • Phạm vi: ${escapeHtmlText(ex.courseClassName || ex.courseClassCode || 'Lớp đã ghi danh')}</p>
+            <p class="text-[11px] font-semibold text-ictu"><i class="fa-solid fa-shield-halved mr-1"></i>Chế độ thi: ${ex.examMode === 'monitoring' ? 'Monitoring (giám sát)' : 'Kiosk (khóa màn hình)'}</p>
           </div>
           <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
             <span class="text-[11px] text-slate-500 font-mono">Liên hệ giảng viên để nhận mã phòng thi</span>
-            <button onclick="openExamWithId(${ex.id})" class="px-4 py-2 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition shadow-2xs">
-              <i class="fa-solid fa-unlock-keyhole mr-1.5"></i> Mở khóa &amp; Làm bài
+            <button onclick="openExamWithId(${Number(ex.id)})" class="px-4 py-2 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition shadow-2xs">
+              <i class="fa-solid fa-unlock-keyhole mr-1.5"></i> Vào làm bài
             </button>
           </div>
         </div>
       `).join("");
     }
 
+    function openHomeAssignmentInClass(assignmentId) {
+      const course = cachedDashboardData?.classes?.find(c =>
+        (c.homeAssignments || []).some(assignment => Number(assignment.id) === Number(assignmentId)));
+      if (!course) {
+        alert('Bài tập không còn khả dụng. Vui lòng tải lại trang.');
+        return;
+      }
+      switchLmsSection('classes');
+      document.getElementById(`home-assignment-${Number(assignmentId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
     function openExamWithId(examId) {
-      switchLmsSection('final-exam');
       const sel = document.getElementById('inpExamId');
-      if (sel) sel.value = String(examId);
+      if (!sel || !Array.from(sel.options).some(option => option.value === String(examId))) {
+        alert('Ca kiểm tra không còn khả dụng. Vui lòng tải lại trang.');
+        return;
+      }
+      sel.value = String(examId);
+      switchLmsSection('final-exam');
     }
 
     function renderHistoryTable(history) {
@@ -1895,7 +2231,7 @@
         tbody.innerHTML = `
           <tr>
             <td colspan="6" class="py-8 text-center text-xs text-slate-400">
-              Bạn chưa có bài thi nào đã nộp trong học kỳ này. Hãy vào mục <b>Thi kết thúc học phần</b> hoặc <b>Kiểm tra 15 phút</b> để thực hiện bài thi!
+              Bạn chưa có bài kiểm tra nào đã nộp trong học kỳ này. Hãy vào mục <b>Kiểm tra ở nhà</b> hoặc <b>Kiểm tra trên lớp</b> để thực hiện bài làm!
             </td>
           </tr>
         `;
@@ -1905,14 +2241,14 @@
       tbody.innerHTML = history.map((h, i) => `
         <tr class="hover:bg-slate-50">
           <td class="py-3.5 px-4 font-medium">${i + 1}</td>
-          <td class="py-3.5 px-4 font-bold text-slate-800">${h.examTitle}</td>
-          <td class="py-3.5 px-4 text-slate-600">${h.subjectName}</td>
+          <td class="py-3.5 px-4 font-bold text-slate-800">${escapeHtmlText(h.examTitle)}</td>
+          <td class="py-3.5 px-4 text-slate-600">${escapeHtmlText(h.subjectName)}</td>
           <td class="py-3.5 px-4 text-center">
             <span class="px-2.5 py-1 rounded-lg font-black text-sm ${h.gradingStatus === 'PendingReview' || h.score == null ? 'bg-amber-50 text-amber-700' : (h.score >= 8 ? 'bg-emerald-50 text-emerald-700' : (h.score >= 5 ? 'bg-blue-50 text-ictu' : 'bg-amber-50 text-amber-700'))}">
               ${h.gradingStatus === 'PendingReview' || h.score == null ? 'Chờ chấm' : h.score + ' / 10'}
             </span>
           </td>
-          <td class="py-3.5 px-4 text-slate-700 leading-relaxed max-w-md">${h.lecturerFeedback || h.aiFeedback || (h.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm.' : 'Đã hoàn tất chấm điểm.')}</td>
+          <td class="py-3.5 px-4 text-slate-700 leading-relaxed max-w-md">${escapeHtmlText(h.lecturerFeedback || h.aiFeedback || (h.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm.' : 'Đã hoàn tất chấm điểm.'))}</td>
           <td class="py-3.5 px-4 text-center">
             <span class="px-2 py-0.5 rounded text-[11px] font-bold ${h.violationsCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}">
               ${h.violationsCount > 0 ? `${h.violationsCount} cảnh báo` : '0 vi phạm'}
@@ -2358,24 +2694,53 @@
     // -----------------------------------------------------------------------
     // 6. EXAM LOADING, ANTI-CHEAT & SAFE EXAM WORKSPACE
     // -----------------------------------------------------------------------
-    async function loadAvailableExams(studentCode = null) {
-      try {
-        const codeParam = studentCode || currentStudentCode;
-        const url = codeParam ? `/api/student/active-exams?studentCode=${encodeURIComponent(codeParam)}` : `/api/student/active-exams`;
-        let res = await fetch(url);
-        let exams = res.ok ? await res.json() : [];
-        if ((!Array.isArray(exams) || exams.length === 0) && codeParam) {
-          res = await fetch(`/api/student/active-exams`);
-          if (res.ok) exams = await res.json();
-        }
-        const select = document.getElementById('inpExamId');
-        if (exams && exams.length > 0 && select) {
-          select.innerHTML = exams.map(e => `
-            <option value="${e.id}">${e.title} ${e.courseClassCode ? `(Lớp: ${e.courseClassCode})` : ''} - ${e.durationMinutes} phút</option>
-          `).join("");
-        }
-      } catch (err) {
-        console.error("Load exams error:", err);
+    function updateAvailableExams(exams) {
+      const select = document.getElementById('inpExamId');
+      if (!select) return;
+      const previousSelection = select.value;
+      select.replaceChildren();
+      [...exams].sort((a, b) => Number(Boolean(b.isFinalExam)) - Number(Boolean(a.isFinalExam))).forEach(exam => {
+        const modeLabel = exam.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk';
+        const option = new Option(`${exam.title} ${exam.courseClassCode ? `(Lớp: ${exam.courseClassCode})` : ''} - ${exam.durationMinutes} phút - ${modeLabel}`, String(exam.id));
+        option.dataset.isFinalExam = String(Boolean(exam.isFinalExam));
+        option.dataset.examMode = exam.examMode === 'monitoring' ? 'monitoring' : 'kiosk';
+        option.dataset.canResume = String(Boolean(exam.canResume));
+        select.add(option);
+      });
+      if (!exams.length) select.add(new Option('Chưa có ca thi/kiểm tra đang mở', ''));
+      if (previousSelection && exams.some(exam => String(exam.id) === previousSelection)) select.value = previousSelection;
+      select.disabled = !exams.length;
+      updateSelectedExamSummary();
+    }
+
+    function updateSelectedExamSummary() {
+      const select = document.getElementById('inpExamId');
+      const selected = select?.selectedOptions[0];
+      const hasExam = Boolean(selected?.value);
+      const summary = document.getElementById('lblPreExamTitle');
+      if (summary) summary.textContent = hasExam
+        ? (selected.dataset.isFinalExam === 'true' ? 'Thi kết thúc học phần' : 'Kiểm tra học phần') + ' • ' + selected.textContent
+        : 'Hiện không có ca kiểm tra để bắt đầu.';
+      const modeSummary = document.getElementById('lblPreExamMode');
+      if (modeSummary) modeSummary.textContent = hasExam
+        ? selected.dataset.examMode === 'monitoring'
+          ? 'Chế độ Monitoring: Giám sát hoạt động, cho phép chuyển cửa sổ.'
+          : 'Chế độ Kiosk: Khóa màn hình trong thời gian thi.'
+        : '';
+      const start = document.getElementById('btnStart');
+      const accessCode = document.getElementById('inpAccessCode');
+      const canResume = selected?.dataset.canResume === 'true';
+      accessCode.disabled = !hasExam || canResume;
+      accessCode.required = hasExam && !canResume;
+      if (canResume) accessCode.value = '';
+      if (start) {
+        start.disabled = !hasExam;
+        start.textContent = canResume ? 'Tiếp tục làm bài' : 'Mở khóa và vào phòng thi';
+      }
+      const activeSection = document.getElementById('sec-final-exam');
+      if (activeSection && !activeSection.classList.contains('hidden') && !isExamInProgress) {
+        document.getElementById('headerExamTitle').textContent = hasExam && selected.dataset.isFinalExam === 'true'
+          ? 'THI KẾT THÚC HỌC PHẦN' : 'PHÒNG KIỂM TRA HỌC PHẦN';
       }
     }
 
@@ -2391,7 +2756,7 @@
 
       document.addEventListener('contextmenu', (e) => {
         if (isExamSecurityActive || isExamInProgress) {
-          e.preventDefault();
+          if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("RightClickForbidden", "Cố ý mở chuột phải trong phòng thi");
           }
@@ -2400,7 +2765,7 @@
 
       document.addEventListener('copy', (e) => {
         if (isExamSecurityActive || isExamInProgress) {
-          e.preventDefault();
+          if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardCopy", "Cố ý sao chép nội dung đề thi");
           }
@@ -2409,7 +2774,7 @@
 
       document.addEventListener('cut', (e) => {
         if (isExamSecurityActive || isExamInProgress) {
-          e.preventDefault();
+          if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardCut", "Cố ý cắt văn bản đề thi");
           }
@@ -2418,7 +2783,7 @@
 
       document.addEventListener('paste', (e) => {
         if (isExamSecurityActive || isExamInProgress) {
-          e.preventDefault();
+          if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardPaste", "Cố ý dán văn bản từ bên ngoài vào bài thi");
           }
@@ -2428,7 +2793,7 @@
       document.addEventListener('keydown', (e) => {
         if (!isExamSecurityActive && !isExamInProgress) return;
         if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J')) || (e.ctrlKey && e.key === 'u')) {
-          e.preventDefault();
+          if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("DevToolsAttempt", "Cố gắng mở công cụ lập trình DevTools");
           }
@@ -2458,35 +2823,6 @@
       }
     }
 
-    function quickFillStudent(email, name) {
-      // Student identity is exclusively established by /api/auth/session.
-      const codeInput = document.getElementById('inpStudentCode');
-      const nameInput = document.getElementById('inpStudentName');
-      if (codeInput) codeInput.value = currentStudentCode;
-      if (nameInput) nameInput.value = currentStudentName;
-    }
-
-    function detectDomain(val) {
-      const b = document.getElementById('detectedDomainBadge');
-      if (!b) return;
-      const v = (val || '').toLowerCase().trim();
-      if (!v) {
-        b.className = "hidden text-[11px] text-slate-400 font-medium mt-1";
-      } else if (v.endsWith('@ms.ictu.edu.vn') || v.endsWith('@ictu.edu.vn')) {
-        b.innerText = "✓ Định dạng hợp lệ: " + (v.endsWith('@ms.ictu.edu.vn') ? '@ms.ictu.edu.vn' : '@ictu.edu.vn');
-        b.className = "text-[11px] text-emerald-600 font-semibold mt-1 block";
-      } else if (v.includes('@')) {
-        b.innerText = "✓ Định dạng email sinh viên";
-        b.className = "text-[11px] text-emerald-600 font-semibold mt-1 block";
-      } else if (v.length >= 5) {
-        b.innerText = "✓ Đã nhận diện Mã sinh viên chính quy";
-        b.className = "text-[11px] text-sky-600 font-semibold mt-1 block";
-      } else {
-        b.innerText = "• Nhập mã SV hoặc email sinh viên";
-        b.className = "text-[11px] text-slate-400 font-medium mt-1 block";
-      }
-    }
-
     async function handleStartExam(e) {
       e.preventDefault();
       if (!currentStudentCode || !currentStudentName) {
@@ -2494,11 +2830,15 @@
         return;
       }
       currentExamId = parseInt(document.getElementById('inpExamId').value);
+      if (!Number.isInteger(currentExamId) || currentExamId <= 0) {
+        alert('Vui lòng chọn một bài thi/kiểm tra đang mở.');
+        return;
+      }
       const accessCode = document.getElementById('inpAccessCode').value.trim();
       const btn = document.getElementById('btnStart');
 
       btn.disabled = true;
-      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải đề thi & kích hoạt khóa Kiosk...`;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải đề thi và cấu hình giám sát...`;
 
       try {
         let res = await fetch("/api/student/start-exam", {
@@ -2515,6 +2855,7 @@
         let data = await res.json();
         if (data.success) {
           currentSessionId = data.sessionId;
+          currentExamMode = data.examMode === 'monitoring' ? 'monitoring' : 'kiosk';
           questionsList = data.questions || [];
           // Anchor the countdown to the server's original exam start, including resumes.
           // performance.now() prevents client clock changes and delayed interval ticks adding time.
@@ -2544,7 +2885,8 @@
               action: 'examStarted',
               sessionId: currentSessionId,
               studentCode: currentStudentCode,
-              studentName: currentStudentName
+              studentName: currentStudentName,
+              examMode: currentExamMode
             }));
           }
 
@@ -2558,8 +2900,7 @@
       } catch (err) {
         alert("Lỗi kết nối phòng thi: " + err.message);
       } finally {
-        btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-lock-open mr-2"></i> Mở Khóa & Vào Phòng Thi An Toàn`;
+        updateSelectedExamSummary();
       }
     }
 
@@ -2684,7 +3025,7 @@
           return `
             <label class="flex items-center p-3.5 rounded-lg border ${saved === optKey ? 'border-ictu bg-blue-50/40' : 'border-slate-200'} hover:border-ictu hover:bg-ictu-light/30 cursor-pointer space-x-3 text-sm transition">
               <input type="radio" name="opt" value="${optKey}" ${checked} onchange="markAnswered('${q.id}', '${optKey}')" class="accent-ictu">
-              <span><b>${optKey}.</b> ${optText}</span>
+              <span><b>${optKey}.</b> ${escapeHtmlText(optText)}</span>
             </label>
           `;
         }).join("");
@@ -2694,7 +3035,7 @@
         codeBox.classList.remove('hidden');
 
         const lang = (q.programmingLanguage || 'sql').toUpperCase();
-        document.getElementById('codeLangBadge').innerHTML = `<i class="fa-solid fa-code mr-1.5"></i> Ngôn ngữ: ${lang}`;
+        document.getElementById('codeLangBadge').innerHTML = `<i class="fa-solid fa-code mr-1.5"></i> Ngôn ngữ: ${escapeHtmlText(lang)}`;
 
         const codeVal = studentAnswers[q.id]?.codeAnswer !== undefined ? studentAnswers[q.id].codeAnswer : (q.starterCode || '');
         const codeInput = document.getElementById('codeInput');
@@ -2826,7 +3167,7 @@
           try { localStorage.removeItem(`ictu_draft_${currentSessionId}`); } catch (e) {}
 
           if (window.chrome && window.chrome.webview) {
-            window.chrome.webview.postMessage(JSON.stringify({ action: 'examEnded' }));
+            window.chrome.webview.postMessage(JSON.stringify({ action: 'examEnded', sessionId: currentSessionId }));
           }
 
           document.getElementById('lmsSidebar').classList.remove('hidden');
@@ -2845,8 +3186,8 @@
               data.questionResults.map((qr, i) => `
                 <div class="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs flex items-start justify-between gap-3">
                   <div>
-                    <span class="font-bold text-slate-800">Câu ${i + 1} (${qr.cloCode || 'CLO1'}):</span>
-                    <p class="text-slate-600 mt-0.5">${qr.feedback || ''}</p>
+                    <span class="font-bold text-slate-800">Câu ${i + 1} (${escapeHtmlText(qr.cloCode || 'CLO1')}):</span>
+                    <p class="text-slate-600 mt-0.5">${escapeHtmlText(qr.feedback || '')}</p>
                   </div>
                   <span class="px-2 py-0.5 rounded font-bold flex-shrink-0 ${qr.score >= 7 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${qr.score}đ</span>
                 </div>
@@ -2875,65 +3216,22 @@
     }
 
     // -----------------------------------------------------------------------
-    // 7. REAL-TIME STREAMING AI ORAL CHAT (KẾT NỐI API MODULE 3: https://ictu-ai-module3.onrender.com)
-    // -----------------------------------------------------------------------
-    const MODULE3_AI_BASE_URL = "https://ictu-ai-module3.onrender.com";
-
-    async function streamAiReplyToElement(studentId, examId, message, currentQ, targetSpan) {
-      let answerText = "";
-
-      // 1. Ưu tiên gọi trực tiếp API Module 3 của Toản: https://ictu-ai-module3.onrender.com/api/rag/answer
+    // 7. HỎI ĐÁP QUA PHIÊN LCMS
+    async function showAiReply(path, payload, target) {
       try {
-        const resMod3 = await fetch(`${MODULE3_AI_BASE_URL}/api/rag/answer`, {
+        const response = await fetch(path, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            document_id: "00000000-0000-0000-0000-000000000000",
-            question: message,
-            top_k: 2
-          })
+          body: JSON.stringify(payload)
         });
-        if (resMod3.ok) {
-          const mod3Data = await resMod3.json();
-          if (mod3Data && mod3Data.answer) {
-            answerText = String(mod3Data.answer).trim();
-          }
-        }
-      } catch (e) {}
-
-      // 2. Nếu gọi từ trình duyệt bị chặn CORS hoặc đang khởi động, gọi qua /api/student/oral-chat (Backend cũng gọi https://ictu-ai-module3.onrender.com)
-      if (!answerText) {
-        try {
-          const res = await fetch("/api/student/oral-chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              studentId: studentId,
-              examId: examId,
-              message: message,
-              currentQuestion: currentQ
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            answerText = (data.reply || "").trim();
-          }
-        } catch (err) {}
+        const data = await response.json();
+        target.textContent = response.ok && data.reply
+          ? data.reply : (data.message || "Trợ lý AI đang tạm gián đoạn.");
+      } catch {
+        target.textContent = "Trợ lý AI đang tạm gián đoạn.";
+      } finally {
+        target.classList.remove("typing-cursor");
       }
-
-      if (!answerText) {
-        answerText = "Hãy đối chiếu lại với các yêu cầu cốt lõi của đề bài để hoàn thiện câu trả lời nhé.";
-      }
-
-      // Hiển thị hiệu ứng Streaming thời gian thực từng từ lên giao diện
-      targetSpan.innerText = "";
-      targetSpan.classList.add('typing-cursor');
-      const words = answerText.split(" ");
-      for (let i = 0; i < words.length; i++) {
-        targetSpan.innerText += (i === 0 ? "" : " ") + words[i];
-        await new Promise(r => setTimeout(r, 20));
-      }
-      targetSpan.classList.remove('typing-cursor');
     }
 
     async function sendOralMessage() {
@@ -2944,14 +3242,16 @@
 
       const currentQ = questionsList[currentIndex] ? questionsList[currentIndex].questionText : "";
       const box = document.getElementById('oralChatBox');
-      box.innerHTML += `<div class="bg-ictu-light p-2.5 rounded-lg text-ictu-dark text-right ml-4"><b>Bạn:</b> ${msg}</div>`;
+      box.innerHTML += `<div class="bg-ictu-light p-2.5 rounded-lg text-ictu-dark text-right ml-4"><b>Bạn:</b> ${escapeHtmlText(msg)}</div>`;
 
       const replyId = "oralReply_" + Date.now();
       box.innerHTML += `<div class="bg-slate-100 p-2.5 rounded-lg text-slate-800 mr-4 leading-relaxed"><b>Cán bộ khảo thí:</b> <span id="${replyId}" class="typing-cursor">Đang suy luận...</span></div>`;
       box.scrollTop = box.scrollHeight;
 
       const targetSpan = document.getElementById(replyId);
-      await streamAiReplyToElement(currentStudentCode, currentExamId, msg, currentQ, targetSpan);
+      await showAiReply("/api/student/oral-chat", {
+        studentId: currentStudentCode, examId: currentExamId, message: msg, currentQuestion: currentQ
+      }, targetSpan);
       box.scrollTop = box.scrollHeight;
     }
 
@@ -2973,7 +3273,7 @@
             {
               role: "ai",
               meta: "Học kỳ 2025_2026_2 • Học phần Phát triển ứng dụng di động-2-25",
-              text: "Chào bạn! Bạn có thể đặt câu hỏi về bài giảng học phần Phát triển ứng dụng di động-2-25 hoặc các bài kiểm tra đánh giá chuẩn đầu ra tại đây. Trợ lý AI sẽ phản hồi trực tiếp theo luồng thời gian thực (streaming)."
+              text: "Chào bạn! Bạn có thể đặt câu hỏi về bài giảng học phần Phát triển ứng dụng di động-2-25 hoặc các bài kiểm tra đánh giá chuẩn đầu ra tại đây. Trợ lý AI sẽ phản hồi tại đây."
             }
           ]
         },
@@ -3031,9 +3331,31 @@
       ];
     }
 
-    function detectAiTopicCategoryAndTitle(questionText) {
-      const q = (questionText || "").trim();
-      const lower = q.toLowerCase();
+    function isGreetingOrConversationalNoise(text) {
+      const clean = String(text || '').toLocaleLowerCase('vi-VN').replace(/[.,!?~'"`()\[\]{}:;\-_\/\\]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return !clean || new Set([
+        'alo', 'a lô', 'alô', 'hi', 'hello', 'hey', 'chào', 'xin chào', 'chào bạn',
+        'bạn ơi', 'ai ơi', 'ok', 'oke', 'okay', 'dạ', 'vâng', 'test', '123',
+        'cảm ơn', 'thanks', 'thank you', 'cho em hỏi', 'cho mình hỏi', 'giúp em với'
+      ]).has(clean);
+    }
+
+    function extractCleanTopicPhrase(text) {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim()
+        .replace(/^(alo|hi|hello|xin chào|chào bạn|cho em hỏi|cho mình hỏi|giải thích giúp mình|hãy giải thích|làm sao để|tại sao)[\s,:.-]*/i, '')
+        .replace(/[?!.]+$/g, '').trim();
+      const title = clean.charAt(0).toUpperCase() + clean.slice(1);
+      return title.length > 54 ? title.substring(0, 54) + '...' : title;
+    }
+
+    function detectAiTopicCategoryAndTitle(questionText, sessionMessages = []) {
+      const substantive = (Array.isArray(sessionMessages) ? sessionMessages : [])
+        .filter(m => m && m.role === 'student' && !isGreetingOrConversationalNoise(m.text));
+      const q = substantive.length ? substantive[substantive.length - 1].text : questionText;
+      if (isGreetingOrConversationalNoise(q)) {
+        return { category: 'Học thuật chung', title: 'Khởi tạo trao đổi & Tư vấn học tập' };
+      }
+      const lower = String(q || '').toLowerCase();
       let category = "Học thuật chung";
       if (lower.includes("acid") || lower.includes("2nf") || lower.includes("3nf") || lower.includes("csdl") || lower.includes("cơ sở dữ liệu") || lower.includes("transaction") || lower.includes("khóa")) {
         category = "Cơ sở dữ liệu";
@@ -3044,8 +3366,7 @@
       } else if (lower.includes("di động") || lower.includes("mobile") || lower.includes("android") || lower.includes("flutter") || lower.includes("mvvm")) {
         category = "Lập trình Di động";
       }
-      const cleanTitle = q.length > 56 ? q.substring(0, 56) + "..." : q;
-      return { category, title: cleanTitle };
+      return { category, title: extractCleanTopicPhrase(q) };
     }
 
     function getAiHistoryStorageKey() {
@@ -3075,6 +3396,19 @@
       } catch (e) {
         aiChatSessions = getDefaultAiChatSessions();
       }
+      let updatedAny = false;
+      aiChatSessions.forEach(s => {
+        if (!s || !Array.isArray(s.messages)) return;
+        if (s.category === 'Học thuật chung' || isGreetingOrConversationalNoise(s.title)) {
+          const detected = detectAiTopicCategoryAndTitle('', s.messages);
+          if (s.title !== detected.title || s.category !== detected.category) {
+            s.title = detected.title;
+            s.category = detected.category;
+            updatedAny = true;
+          }
+        }
+      });
+      if (updatedAny) saveAiChatSessionsToLocal();
       currentAiSessionId = aiChatSessions[0].id;
       renderCurrentAiChatSession();
       renderAiHistoryDropdownList();
@@ -3288,19 +3622,17 @@
       const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       sess.updatedAt = `Hôm nay • ${timeStr}`;
 
-      // Tự động đặt tên chuyên đề tập trung khi sinh viên gửi câu hỏi đầu tiên trong cuộc trò chuyện
-      const hasStudentMsgBefore = (sess.messages || []).some(m => m.role === 'student');
-      if (!hasStudentMsgBefore || sess.isNewUntouched) {
-        const detected = detectAiTopicCategoryAndTitle(msg);
-        sess.category = detected.category;
-        sess.title = detected.title;
-        delete sess.isNewUntouched;
-      }
-
       sess.messages.push({
         role: "student",
         text: msg
       });
+      if (sess.isNewUntouched || sess.category === 'Học thuật chung' ||
+          sess.category === 'Chuyên đề mới' || isGreetingOrConversationalNoise(sess.title)) {
+        const detected = detectAiTopicCategoryAndTitle(msg, sess.messages);
+        sess.category = detected.category;
+        sess.title = detected.title;
+        delete sess.isNewUntouched;
+      }
       saveAiChatSessionsToLocal();
 
       const badge = document.getElementById('activeAiTopicBadge');
@@ -3319,7 +3651,7 @@
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 max-w-2xl shadow-2xs">
           <div class="flex items-center space-x-2 mb-1">
             <span class="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded">Trợ lý Học tập AI</span>
-            <span class="text-[10px] text-emerald-600 font-semibold">● Đang phản hồi trực tiếp (${escapeHtmlText(sess.category)})</span>
+            <span class="text-[10px] text-emerald-600 font-semibold">Đang phản hồi (${escapeHtmlText(sess.category)})</span>
           </div>
           <p id="${replyId}" class="text-slate-700 leading-relaxed whitespace-pre-line typing-cursor">...</p>
         </div>
@@ -3327,7 +3659,7 @@
       box.scrollTop = box.scrollHeight;
 
       const targetSpan = document.getElementById(replyId);
-      await streamAiReplyToElement(currentStudentCode, 1, msg, `Chuyên đề ${sess.category}: ${sess.title}`, targetSpan);
+      await showAiReply("/api/student/study-chat", { message: msg }, targetSpan);
       box.scrollTop = box.scrollHeight;
 
       // Lưu nội dung phản hồi của AI vào lịch sử cuộc trò chuyện chuyên môn hiện tại
@@ -3337,6 +3669,12 @@
         meta: `Chuyên đề ${sess.category}`,
         text: finalReplyText || "Đã ghi nhận câu hỏi học thuật của bạn."
       });
+      if (sess.category === 'Học thuật chung') {
+        const detected = detectAiTopicCategoryAndTitle(msg, sess.messages);
+        sess.category = detected.category;
+        sess.title = detected.title;
+        if (badge) badge.innerText = `${sess.category}: ${sess.title}`;
+      }
       saveAiChatSessionsToLocal();
       renderAiHistoryDropdownList();
     }
@@ -3379,9 +3717,13 @@
           try {
             const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
             if (msg && msg.eventType === 'nativeViolation') {
-              violationCount = msg.violationCount || (violationCount + 1);
-              const badge = document.getElementById('antiCheatWarnCount');
-              if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
+              if (currentSessionId > 0 && (isExamSecurityActive || isExamInProgress)) {
+                logViolation(msg.type || 'NativeViolation', msg.details || 'Vi phạm trong ứng dụng thi');
+              } else {
+                violationCount++;
+                const badge = document.getElementById('antiCheatWarnCount');
+                if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
+              }
             }
           } catch (e) {}
         });
@@ -3431,10 +3773,6 @@
         currentStudentCode = verifiedCode;
         currentStudentName = sessionData.user.fullName || `Sinh viên ${verifiedCode}`;
         currentStudentEmail = sessionData.user.email || '';
-        const codeInput = document.getElementById('inpStudentCode');
-        const nameInput = document.getElementById('inpStudentName');
-        if (codeInput) { codeInput.value = verifiedCode; codeInput.readOnly = true; }
-        if (nameInput) { nameInput.value = currentStudentName; nameInput.readOnly = true; }
         updateStudentIdentityUI();
       } else {
         // Nếu mở trực tiếp trên trình duyệt mà chưa qua LoginForm, hiển thị giao diện đăng nhập trên nền trắng trước tiên
@@ -3443,7 +3781,6 @@
 
       initAiChatHistoryForStudent();
       syncScheduleFiltersFromPlan(true);
-      await loadAvailableExams(currentStudentCode);
       await loadStudentDashboard();
     });
   </script>

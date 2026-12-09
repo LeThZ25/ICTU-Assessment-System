@@ -1,7 +1,6 @@
 // ==============================================================
 // 8. EXAM MANAGEMENT, 4 VARIANTS & QUICK PREVIEW KIOSK
 // ==============================================================
-    // Exam Variant Generator
     async function handleGenerateVariants(examId) {
       if (!confirm("Hệ thống sẽ tạo 4 biến thể đề thi (101, 102, 103, 104) với thứ tự câu hỏi và phương án A/B/C/D được hoán vị ngẫu nhiên. Bạn có muốn tiếp tục?")) return;
       try {
@@ -22,59 +21,108 @@
       }
     }
 
-
-
-    // Exam Creation
     function onExamClassChanged(classId) {
       if (!classId) return;
       const c = currentClassesList.find(x => x.id == classId);
       if (c) {
         document.getElementById('examSubjectSelect').value = c.subjectId;
-        document.getElementById('examTitle').value = `Đánh giá Chuẩn đầu ra ${c.subjectName} - ${c.classCode}`;
+        onStudioSubjectChanged(String(c.subjectId));
+        document.getElementById('examClassSelect').value = String(classId);
+        onStudioClassChanged(String(classId));
       }
     }
 
     async function handleCreateExam(e) {
       e.preventDefault();
-      const courseClassIdVal = document.getElementById('examClassSelect').value;
-      const courseClassId = courseClassIdVal ? parseInt(courseClassIdVal) : null;
-      const subjectId = parseInt(document.getElementById('examSubjectSelect').value);
-      const title = document.getElementById('examTitle').value;
-      const durationMinutes = parseInt(document.getElementById('examDuration').value);
-      const accessCode = document.getElementById('examAccessCode').value;
-      const isFinalExam = document.getElementById('studioAssessmentCategory')?.value === 'final_exam';
-
-      try {
-        const res = await fetch("/api/lecturer/create-exam", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subjectId, courseClassId, title, durationMinutes, accessCode, isFinalExam })
-        });
-        const data = await res.json();
-        if (data.success) {
-          alert("Đã khởi tạo đề thi mới thành công!");
-          loadExams();
-        }
-      } catch (err) {
-        alert("Lỗi tạo đề thi: " + err.message);
-      }
+      await publishStudioExamNow();
     }
 
     let allLoadedExams = [];
 
+    function examOtpRemaining(expiresAtUtc) {
+      if (!expiresAtUtc) return 0;
+      const remaining = Math.ceil((Date.parse(expiresAtUtc) - Date.now()) / 1000);
+      return Number.isFinite(remaining) ? Math.max(0, remaining) : 0;
+    }
+
+    function updateExamOtpCountdowns() {
+      document.querySelectorAll('[data-exam-otp-expires]').forEach(element => {
+        const seconds = examOtpRemaining(element.dataset.examOtpExpires);
+        element.textContent = seconds > 0
+          ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+          : 'Đã hết hạn';
+        element.classList.toggle('text-rose-700', seconds === 0);
+      });
+    }
+    setInterval(updateExamOtpCountdowns, 1000);
+
+    function selectedExamOtpMinutes(examId) {
+      return Number(document.getElementById(`examOtpMinutes-${examId}`)?.value || 15);
+    }
+
+    async function changeExamOtp(examId, reissue = false) {
+      const minutes = selectedExamOtpMinutes(examId);
+      const action = reissue ? 'reissue-otp' : 'toggle-status';
+      try {
+        const res = await fetch(`/api/lecturer/exams/${examId}/${action}?otpMinutes=${minutes}`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || data.success === false) throw new Error(data.message || `HTTP ${res.status}`);
+        await loadExams();
+        alert(data.accessCode && data.requiresOtp !== false
+          ? `${data.message}\nOTP: ${data.accessCode}\nCó hiệu lực ${minutes} phút.`
+          : data.message);
+        return true;
+      } catch (error) {
+        alert(`Không thể cập nhật phòng thi: ${error.message}`);
+        return false;
+      }
+    }
+
+    async function reissueExamOtp(examId) {
+      await changeExamOtp(examId, true);
+    }
+
+    function syncExamDependentControls() {
+      const monitorId = document.getElementById('monitorExamSelect')?.value;
+      const reportId = document.getElementById('reportExamSelect')?.value;
+      document.querySelectorAll('[data-requires-exam]').forEach(button => { button.disabled = !monitorId; });
+      document.querySelectorAll('[data-requires-report]').forEach(button => { button.disabled = !reportId; });
+    }
+
+    function openExamReport(examId) {
+      const reportSelect = document.getElementById('reportExamSelect');
+      if (reportSelect) reportSelect.value = String(examId);
+      currentExamId = Number(examId);
+      syncExamDependentControls();
+      switchTab('reports');
+    }
+
     async function loadExams() {
       try {
         const res = await fetch("/api/lecturer/exams");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const exams = await res.json();
-        allLoadedExams = exams || [];
+        if (!Array.isArray(exams)) throw new Error('Danh sách ca thi không đúng định dạng.');
+        allLoadedExams = exams;
 
-        // Populate monitorExamSelect in tab-monitoring
         const monSelect = document.getElementById('monitorExamSelect');
         if (monSelect) {
-          monSelect.innerHTML = allLoadedExams.map(e => `<option value="${e.id}">${e.title}</option>`).join("");
+          const selected = monSelect.value;
+          monSelect.replaceChildren(new Option('-- Chọn ca thi --', ''),
+            ...allLoadedExams.map(e => new Option(e.title || `Ca thi #${e.id}`, String(e.id))));
+          monSelect.value = allLoadedExams.some(e => String(e.id) === selected) ? selected : '';
         }
 
-        // Populate filter dropdowns
+        const reportSelect = document.getElementById('reportExamSelect');
+        if (reportSelect) {
+          const selected = reportSelect.value || (currentExamId ? String(currentExamId) : '');
+          reportSelect.replaceChildren(new Option('-- Chọn ca thi --', ''),
+            ...allLoadedExams.map(e => new Option(e.title || `Ca thi #${e.id}`, String(e.id))));
+          reportSelect.value = allLoadedExams.some(e => String(e.id) === selected) ? selected : '';
+          if (!reportSelect.value) currentExamId = null;
+        }
+        syncExamDependentControls();
+
         const filterSub = document.getElementById('examFilterSubject');
         const filterCls = document.getElementById('examFilterClass');
 
@@ -84,19 +132,19 @@
             if (e.subjectId) subjects[e.subjectId] = e.subjectName || `Học phần #${e.subjectId}`;
           });
           const currentVal = filterSub.value;
-          filterSub.innerHTML = `<option value="all">-- Tất cả môn học --</option>` +
-            Object.keys(subjects).map(sid => `<option value="${sid}">${subjects[sid]}</option>`).join("");
+          filterSub.replaceChildren(new Option('Tất cả học phần', 'all'),
+            ...Object.keys(subjects).map(sid => new Option(subjects[sid], sid)));
           if (subjects[currentVal]) filterSub.value = currentVal;
         }
 
         if (filterCls) {
           const classes = {};
           allLoadedExams.forEach(e => {
-            if (e.courseClassCode) classes[e.courseClassCode] = `${e.courseClassCode} - ${e.courseClassName || ''}`;
+            if (e.courseClassCode) classes[e.courseClassCode] = `${e.courseClassCode} — ${e.courseClassName || ''}`;
           });
           const currentVal = filterCls.value;
-          filterCls.innerHTML = `<option value="all">-- Tất cả lớp học phần --</option>` +
-            Object.keys(classes).map(cc => `<option value="${cc}">${classes[cc]}</option>`).join("");
+          filterCls.replaceChildren(new Option('Tất cả lớp học phần', 'all'),
+            ...Object.keys(classes).map(cc => new Option(classes[cc], cc)));
           if (classes[currentVal]) filterCls.value = currentVal;
         }
 
@@ -114,7 +162,7 @@
       const clsFilter = document.getElementById('examFilterClass')?.value || 'all';
       const searchTxt = (document.getElementById('examSearchInput')?.value || '').trim().toLowerCase();
 
-      let filtered = allLoadedExams.filter(e => {
+      const filtered = allLoadedExams.filter(e => {
         if (subFilter !== 'all' && String(e.subjectId) !== subFilter) return false;
         if (clsFilter !== 'all' && (e.courseClassCode || '') !== clsFilter) return false;
         if (searchTxt) {
@@ -134,10 +182,12 @@
 
       if (filtered.length === 0) {
         container.innerHTML = `
-          <div class="py-12 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-2">
-            <i class="fa-solid fa-folder-open text-3xl text-slate-400"></i>
-            <p class="text-sm font-semibold text-slate-600">Không tìm thấy ca thi nào phù hợp với bộ lọc.</p>
-            <button onclick="document.getElementById('examFilterSubject').value='all'; document.getElementById('examFilterClass').value='all'; document.getElementById('examSearchInput').value=''; filterExamsView();" class="text-xs text-ictu font-bold hover:underline">
+          <div class="py-10 text-center bg-slate-50 rounded-lg border border-dashed border-slate-300 space-y-2">
+            <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white border border-slate-200 text-slate-400">
+              ${uiIcon('folder', 'ui-icon-md')}
+            </div>
+            <p class="text-xs font-semibold text-slate-700">Không tìm thấy ca thi nào phù hợp với điều kiện lọc.</p>
+            <button type="button" onclick="document.getElementById('examFilterSubject').value='all'; document.getElementById('examFilterClass').value='all'; document.getElementById('examSearchInput').value=''; filterExamsView();" class="ui-btn-sm ui-btn-secondary">
               Đặt lại bộ lọc
             </button>
           </div>
@@ -145,7 +195,6 @@
         return;
       }
 
-      // Group by Subject
       const groupsBySubject = {};
       filtered.forEach(e => {
         const subKey = e.subjectName || "Học phần chung";
@@ -155,90 +204,110 @@
 
       let html = '';
       for (const [subjectName, subjectExams] of Object.entries(groupsBySubject)) {
-        // Group by Class within Subject
         const groupsByClass = {};
         subjectExams.forEach(e => {
-          const classKey = e.courseClassCode ? `Lớp ${e.courseClassCode}${e.courseClassName ? ' - ' + e.courseClassName : ''}` : "Đề thi dùng chung toàn học phần";
+          const classKey = e.courseClassCode ? `Lớp ${e.courseClassCode}${e.courseClassName ? ' — ' + e.courseClassName : ''}` : "Đề thi dùng chung toàn học phần";
           if (!groupsByClass[classKey]) groupsByClass[classKey] = [];
           groupsByClass[classKey].push(e);
         });
 
         html += `
-          <div class="border border-slate-200 rounded-xl overflow-hidden shadow-xs bg-white">
-            <!-- Subject Header Banner -->
-            <div class="bg-gradient-to-r from-slate-100 to-slate-50 px-5 py-3 border-b border-slate-200 flex items-center justify-between">
-              <div class="flex items-center space-x-2.5">
-                <div class="w-8 h-8 rounded-lg bg-ictu/10 text-ictu flex items-center justify-center font-bold text-sm">
-                  <i class="fa-solid fa-graduation-cap"></i>
-                </div>
-                <div>
-                  <h4 class="text-sm font-bold text-slate-800">${subjectName}</h4>
-                  <p class="text-[11px] text-slate-500">Mã môn: <b class="font-mono text-slate-700">${subjectExams[0]?.subjectCode || 'CS301'}</b></p>
+          <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+            <div class="bg-white px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-8 h-8 rounded-md bg-blue-50 text-ictu border border-blue-200 grid place-items-center shrink-0">
+                  ${uiIcon('book-open', 'ui-icon-xs')}
+                </span>
+                <div class="min-w-0">
+                  <h4 class="text-sm font-bold text-slate-900 truncate">${escapeNotificationHtml(subjectName)}</h4>
+                  <p class="text-[11px] text-slate-500">Mã học phần: <b class="font-mono text-slate-700">${escapeNotificationHtml(subjectExams[0]?.subjectCode || '—')}</b></p>
                 </div>
               </div>
-              <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-ictu-light text-ictu border border-ictu/20">
-                ${subjectExams.length} Đề thi
+              <span class="px-2.5 py-0.5 rounded bg-blue-50 text-ictu border border-blue-200 text-xs font-semibold whitespace-nowrap tabular-nums">
+                ${subjectExams.length} đề thi
               </span>
             </div>
 
-            <!-- Classes and Exam Cards within Subject -->
             <div class="p-4 space-y-4">
         `;
 
         for (const [className, classExams] of Object.entries(groupsByClass)) {
           html += `
-            <div class="bg-slate-50/70 rounded-xl p-4 border border-slate-200 space-y-3">
-              <div class="flex items-center justify-between pb-2 border-b border-slate-200/80">
-                <div class="flex items-center space-x-2">
-                  <i class="fa-solid fa-chalkboard-user text-xs text-sky-600"></i>
-                  <span class="text-xs font-bold text-slate-700 uppercase">${className}</span>
-                </div>
-                <span class="text-[11px] font-semibold text-slate-500">${classExams.length} ca thi</span>
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                  ${uiIcon('users', 'text-slate-500 ui-icon-xs')}
+                  <span>${escapeNotificationHtml(className)}</span>
+                </span>
+                <span class="text-xs text-slate-500 font-medium tabular-nums">${classExams.length} ca thi</span>
               </div>
 
-              <!-- Exam Cards List -->
               <div class="space-y-2.5">
           `;
 
           classExams.forEach(e => {
             html += `
-              <div class="p-3.5 bg-white border border-slate-200 hover:border-ictu/40 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition shadow-2xs">
-                <div class="flex-1 min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h5 class="text-xs font-bold text-slate-800 truncate">${e.title}</h5>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${e.isActive ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'}">
-                      <i class="fa-solid ${e.isActive ? 'fa-circle-check text-emerald-600' : 'fa-lock text-slate-400'} mr-1"></i>${e.isActive ? 'Đang mở' : 'Đã khóa'}
-                    </span>
-                  </div>
+              <div class="p-4 bg-white border border-slate-200 hover:border-slate-300 rounded-lg space-y-3 transition">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="space-y-1 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h5 class="text-sm font-bold text-slate-900">${escapeNotificationHtml(e.title)}</h5>
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${e.isActive ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
+                        ${e.isActive ? uiIcon('unlock', 'ui-icon-xs') + '<span>Đang mở phòng</span>' : uiIcon('lock', 'ui-icon-xs') + '<span>Đã đóng</span>'}
+                      </span>
+                    </div>
 
-                  <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                    <span>Thời lượng: <b class="text-slate-700">${e.durationMinutes} phút</b></span>
-                    <span>•</span>
-                    <span>Số câu: <b class="text-slate-700">${e.totalQuestions}</b> câu</span>
-                    <span>•</span>
-                    <span>Mã PIN: <b class="font-mono text-ictu font-bold px-1.5 py-0.2 rounded bg-ictu-light/60">${e.accessCode}</b></span>
-                    <span>•</span>
-                    <span>Đã nộp: <b class="text-emerald-700 font-bold">${e.totalSubmissions}</b> bài</span>
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span>Thời lượng: <b class="text-slate-800">${Number(e.durationMinutes)} phút</b></span>
+                      <span class="text-slate-300">·</span>
+                      <span>Chế độ: <b class="text-slate-800">${e.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk'}</b></span>
+                      <span class="text-slate-300">·</span>
+                      <span>Số câu: <b class="text-slate-800">${Number(e.totalQuestions)}</b></span>
+                      <span class="text-slate-300">·</span>
+                      ${e.requiresOtp ? `
+                        <span>OTP: <b class="font-mono text-ictu font-bold px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200">${e.isActive && examOtpRemaining(e.otpExpiresAtUtc) > 0 ? escapeNotificationHtml(e.accessCode || '—') : 'Chưa có OTP hợp lệ'}</b></span>
+                        ${e.isActive ? `<span>Còn lại: <b class="font-mono tabular-nums" data-exam-otp-expires="${escapeNotificationHtml(e.otpExpiresAtUtc || '')}">${examOtpRemaining(e.otpExpiresAtUtc) ? '...' : 'Đã hết hạn'}</b></span>` : ''}
+                      ` : `<span>Mã phòng: <b class="font-mono text-ictu">${escapeNotificationHtml(e.accessCode || '—')}</b></span>`}
+                      <span class="text-slate-300">·</span>
+                      <span>Đã nộp: <b class="text-emerald-700 font-bold tabular-nums">${Number(e.totalSubmissions || 0)}</b> bài</span>
+                    </div>
                   </div>
                 </div>
 
-                <!-- Action Controls -->
-                <div class="flex flex-wrap items-center gap-1.5 self-start lg:self-center">
-                  <button onclick="openQuickExamPreview(${e.id})" class="px-3 py-1.5 bg-ictu-accent hover:bg-orange-600 text-white text-xs font-bold rounded-lg transition shadow-xs flex items-center" title="Kiểm tra nội dung câu hỏi trước khi cho sinh viên thi">
-                    <i class="fa-solid fa-circle-play mr-1"></i> Thử Đề
-                  </button>
-                  <button onclick="toggleExamActive(${e.id})" class="px-2.5 py-1.5 ${e.isActive ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-100 text-slate-600'} border text-xs font-semibold rounded-lg transition" title="${e.isActive ? 'Khóa ca thi' : 'Mở ca thi'}">
-                    <i class="fa-solid fa-power-off mr-1"></i> ${e.isActive ? 'Đang Mở' : 'Đã Khóa'}
-                  </button>
-                  <button onclick="extendExamTime(${e.id}, 10)" class="px-2.5 py-1.5 bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 text-xs font-semibold rounded-lg transition" title="Cộng thêm 10 phút">
-                    +10p
-                  </button>
-                  <button onclick="exportExcelScores(${e.id})" class="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold rounded-lg transition" title="Tải bảng điểm CSV (tương thích Excel)">
-                    <i class="fa-solid fa-file-csv"></i>
-                  </button>
-                  <button onclick="loadReport(${e.id}); switchTab('reports');" class="bg-white hover:bg-ictu hover:text-white text-ictu border border-ictu text-xs px-3 py-1.5 rounded-lg font-semibold transition shadow-xs">
-                    Báo Cáo
-                  </button>
+                <!-- Clean, Uniform Single-Row Action Bar -->
+                <div class="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${e.requiresOtp ? `
+                      <div class="toolbar-field">
+                        <label for="examOtpMinutes-${Number(e.id)}">Hạn OTP:</label>
+                        <select id="examOtpMinutes-${Number(e.id)}" aria-label="Thời hạn OTP ca thi ${Number(e.id)}" class="!min-h-[32px] !py-1 !text-xs">
+                          <option value="5">5 phút</option>
+                          <option value="10">10 phút</option>
+                          <option value="15" selected>15 phút</option>
+                        </select>
+                      </div>
+                    ` : ''}
+                    <button type="button" onclick="toggleExamActive(${Number(e.id)})" class="ui-btn-sm ${e.isActive ? 'ui-btn-amber-soft' : 'ui-btn-success'}">
+                      ${e.isActive ? uiIcon('lock', 'ui-icon-xs') + '<span>Đóng phòng</span>' : uiIcon('unlock', 'ui-icon-xs') + '<span>Mở bài thi</span>'}
+                    </button>
+                    ${e.requiresOtp && e.isActive ? `<button type="button" onclick="reissueExamOtp(${Number(e.id)})" class="ui-btn-sm ui-btn-blue-soft">Cấp lại OTP</button>` : ''}
+                    <button type="button" onclick="extendExamTime(${Number(e.id)}, 10)" class="ui-btn-sm ui-btn-secondary" title="Cộng thêm 10 phút làm bài">+10 phút</button>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="openQuickExamPreview(${Number(e.id)})" class="ui-btn-sm ui-btn-secondary">
+                      ${uiIcon('eye', 'ui-icon-xs')}
+                      <span>Xem thử</span>
+                    </button>
+                    <button type="button" onclick="exportExcelScores(${Number(e.id)})" class="ui-btn-sm ui-btn-secondary" title="Tải bảng điểm CSV">
+                      ${uiIcon('download', 'ui-icon-xs')}
+                      <span>CSV</span>
+                    </button>
+                    <button type="button" onclick="openExamReport(${Number(e.id)})" class="ui-btn-sm ui-btn-primary">
+                      ${uiIcon('bar-chart', 'ui-icon-xs')}
+                      <span>Báo cáo</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             `;
@@ -257,12 +326,11 @@
       }
 
       container.innerHTML = html;
+      updateExamOtpCountdowns();
     }
 
-
-
     // ==========================================
-    // QUICK EXAM PREVIEW (Kiểm Tra Nhanh Bài Thi)
+    // QUICK EXAM PREVIEW
     // ==========================================
     let previewExamData = null;
     let previewCurrentQuestionIndex = 0;
@@ -284,11 +352,8 @@
         const res = await fetch("/api/lecturer/exams");
         const exams = await res.json();
         const sel = document.getElementById('previewExamSelect');
-        sel.innerHTML = exams.map(e => `
-          <option value="${e.id}" ${preselectExamId && preselectExamId == e.id ? 'selected' : ''}>
-            ${e.title} (${e.totalQuestions} câu - ${e.durationMinutes}p)
-          </option>
-        `).join("");
+        sel.replaceChildren(...exams.map(e => new Option(
+          `${e.title} (${e.totalQuestions} câu · ${e.durationMinutes}p)`, String(e.id))));
 
         const targetId = preselectExamId || (exams.length > 0 ? exams[0].id : null);
         if (targetId) {
@@ -310,24 +375,24 @@
         }
         previewExamData = await res.json();
         document.getElementById('previewExamTitle').innerText = previewExamData.title;
-        document.getElementById('previewSubjectName').innerText = previewExamData.subjectName || 'Cơ sở dữ liệu';
+        document.getElementById('previewSubjectName').innerText = previewExamData.subjectName || 'Chưa phân loại';
         document.getElementById('previewTotalQuestions').innerText = previewExamData.totalQuestions;
         document.getElementById('previewDuration').innerText = previewExamData.durationMinutes;
 
         const badge = document.getElementById('previewExamStatusBadge');
+        const toggleBtn = document.getElementById('btnTogglePreviewExam');
         if (previewExamData.isActive) {
-          badge.className = "text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500 text-white";
-          badge.innerText = "Đang mở cho sinh viên thi";
-          document.getElementById('btnTogglePreviewExam').innerHTML = `<i class="fa-solid fa-lock mr-1.5"></i> Tạm Khóa Ca Thi`;
-          document.getElementById('btnTogglePreviewExam').className = "px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition flex items-center shadow-xs";
+          badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200";
+          badge.innerText = "Đang mở cho sinh viên";
+          toggleBtn.innerHTML = `${uiIcon('lock', 'ui-icon-xs')} <span>Đóng ca thi</span>`;
+          toggleBtn.className = "ui-btn ui-btn-amber-soft";
         } else {
-          badge.className = "text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-white";
-          badge.innerText = "Chờ duyệt mở phòng";
-          document.getElementById('btnTogglePreviewExam').innerHTML = `<i class="fa-solid fa-check-double mr-1.5"></i> Duyệt & Mở Ca Thi Cho Sinh Viên`;
-          document.getElementById('btnTogglePreviewExam').className = "px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition flex items-center shadow-xs";
+          badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200";
+          badge.innerText = "Đang khóa";
+          toggleBtn.innerHTML = `${uiIcon('unlock', 'ui-icon-xs')} <span>Duyệt &amp; Mở phòng thi</span>`;
+          toggleBtn.className = "ui-btn ui-btn-success";
         }
 
-        // Start simulated timer
         previewRemainingSeconds = (previewExamData.durationMinutes || 20) * 60;
         if (previewTimerInterval) clearInterval(previewTimerInterval);
         previewTimerInterval = setInterval(() => {
@@ -348,8 +413,8 @@
     function renderPreviewBubbles() {
       const container = document.getElementById('previewNavBubbles');
       if (!previewExamData || !previewExamData.questions) return;
-      container.innerHTML = previewExamData.questions.map((q, idx) => `
-        <button onclick="renderPreviewQuestion(${idx})" id="previewBubble_${idx}" class="w-8 h-8 rounded-lg text-xs font-bold border transition shrink-0 ${idx === 0 ? 'bg-ictu text-white border-ictu shadow-xs' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-ictu'}">
+      container.innerHTML = previewExamData.questions.map((_, idx) => `
+        <button type="button" onclick="renderPreviewQuestion(${idx})" id="previewBubble_${idx}" class="w-8 h-8 rounded-md text-xs font-bold border transition shrink-0 ${idx === 0 ? 'bg-ictu text-white border-ictu' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-ictu'}">
           ${idx + 1}
         </button>
       `).join("");
@@ -362,72 +427,71 @@
       previewExamData.questions.forEach((_, idx) => {
         const b = document.getElementById(`previewBubble_${idx}`);
         if (b) {
-          if (idx === index) {
-            b.className = "w-8 h-8 rounded-lg text-xs font-bold border transition shrink-0 bg-ictu text-white border-ictu shadow-xs";
-          } else {
-            b.className = "w-8 h-8 rounded-lg text-xs font-bold border transition shrink-0 bg-slate-50 text-slate-700 border-slate-200 hover:border-ictu";
-          }
+          b.className = idx === index
+            ? "w-8 h-8 rounded-md text-xs font-bold border transition shrink-0 bg-ictu text-white border-ictu"
+            : "w-8 h-8 rounded-md text-xs font-bold border transition shrink-0 bg-slate-50 text-slate-700 border-slate-200 hover:border-ictu";
         }
       });
 
       const q = previewExamData.questions[index];
       const container = document.getElementById('previewQuestionContainer');
 
-      let typeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 uppercase">Trắc Nghiệm (MCQ)</span>`;
-      if (q.questionType === 'code') typeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 uppercase">Lập Trình (Code)</span>`;
-      if (q.questionType === 'essay') typeBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 uppercase">Tự Luận & Vấn Đáp</span>`;
+      let typeBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-ictu border border-blue-200">Trắc nghiệm</span>`;
+      if (q.questionType === 'code') typeBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Lập trình</span>`;
+      if (q.questionType === 'essay') typeBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Tự luận</span>`;
 
-      let diffBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">${q.difficulty || 'Nhận biết'}</span>`;
-      let cloBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-ictu-light text-ictu font-mono">${q.clo || 'CLO1'}</span>`;
+      const diffBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">${escapeNotificationHtml(q.difficulty || 'Nhận biết')}</span>`;
+      const cloBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-800 font-mono">${escapeNotificationHtml(q.clo || 'CLO1')}</span>`;
 
       let interactiveBodyHtml = "";
 
       if (q.questionType === 'mcq' && q.options) {
         interactiveBodyHtml = `
-          <div class="space-y-2 mt-4">
+          <div class="space-y-2 mt-3">
             ${q.options.map((opt) => {
               const letter = opt.substring(0, 1);
               const isCorrect = q.correctAnswer && (q.correctAnswer.trim().toUpperCase() === letter.toUpperCase() || q.correctAnswer.trim() === opt.trim());
               return `
-                <div class="p-3 border rounded-xl flex items-center justify-between text-xs font-medium cursor-pointer transition ${isCorrect ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 hover:border-slate-300 bg-white'}" onclick="highlightPreviewChoice('${letter}', ${isCorrect})">
-                  <div class="flex items-center space-x-2.5">
-                    <span class="w-6 h-6 rounded-full flex items-center justify-center font-bold ${isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${letter}</span>
-                    <span class="text-slate-800">${opt}</span>
+                <div class="p-3 border rounded-lg flex items-center justify-between gap-2 text-xs font-medium cursor-pointer transition ${isCorrect ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 hover:border-slate-300 bg-white'}" onclick="highlightPreviewChoice('${escapeNotificationHtml(letter)}', ${Boolean(isCorrect)})">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 ${isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${escapeNotificationHtml(letter)}</span>
+                    <span class="text-slate-800">${escapeNotificationHtml(opt)}</span>
                   </div>
-                  ${isCorrect ? `<span class="text-[10px] font-bold text-emerald-700 uppercase flex items-center"><i class="fa-solid fa-circle-check mr-1"></i> Đáp Án Chuẩn</span>` : ''}
+                  ${isCorrect ? `<span class="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0">${uiIcon('check-circle', 'ui-icon-xs')} Đáp án đúng</span>` : ''}
                 </div>
               `;
             }).join("")}
           </div>
           ${q.explanation ? `
-            <div class="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
-              <span class="font-bold flex items-center"><i class="fa-solid fa-lightbulb mr-1.5 text-amber-600"></i> Hướng Dẫn Giải & Giải Thích Đáp Án:</span>
-              <p class="mt-1">${q.explanation}</p>
+            <div class="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700">
+              <strong class="block text-slate-900 mb-0.5">Giải thích đáp án:</strong>
+              <p>${escapeNotificationHtml(q.explanation)}</p>
             </div>
           ` : ''}
         `;
       } else if (q.questionType === 'code') {
         interactiveBodyHtml = `
-          <div class="mt-4 space-y-3">
+          <div class="mt-3 space-y-2.5">
             <div class="flex items-center justify-between">
-              <label class="text-xs font-bold text-slate-700">Khung Viết Code Thử Nghiệm:</label>
-              <button onclick="testPreviewCodeRun()" class="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded transition">
-                <i class="fa-solid fa-play mr-1"></i> Chạy Thử Code Mẫu
+              <span class="text-xs font-semibold text-slate-700">Khung soạn thảo mã nguồn của thí sinh:</span>
+              <button type="button" onclick="testPreviewCodeRun()" class="ui-btn-sm ui-btn-primary">
+                ${uiIcon('play', 'ui-icon-xs')}
+                <span>Kiểm tra khung code</span>
               </button>
             </div>
-            <textarea id="previewCodeEditor" rows="7" class="w-full font-mono text-xs p-3 bg-slate-900 text-emerald-400 rounded-xl focus:outline-none" spellcheck="false">${q.codeStarter || '// Khởi tạo mã nguồn sinh viên tại đây\nSELECT * FROM SinhVien WHERE DiemTB >= 8.0;'}</textarea>
-            <div id="previewCodeOutput" class="hidden p-3 bg-slate-100 border border-slate-300 rounded-lg font-mono text-xs text-slate-800"></div>
+            <textarea id="previewCodeEditor" rows="7" class="w-full font-mono text-xs p-3 !bg-slate-900 !text-emerald-300 !border-slate-800 rounded-lg" spellcheck="false">${escapeNotificationHtml(q.codeStarter || '-- Khung mã nguồn sinh viên')}</textarea>
+            <div id="previewCodeOutput" class="hidden p-3 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs text-slate-800"></div>
           </div>
         `;
       } else {
         interactiveBodyHtml = `
-          <div class="mt-4 space-y-3">
-            <label class="text-xs font-bold text-slate-700">Khung Trả Lời Tự Luận Của Sinh Viên:</label>
-            <textarea rows="4" class="w-full text-xs p-3 border border-slate-300 rounded-xl focus:outline-none focus:border-ictu bg-slate-50" placeholder="Sinh viên sẽ nhập phần phân tích tự luận ở đây..."></textarea>
+          <div class="mt-3 space-y-2.5">
+            <span class="block text-xs font-semibold text-slate-700">Khung trả lời tự luận của sinh viên:</span>
+            <textarea rows="4" class="w-full text-xs p-3 border border-slate-300 rounded-lg bg-slate-50" placeholder="Sinh viên nhập bài làm tự luận tại đây..."></textarea>
             ${q.rubric ? `
-              <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900">
-                <span class="font-bold flex items-center"><i class="fa-solid fa-clipboard-check mr-1.5 text-blue-600"></i> Tiêu Chí Chấm Điểm (Rubric):</span>
-                <p class="mt-1">${q.rubric}</p>
+              <div class="p-3 bg-blue-50/60 border border-blue-200 rounded-lg text-xs text-slate-800">
+                <strong class="block text-ictu mb-0.5">Tiêu chí chấm điểm (Rubric):</strong>
+                <p class="whitespace-pre-wrap">${escapeNotificationHtml(q.rubric)}</p>
               </div>
             ` : ''}
           </div>
@@ -435,18 +499,18 @@
       }
 
       container.innerHTML = `
-        <div class="flex items-center justify-between">
-          <div class="flex items-center space-x-2">
-            <span class="text-xs font-bold text-slate-800 uppercase">CÂU ${index + 1} / ${previewExamData.questions.length}</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-slate-900 uppercase">Câu ${index + 1} / ${previewExamData.questions.length}</span>
             ${typeBadge}
             ${cloBadge}
             ${diffBadge}
           </div>
-          <span class="text-xs font-bold text-ictu font-mono">${q.maxScore || 2.5} Điểm</span>
+          <span class="text-xs font-bold text-ictu font-mono">${q.maxScore || 2.5} điểm</span>
         </div>
 
-        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-2">
-          <p class="text-sm font-semibold text-slate-800 leading-relaxed whitespace-pre-line">${q.questionText}</p>
+        <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+          <p class="text-sm font-semibold text-slate-900 leading-relaxed whitespace-pre-line">${escapeNotificationHtml(q.questionText)}</p>
         </div>
 
         ${interactiveBodyHtml}
@@ -462,31 +526,22 @@
     }
 
     function highlightPreviewChoice(letter, isCorrect) {
-      alert(`Bạn đã chọn phương án [${letter}]. ${isCorrect ? 'Phương án này CHÍNH XÁC theo đáp án đề thi!' : 'Phương án này SAI theo đáp án đề thi.'}`);
+      alert(`Phương án [${letter}]: ${isCorrect ? 'ĐÁP ÁN ĐÚNG theo cấu hình đề thi.' : 'Phương án chưa chính xác.'}`);
     }
 
     function testPreviewCodeRun() {
       const out = document.getElementById('previewCodeOutput');
       out.classList.remove('hidden');
-      out.innerHTML = `<span class="text-emerald-700 font-bold"><i class="fa-solid fa-circle-check mr-1"></i> [Chạy thử nghiệm thành công]:</span> Mã nguồn hợp lệ, cú pháp chuẩn. Sinh viên có thể chạy bài làm trực tiếp.`;
+      out.innerHTML = `<span class="text-emerald-700 font-semibold inline-flex items-center gap-1">${uiIcon('check-circle', 'ui-icon-xs')} Khung soạn thảo hoạt động bình thường.</span>`;
     }
 
     async function togglePreviewExamStatusFromModal() {
       if (!previewExamData) return;
-      try {
-        const res = await fetch(`/api/lecturer/exams/${previewExamData.examId}/toggle-status`, { method: "POST" });
-        const data = await res.json();
-        alert(data.message);
+      if (await changeExamOtp(previewExamData.examId)) {
         await loadPreviewExam(previewExamData.examId);
-        loadExams();
-      } catch (err) {
-        alert("Lỗi: " + err.message);
       }
     }
 
-
-
-    // Live Controls for Exam
     async function extendExamTime(examId, minutes) {
       try {
         const res = await fetch(`/api/lecturer/exams/${examId}/extend-time`, {
@@ -503,15 +558,5 @@
     }
 
     async function toggleExamActive(examId) {
-      try {
-        const res = await fetch(`/api/lecturer/exams/${examId}/toggle-status`, { method: "POST" });
-        const data = await res.json();
-        alert(data.message);
-        loadExams();
-      } catch (err) {
-        alert("Lỗi: " + err.message);
-      }
+      await changeExamOtp(examId);
     }
-
-    // Export functions
-

@@ -52,6 +52,27 @@ namespace backend_api.Models
         public string ExtractStatus { get; set; } = "Pending"; // Pending, Extracted, Failed
     }
 
+    public class Lesson
+    {
+        public int Id { get; set; }
+        public int CourseClassId { get; set; }
+        public int SubjectId { get; set; }
+        public string CreatedByEmail { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public int? PublishedRevisionId { get; set; }
+    }
+
+    public class LessonRevision
+    {
+        public int Id { get; set; }
+        public int LessonId { get; set; }
+        public int Version { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public int? AcademicDocumentId { get; set; }
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
     public class Question
     {
         public int Id { get; set; }
@@ -90,6 +111,13 @@ namespace backend_api.Models
         public string Title { get; set; } = string.Empty;
         public int DurationMinutes { get; set; } = 30;
         public string AccessCode { get; set; } = "ICTU2026";
+        // Older exams retain their original static access code. Newly authored exams use expiring OTPs.
+        public bool RequiresOtp { get; set; } = false;
+        public DateTime? OtpIssuedAtUtc { get; set; }
+        public DateTime? OtpExpiresAtUtc { get; set; }
+        public int? ParentExamId { get; set; }
+        public string? VariantCode { get; set; }
+        public string ExamMode { get; set; } = "kiosk";
         public bool IsActive { get; set; } = true;
         // Explicit assessment classification; existing exams remain non-final.
         public bool IsFinalExam { get; set; } = false;
@@ -140,6 +168,34 @@ namespace backend_api.Models
         public int ExamId { get; set; }
         public int QuestionId { get; set; }
         public Question? Question { get; set; }
+        public string? SnapshotJson { get; set; }
+
+        public static string Capture(Question question) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            question.Id,
+            question.SubjectId,
+            question.CourseClassId,
+            question.Type,
+            question.QuestionText,
+            question.OptionA,
+            question.OptionB,
+            question.OptionC,
+            question.OptionD,
+            question.CorrectOption,
+            question.Explanation,
+            question.KeyPoints,
+            question.ProgrammingLanguage,
+            question.StarterCode,
+            question.TestCasesJson,
+            question.Difficulty,
+            question.CloCode,
+            question.BloomLevel
+        });
+
+        public Question GetContent() => string.IsNullOrWhiteSpace(SnapshotJson)
+            ? Question ?? throw new InvalidOperationException("Exam question is missing its source question.")
+            : System.Text.Json.JsonSerializer.Deserialize<Question>(SnapshotJson)
+                ?? throw new InvalidOperationException("Exam question snapshot is invalid.");
     }
 
     public class Student
@@ -181,6 +237,7 @@ namespace backend_api.Models
         public string? SelectedOption { get; set; }
         public string? EssayAnswer { get; set; }
         public string? CodeAnswer { get; set; }
+        public double? AiSuggestedScore { get; set; }
         public double Score { get; set; }
         public string GradingStatus { get; set; } = "AutoGraded";
         public double? LecturerScore { get; set; } // Điểm giảng viên chấm phúc khảo câu này
@@ -199,6 +256,25 @@ namespace backend_api.Models
         public string AfterJson { get; set; } = string.Empty;
     }
 
+    public class ExamOtpAttempt
+    {
+        public int Id { get; set; }
+        public int ExamId { get; set; }
+        public string StudentCode { get; set; } = string.Empty;
+        public int FailedCount { get; set; }
+        public DateTime? LockedUntilUtc { get; set; }
+    }
+
+    public class ExamOtpAudit
+    {
+        public int Id { get; set; }
+        public int ExamId { get; set; }
+        public string Actor { get; set; } = string.Empty;
+        public string Action { get; set; } = string.Empty;
+        public DateTime OccurredAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime? OtpExpiresAtUtc { get; set; }
+    }
+
     public class CheatingLog
     {
         public int Id { get; set; }
@@ -211,15 +287,36 @@ namespace backend_api.Models
 
     public class UserAccount
     {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? PasswordHash { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? PasswordVersion { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int PasswordFailedAttempts { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? PasswordLockedUntilUtc { get; set; }
         public int Id { get; set; }
         public string Email { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
-        public string Role { get; set; } = "Student"; // "Student" or "Lecturer"
+        public string Role { get; set; } = "Student"; // Student, Lecturer, Admin
         public string? StudentCode { get; set; }
         public string AuthProvider { get; set; } = "Google"; // "Google", "Microsoft", "Direct"
         public string Department { get; set; } = "Khoa Công nghệ Thông tin - ICTU";
         public string Title { get; set; } = "Giảng viên"; // TS., ThS., Giảng viên chính
+        public bool IsActive { get; set; } = true;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    public class AdminAudit
+    {
+        public int Id { get; set; }
+        public string ActorEmail { get; set; } = string.Empty;
+        public string Action { get; set; } = string.Empty;
+        public string TargetType { get; set; } = string.Empty;
+        public int TargetId { get; set; }
+        public string BeforeJson { get; set; } = string.Empty;
+        public string AfterJson { get; set; } = string.Empty;
+        public DateTime ChangedAtUtc { get; set; } = DateTime.UtcNow;
     }
 
     // =========================================================================
@@ -259,7 +356,23 @@ namespace backend_api.Models
         public bool IsActive { get; set; } = true;
 
         public List<HomeSubmission> Submissions { get; set; } = new();
+        public List<HomeAssignmentQuestion> Questions { get; set; } = new();
         public List<RubricCriterion> RubricCriteria { get; set; } = new();
+    }
+
+    public class HomeAssignmentQuestion
+    {
+        public int Id { get; set; }
+        public int HomeAssignmentId { get; set; }
+        public int QuestionId { get; set; }
+        public int SortOrder { get; set; }
+        public Question? Question { get; set; }
+        public string? SnapshotJson { get; set; }
+
+        public Question GetContent() => string.IsNullOrWhiteSpace(SnapshotJson)
+            ? Question ?? throw new InvalidOperationException("Home assignment question is missing its source question.")
+            : System.Text.Json.JsonSerializer.Deserialize<Question>(SnapshotJson)
+                ?? throw new InvalidOperationException("Home assignment question snapshot is invalid.");
     }
 
     public class HomeSubmission
@@ -290,6 +403,7 @@ namespace backend_api.Models
         public string AllowedIpSubnet { get; set; } = "ANY";
         public string Status { get; set; } = "Draft"; // Draft, Published, InProgress, Closed
         public DateTime? PublishedAtUtc { get; set; }
+        public DateTime? SubmissionDeadlineUtc { get; set; }
         public DateTime? ClosedAtUtc { get; set; }
 
         public List<ExamRoomJoin> Joins { get; set; } = new();

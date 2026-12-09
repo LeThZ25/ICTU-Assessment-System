@@ -35,6 +35,13 @@ public static class SqlitePerformanceIndexes
         if (connection.State != System.Data.ConnectionState.Open)
             throw new InvalidOperationException("SQLite connection must be open before adding indexes.");
 
+        using var transaction = connection.BeginTransaction();
+        EnsureCreated(connection, transaction);
+        transaction.Commit();
+    }
+
+    internal static void EnsureCreated(DbConnection connection, DbTransaction transaction)
+    {
         var existingColumns = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var index in Indexes)
         {
@@ -42,6 +49,7 @@ public static class SqlitePerformanceIndexes
             {
                 columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 using var inspect = connection.CreateCommand();
+                inspect.Transaction = transaction;
                 inspect.CommandText = $"PRAGMA table_info(\"{index.Table}\");";
                 using (var reader = inspect.ExecuteReader())
                     while (reader.Read()) columns.Add(reader.GetString(1));
@@ -53,6 +61,7 @@ public static class SqlitePerformanceIndexes
             var keys = string.Join(", ", index.Columns.Select(column =>
                 $"\"{column}\"{(column == index.CollatedColumn ? " COLLATE NOCASE" : "")}"));
             using var create = connection.CreateCommand();
+            create.Transaction = transaction;
             create.CommandText = $"CREATE {(index.Unique ? "UNIQUE " : "")}INDEX IF NOT EXISTS \"{index.Name}\" ON \"{index.Table}\" ({keys});";
             try
             {
@@ -62,7 +71,6 @@ public static class SqlitePerformanceIndexes
             {
                 // Keep every historic submission. Give colliding attempts the next free
                 // number for that student before enforcing the unique constraint.
-                using var transaction = connection.BeginTransaction();
                 var attempts = new List<(long RowId, int AssignmentId, string StudentCode, int Number)>();
                 using (var read = connection.CreateCommand())
                 {
@@ -93,9 +101,7 @@ public static class SqlitePerformanceIndexes
                     }
                 }
 
-                create.Transaction = transaction;
                 create.ExecuteNonQuery();
-                transaction.Commit();
             }
         }
     }

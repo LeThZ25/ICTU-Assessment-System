@@ -13,7 +13,7 @@ namespace backend_api.Services
     public interface IAiServiceClient
     {
         Task<AiUploadResult?> UploadDocumentAsync(string filename, Stream stream);
-        Task<AiGenerateResult?> GenerateQuestionsAsync(string subject, string? docId, int numMcq, int numEssay, string difficulty);
+        Task<AiGenerateResult?> GenerateQuestionsAsync(string subject, string? docId, int numMcq, int numEssay, string difficulty, string? topicFocus = null, string? cloDistribution = null);
         Task<AiGradeResult?> GradeSubmissionAsync(string questionText, string keyPoints, string studentAnswer, string subject);
         Task<string?> OralChatAsync(string studentId, int examId, string message, string context, string currentQuestion = "");
     }
@@ -23,15 +23,16 @@ namespace backend_api.Services
         private readonly HttpClient _http;
         private readonly string _primaryUrl;
         private readonly string _fallbackUrl;
-        private readonly int _timeoutSeconds;
+        private readonly string? _evaluationDocumentId;
 
         public AiServiceClient(HttpClient http, IConfiguration configuration)
         {
             _http = http;
-            _primaryUrl = (configuration["AiService:PrimaryUrl"] ?? "https://ictu-ai-module3.onrender.com").TrimEnd('/');
+            _primaryUrl = (configuration["AiService:PrimaryUrl"] ?? "").TrimEnd('/');
             _fallbackUrl = (configuration["AiService:LocalFallbackUrl"] ?? "http://127.0.0.1:8000").TrimEnd('/');
-            _timeoutSeconds = int.TryParse(configuration["AiService:TimeoutSeconds"], out int t) ? t : 20;
-            _http.Timeout = TimeSpan.FromSeconds(_timeoutSeconds);
+            _evaluationDocumentId = configuration["AiService:PrimaryEvaluationDocumentId"]?.Trim();
+            var timeoutSeconds = int.TryParse(configuration["AiService:TimeoutSeconds"], out int t) && t > 0 ? t : 20;
+            _http.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
         }
 
         public async Task<AiUploadResult?> UploadDocumentAsync(string filename, Stream stream)
@@ -54,11 +55,13 @@ namespace backend_api.Services
                     content.Add(byteContent, "file", filename);
 
                     using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(12));
-                    var response = await _http.PostAsync($"{_primaryUrl}/api/documents/upload", content, cts.Token);
+                    using var response = await _http.PostAsync($"{_primaryUrl}/api/documents/upload", content, cts.Token);
                     if (response.IsSuccessStatusCode)
                     {
                         var docJson = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
-                        string docId = docJson.TryGetProperty("document_id", out var idElem) ? idElem.GetString() ?? Guid.NewGuid().ToString() : Guid.NewGuid().ToString();
+                        string? docId = docJson.TryGetProperty("document_id", out var idElem) ? idElem.GetString() : null;
+                        if (!Guid.TryParse(docId, out _))
+                            throw new JsonException("AI upload response does not contain a valid document ID.");
                         int chunks = docJson.TryGetProperty("chunks", out var chElem) ? chElem.GetInt32() : 1;
                         int pages = docJson.TryGetProperty("pages", out var pElem) ? pElem.GetInt32() : 1;
 
@@ -79,17 +82,18 @@ namespace backend_api.Services
                 }
             }
 
-            // 2. Fallback Engine (Local Python Service on 127.0.0.1:8000)
+            if (string.IsNullOrEmpty(_fallbackUrl)) return null;
             try
             {
                 using var content = new MultipartFormDataContent();
                 using var byteContent = new ByteArrayContent(fileBytes);
                 content.Add(byteContent, "file", filename);
 
-                var response = await _http.PostAsync($"{_fallbackUrl}/api/ai/upload-document", content);
+                using var response = await _http.PostAsync($"{_fallbackUrl}/api/ai/upload-document", content);
                 if (response.IsSuccessStatusCode)
                 {
-                    return await response.Content.ReadFromJsonAsync<AiUploadResult>();
+                    var uploaded = await response.Content.ReadFromJsonAsync<AiUploadResult>();
+                    return uploaded is { Success: true } && !string.IsNullOrWhiteSpace(uploaded.Document_Id) ? uploaded : null;
                 }
             }
             catch (Exception ex)
@@ -100,109 +104,146 @@ namespace backend_api.Services
             return null;
         }
 
-        public async Task<AiGenerateResult?> GenerateQuestionsAsync(string subject, string? docId, int numMcq, int numEssay, string difficulty)
+        public async Task<AiGenerateResult?> GenerateQuestionsAsync(string subject, string? docId, int numMcq, int numEssay, string difficulty, string? topicFocus = null, string? cloDistribution = null)
         {
-            // 1. Try Primary Engine (Remote Module 3: POST /api/questions/generate)
-            if (!string.IsNullOrEmpty(_primaryUrl) && !string.IsNullOrEmpty(docId) && Guid.TryParse(docId, out _))
+            var questions = new List<AiGeneratedQuestion>();
+            var primaryDocument = Guid.TryParse(docId, out _);
+            // The documented primary route supports document-based multiple choice.
+            // The local API accepts topic/CLO constraints and supports both formats.
+            if (numMcq > 0 && primaryDocument && !string.IsNullOrEmpty(_primaryUrl) &&
+                string.IsNullOrWhiteSpace(topicFocus) && string.IsNullOrWhiteSpace(cloDistribution))
             {
                 try
                 {
-                    var reqPayload = new
+                    var payload = new
                     {
                         document_id = docId,
-                        number_of_questions = Math.Max(2, numMcq + numEssay),
-                        difficulty = difficulty.ToLower() switch { "hard" => "hard", "easy" => "easy", _ => "medium" },
+                        number_of_questions = numMcq,
+                        difficulty = difficulty.ToLowerInvariant(),
                         question_type = "multiple_choice"
                     };
-
-                    using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    var response = await _http.PostAsJsonAsync($"{_primaryUrl}/api/questions/generate", reqPayload, cts.Token);
+                    using var response = await _http.PostAsJsonAsync($"{_primaryUrl}/api/questions/generate", payload);
                     if (response.IsSuccessStatusCode)
                     {
-                        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
-                        if (json.TryGetProperty("questions", out var qArray) && qArray.ValueKind == JsonValueKind.Array)
+                        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+                        if (json.TryGetProperty("questions", out var items) && items.ValueKind == JsonValueKind.Array)
                         {
-                            var list = new List<AiGeneratedQuestion>();
-                            foreach (var item in qArray.EnumerateArray())
+                            foreach (var item in items.EnumerateArray())
                             {
-                                string qText = item.TryGetProperty("question", out var qElem) ? qElem.GetString() ?? "" : "";
-                                string correct = item.TryGetProperty("correct_answer", out var ansElem) ? ansElem.GetString() ?? "A" : "A";
-                                string explanation = item.TryGetProperty("expected_answer", out var expElem) ? expElem.GetString() ?? "" : "";
-                                var opts = new List<string>();
-                                if (item.TryGetProperty("options", out var optArray) && optArray.ValueKind == JsonValueKind.Array)
-                                {
-                                    foreach (var o in optArray.EnumerateArray()) opts.Add(o.GetString() ?? "");
-                                }
+                                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("options", out var options) ||
+                                    options.ValueKind != JsonValueKind.Array)
+                                    continue;
+                                var choices = options.EnumerateArray().Select(option =>
+                                    option.ValueKind == JsonValueKind.String ? option.GetString()?.Trim() : null).ToArray();
+                                if (choices.Length != 4) continue;
+                                var correct = ReadString(item, "correct_answer")?.Trim();
+                                var matches = choices.Select((choice, index) => (choice, index))
+                                    .Where(entry => string.Equals(entry.choice, correct, StringComparison.OrdinalIgnoreCase)).ToArray();
+                                if (matches.Length == 1 && correct?.ToUpperInvariant() is not ("A" or "B" or "C" or "D") &&
+                                    !string.IsNullOrWhiteSpace(correct))
+                                    correct = ((char)('A' + matches[0].index)).ToString();
 
-                                list.Add(new AiGeneratedQuestion
+                                var question = new AiGeneratedQuestion
                                 {
                                     Type = "mcq",
-                                    Question = qText,
-                                    Option_A = opts.Count > 0 ? opts[0] : "Phương án A",
-                                    Option_B = opts.Count > 1 ? opts[1] : "Phương án B",
-                                    Option_C = opts.Count > 2 ? opts[2] : "Phương án C",
-                                    Option_D = opts.Count > 3 ? opts[3] : "Phương án D",
-                                    Correct_Option = correct.Length == 1 ? correct : "A",
-                                    Explanation = explanation,
+                                    Question = ReadString(item, "question") ?? "",
+                                    Option_A = choices[0],
+                                    Option_B = choices[1],
+                                    Option_C = choices[2],
+                                    Option_D = choices[3],
+                                    Correct_Option = correct,
+                                    Explanation = ReadString(item, "expected_answer"),
                                     Difficulty = difficulty,
-                                    Clo_Code = "CLO1",
-                                    Bloom_Level = "Thông hiểu"
-                                });
-                            }
-
-                            if (list.Count > 0)
-                            {
-                                return new AiGenerateResult
-                                {
-                                    Success = true,
-                                    Subject = subject,
-                                    Total_Questions = list.Count,
-                                    Questions = list
+                                    Clo_Code = ReadString(item, "clo_code") ?? "CLO1",
+                                    Bloom_Level = ReadString(item, "bloom_level") ?? "Thông hiểu",
+                                    Source = "primary"
                                 };
+                                if (HasRequiredFields(question) &&
+                                    !questions.Any(q => string.Equals(q.Question.Trim(), question.Question.Trim(), StringComparison.OrdinalIgnoreCase)))
+                                    questions.Add(question);
+                                if (questions.Count == numMcq) break;
                             }
                         }
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
                 {
-                    Console.WriteLine($"[AiServiceClient] Primary Generate error ({ex.Message}). Auto-routing to Local Engine...");
+                    Console.WriteLine($"[AiServiceClient] Primary question generation unavailable ({ex.GetType().Name}).");
                 }
             }
 
-            // 2. Fallback Engine (Local Python Service on 127.0.0.1:8000)
-            try
+            // Document identifiers are scoped to the service that issued them.
+            if (!primaryDocument && !string.IsNullOrEmpty(_fallbackUrl) && (numMcq > 0 || numEssay > 0))
             {
-                var payload = new
+                try
                 {
-                    subject = subject,
-                    document_id = docId,
-                    num_mcq = numMcq,
-                    num_essay = numEssay,
-                    difficulty = difficulty
-                };
-                var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/generate-questions", payload);
-                if (response.IsSuccessStatusCode)
+                    using var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/generate-questions", new
+                    {
+                        subject,
+                        document_id = docId,
+                        num_mcq = numMcq,
+                        num_essay = numEssay,
+                        difficulty,
+                        topic_focus = topicFocus,
+                        clo_distribution = cloDistribution
+                    });
+                    if (response.IsSuccessStatusCode &&
+                        await response.Content.ReadFromJsonAsync<AiGenerateResult>() is { Success: true, Questions: not null } result)
+                    {
+                        foreach (var question in result.Questions.Where(HasRequiredFields))
+                        {
+                            question.Source = question.Source switch
+                            {
+                                "ai" => "local_ai",
+                                "bank" or "heuristic" => "local_template",
+                                _ => "local_service"
+                            };
+                            questions.Add(question);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
                 {
-                    return await response.Content.ReadFromJsonAsync<AiGenerateResult>();
+                    Console.WriteLine($"[AiServiceClient] Local question generation unavailable ({ex.GetType().Name}).");
                 }
             }
-            catch (Exception ex)
+
+            return questions.Count == 0 ? null : new AiGenerateResult
             {
-                Console.WriteLine($"[AiServiceClient] Fallback GenerateQuestions error: {ex.Message}");
-            }
-            return null;
+                Success = true,
+                Subject = subject,
+                Total_Questions = questions.Count,
+                Questions = questions
+            };
+        }
+
+        private static string? ReadString(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) &&
+            value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+        internal static bool HasRequiredFields(AiGeneratedQuestion? question)
+        {
+            if (question == null || string.IsNullOrWhiteSpace(question.Question) || question.Question.Length > 10000)
+                return false;
+            if (question.Type == "essay") return !string.IsNullOrWhiteSpace(question.Key_Points);
+            if (question.Type != "mcq") return false;
+
+            var options = new[] { question.Option_A, question.Option_B, question.Option_C, question.Option_D };
+            return options.All(option => !string.IsNullOrWhiteSpace(option) && option.Length <= 2000) &&
+                   options.Select(option => option!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4 &&
+                   new[] { "A", "B", "C", "D" }.Contains(question.Correct_Option?.Trim().ToUpperInvariant());
         }
 
         public async Task<AiGradeResult?> GradeSubmissionAsync(string questionText, string keyPoints, string studentAnswer, string subject)
         {
             // 1. Try Primary Engine (Remote Module 3: POST /api/evaluations/evaluate)
-            if (!string.IsNullOrEmpty(_primaryUrl))
+            if (!string.IsNullOrEmpty(_primaryUrl) && Guid.TryParse(_evaluationDocumentId, out _))
             {
                 try
                 {
                     var evalPayload = new
                     {
-                        document_id = Guid.NewGuid().ToString(),
+                        document_id = _evaluationDocumentId,
                         question = questionText,
                         student_answer = studentAnswer,
                         expected_answer = string.IsNullOrWhiteSpace(keyPoints) ? "Nội dung chuẩn theo giáo trình" : keyPoints,
@@ -210,7 +251,7 @@ namespace backend_api.Services
                     };
 
                     using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    var response = await _http.PostAsJsonAsync($"{_primaryUrl}/api/evaluations/evaluate", evalPayload, cts.Token);
+                    using var response = await _http.PostAsJsonAsync($"{_primaryUrl}/api/evaluations/evaluate", evalPayload, cts.Token);
                     if (response.IsSuccessStatusCode)
                     {
                         var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
@@ -219,7 +260,7 @@ namespace backend_api.Services
                             !json.TryGetProperty("score", out var sElem) ||
                             sElem.ValueKind != JsonValueKind.Number ||
                             !sElem.TryGetDouble(out var score) ||
-                            !double.IsFinite(score))
+                            !double.IsFinite(score) || score < 0 || score > 10)
                             throw new JsonException("AI evaluation response does not contain a valid score.");
                         string feedback = json.TryGetProperty("feedback", out var fElem) ? fElem.GetString() ?? "AI đã ghi nhận bài làm." : "AI đã ghi nhận bài làm.";
 
@@ -228,13 +269,8 @@ namespace backend_api.Services
                             Success = true,
                             Score = Math.Round(score, 1),
                             Ai_Feedback = feedback,
-                            Analysis = "Đánh giá bởi Tác tử AI Đánh giá Chuẩn đầu ra (ChromaDB + Qwen Local Engine).",
-                            Rubric = new Dictionary<string, double>
-                            {
-                                { "concepts", Math.Round(score * 0.5, 1) },
-                                { "logic", Math.Round(score * 0.3, 1) },
-                                { "examples", Math.Round(score * 0.2, 1) }
-                            }
+                            Analysis = ReadString(json, "analysis") ?? "",
+                            Source = "primary"
                         };
                     }
                 }
@@ -244,7 +280,7 @@ namespace backend_api.Services
                 }
             }
 
-            // 2. Fallback Engine (Local Python Service on 127.0.0.1:8000)
+            if (string.IsNullOrEmpty(_fallbackUrl)) return null;
             try
             {
                 var payload = new
@@ -254,12 +290,19 @@ namespace backend_api.Services
                     student_answer = studentAnswer,
                     subject = subject
                 };
-                var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/grade-submission", payload);
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/grade-submission", payload, cts.Token);
                 if (response.IsSuccessStatusCode)
                 {
-                    var fallbackGrade = await response.Content.ReadFromJsonAsync<AiGradeResult>();
-                    if (fallbackGrade != null && fallbackGrade.Success && double.IsFinite(fallbackGrade.Score))
-                        return fallbackGrade;
+                    var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
+                    if (json.ValueKind == JsonValueKind.Object && json.TryGetProperty("score", out var scoreElement) &&
+                        scoreElement.ValueKind == JsonValueKind.Number && scoreElement.TryGetDouble(out var score) &&
+                        double.IsFinite(score) && score >= 0 && score <= 10)
+                    {
+                        var grade = json.Deserialize<AiGradeResult>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                        if (grade is { Success: true } && grade.Source is not ("heuristic" or "unavailable"))
+                            return grade;
+                    }
                 }
             }
             catch (Exception ex)
@@ -271,38 +314,7 @@ namespace backend_api.Services
 
         public async Task<string?> OralChatAsync(string studentId, int examId, string message, string context, string currentQuestion = "")
         {
-            // 1. Try Primary Engine (Remote Module 3 RAG: POST /api/rag/answer)
-            if (!string.IsNullOrEmpty(_primaryUrl))
-            {
-                try
-                {
-                    var ragPayload = new
-                    {
-                        document_id = Guid.NewGuid().ToString(),
-                        question = message,
-                        top_k = 2
-                    };
-
-                    using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(12));
-                    var response = await _http.PostAsJsonAsync($"{_primaryUrl}/api/rag/answer", ragPayload, cts.Token);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
-                        if (json.TryGetProperty("answer", out var ansElem))
-                        {
-                            string answer = ansElem.GetString() ?? "";
-                            if (!string.IsNullOrWhiteSpace(answer))
-                                return answer;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[AiServiceClient] Primary OralChat error ({ex.Message}). Auto-routing to Local Engine...");
-                }
-            }
-
-            // 2. Fallback Engine (Local Python Service on 127.0.0.1:8000)
+            if (string.IsNullOrEmpty(_fallbackUrl)) return null;
             try
             {
                 var payload = new
@@ -313,7 +325,7 @@ namespace backend_api.Services
                     current_question = currentQuestion,
                     context = context
                 };
-                var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/chat-oral-exam", payload);
+                using var response = await _http.PostAsJsonAsync($"{_fallbackUrl}/api/ai/chat-oral-exam", payload);
                 if (response.IsSuccessStatusCode)
                 {
                     var res = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -351,6 +363,7 @@ namespace backend_api.Services
 
     public class AiGeneratedQuestion
     {
+        public string? Source { get; set; }
         public string Type { get; set; } = "mcq";
         public string Question { get; set; } = string.Empty;
         public string? Option_A { get; set; }
@@ -370,6 +383,7 @@ namespace backend_api.Services
 
     public class AiGradeResult
     {
+        public string? Source { get; set; }
         public bool Success { get; set; }
         public double Score { get; set; }
         public string Ai_Feedback { get; set; } = string.Empty;

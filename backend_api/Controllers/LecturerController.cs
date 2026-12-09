@@ -66,6 +66,10 @@ namespace backend_api.Controllers
         private static string GenerateExamAccessCode() =>
             Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
 
+        private static string GenerateExamOtp() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+
+        private static bool ValidOtpLifetime(int minutes) => minutes is 5 or 10 or 15;
+
         private static string SnapshotExamSession(ExamSession session, bool includeAnswers = true) =>
             System.Text.Json.JsonSerializer.Serialize(new
             {
@@ -83,7 +87,7 @@ namespace backend_api.Controllers
                 Answers = includeAnswers ? session.Answers.Select(a => new
                 {
                     a.Id, a.QuestionId, a.SelectedOption, a.EssayAnswer, a.CodeAnswer,
-                    a.Score, a.GradingStatus, a.LecturerScore, a.LecturerComment, a.AiFeedback
+                    a.Score, a.AiSuggestedScore, a.GradingStatus, a.LecturerScore, a.LecturerComment, a.AiFeedback
                 }).ToList() : null
             });
 
@@ -357,21 +361,25 @@ namespace backend_api.Controllers
             if (!await CanManageSubject(subjectId)) return Forbid();
             if (file == null || file.Length == 0)
                 return BadRequest(new { success = false, message = "Vui lòng đính kèm tệp tài liệu." });
+            if (file.Length > 20 * 1024 * 1024)
+                return StatusCode(413, new { success = false, code = "FILE_TOO_LARGE", message = "Tệp vượt quá 20 MB." });
 
             var subject = await _db.Subjects.FindAsync(subjectId);
             if (subject == null)
                 return NotFound(new { success = false, message = "Không tìm thấy môn học." });
 
             using var stream = file.OpenReadStream();
-            var aiResult = await _aiClient.UploadDocumentAsync(file.FileName, stream);
+            var aiResult = await _aiClient.UploadDocumentAsync(Path.GetFileName(file.FileName), stream);
+            if (aiResult is not { Success: true } || string.IsNullOrWhiteSpace(aiResult.Document_Id))
+                return StatusCode(503, new { success = false, code = "AI_UNAVAILABLE", message = "Dịch vụ AI chưa lập chỉ mục cho tài liệu. Vui lòng thử lại." });
 
             var doc = new AcademicDocument
             {
                 SubjectId = subjectId,
                 Filename = file.FileName,
-                AiDocId = aiResult?.Document_Id ?? Guid.NewGuid().ToString().Substring(0, 8),
-                ChunksCount = aiResult?.Chunks_Count ?? 1,
-                WordCount = aiResult?.Word_Count ?? 500,
+                AiDocId = aiResult.Document_Id,
+                ChunksCount = aiResult.Chunks_Count,
+                WordCount = aiResult.Word_Count,
                 UploadedAt = DateTime.UtcNow
             };
 
@@ -382,62 +390,62 @@ namespace backend_api.Controllers
             {
                 Success = true,
                 Document = doc,
-                AiPreview = aiResult?.Preview ?? "Tài liệu đã được phân tích và băm nhỏ thành công."
+                AiPreview = aiResult.Preview
             });
         }
 
         [HttpPost("generate-questions")]
         public async Task<IActionResult> GenerateQuestions([FromBody] GenerateMatrixDto dto)
         {
-            if (!await CanManageSubject(dto.SubjectId)) return Forbid();
+            if (!await CanUseQuestionScope(dto.SubjectId, dto.CourseClassId)) return Forbid();
+            var clos = (dto.CloDistribution ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(clo => clo.ToUpperInvariant()).Distinct().ToArray();
+            if (dto.NumMcq is < 0 or > 30 || dto.NumEssay is < 0 or > 10 || dto.NumCode is < 0 or > 5 ||
+                dto.NumMcq + dto.NumEssay + dto.NumCode == 0 || dto.Difficulty is not ("Easy" or "Medium" or "Hard") ||
+                dto.TopicFocus?.Length > 200 || clos.Any(clo => clo is not ("CLO1" or "CLO2" or "CLO3" or "CLO4")))
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Hãy kiểm tra số câu, độ khó, chủ đề và các CLO đã chọn." });
+
             var subject = await _db.Subjects.FindAsync(dto.SubjectId);
             if (subject == null)
                 return NotFound(new { success = false, message = "Môn học không tồn tại." });
 
-            List<AiGeneratedQuestion> questions = new();
+            var docId = string.IsNullOrWhiteSpace(dto.AiDocId) ? null : dto.AiDocId.Trim();
+            if (docId != null && !await _db.Documents.AnyAsync(doc => doc.SubjectId == subject.Id && doc.AiDocId == docId))
+                return NotFound(new { success = false, code = "DOCUMENT_NOT_FOUND", message = "Tài liệu AI không thuộc học phần đã chọn." });
 
-            try
-            {
-                var aiRes = await _aiClient.GenerateQuestionsAsync(
-                    subject.Name, 
-                    dto.AiDocId, 
-                    dto.NumMcq, 
-                    dto.NumEssay, 
-                    dto.Difficulty
-                );
+            var generated = await _aiClient.GenerateQuestionsAsync(subject.Name, docId, dto.NumMcq, dto.NumEssay,
+                dto.Difficulty, dto.TopicFocus?.Trim(), clos.Length == 0 ? null : string.Join(", ", clos));
+            var valid = (generated is { Success: true, Questions: not null } ? generated.Questions : [])
+                .Where(AiServiceClient.HasRequiredFields)
+                .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code?.Trim().ToUpperInvariant()))
+                .Where(q => docId == null || q.Source is "local_ai" or "primary")
+                .ToList();
+            var templates = (docId == null ? GenerateAcademicQuestions(subject, dto.Difficulty) : [])
+                .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code))
+                .OrderByDescending(q => !string.IsNullOrWhiteSpace(dto.TopicFocus) &&
+                    q.Question.Contains(dto.TopicFocus.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var questions = valid.Concat(templates)
+                .DistinctBy(q => q.Question.Trim(), StringComparer.OrdinalIgnoreCase)
+                .GroupBy(q => q.Type)
+                .SelectMany(group => group.Take(group.Key switch
+                {
+                    "mcq" => dto.NumMcq,
+                    "essay" => dto.NumEssay,
+                    "code" => dto.NumCode,
+                    _ => 0
+                }))
+                .ToList();
 
-                if (aiRes != null && aiRes.Questions != null && aiRes.Questions.Count > 0)
-                {
-                    questions.AddRange(aiRes.Questions);
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[LecturerController] Remote AI generate error: {ex.Message}. Falling back to internal Academic Matrix Generator.");
-            }
-
-            // If AI is offline or didn't return enough questions (or user requested coding questions),
-            // complement or generate using Academic Matrix Generator for ICTU curriculum
-            if (questions.Count == 0 || dto.NumCode > 0)
-            {
-                var fallbackQuestions = GenerateAcademicQuestions(subject, dto);
-                if (questions.Count == 0)
-                {
-                    questions = fallbackQuestions;
-                }
-                else
-                {
-                    // Add coding challenges if not provided by external AI
-                    var codeQuestions = fallbackQuestions.Where(q => q.Type == "code").ToList();
-                    questions.AddRange(codeQuestions);
-                }
-            }
+            if (questions.Count == 0)
+                return StatusCode(503, new { success = false, code = "NO_MATCHING_QUESTIONS", message = "Chưa có câu hợp lệ cho ma trận này. Hãy đổi cấu hình hoặc thêm câu hỏi từ ngân hàng." });
 
             return Ok(new
             {
                 Success = true,
                 SubjectName = subject.Name,
                 Total = questions.Count,
+                Requested = dto.NumMcq + dto.NumEssay + dto.NumCode,
                 Questions = questions
             });
         }
@@ -446,118 +454,63 @@ namespace backend_api.Controllers
         public async Task<IActionResult> ApproveQuestions([FromBody] ApproveQuestionsDto dto)
         {
             if (!await CanUseQuestionScope(dto.SubjectId, dto.CourseClassId)) return Forbid();
-            var questionsToAdd = new List<Question>();
+            if (dto.Questions == null || dto.Questions.Count == 0 || dto.Questions.Any(q => q == null))
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Cần ít nhất một câu hỏi hợp lệ để duyệt." });
 
-            foreach (var q in dto.Questions)
+            List<Question> questions;
+            try
             {
-                questionsToAdd.Add(new Question
-                {
-                    SubjectId = dto.SubjectId,
-                    CourseClassId = dto.CourseClassId,
-                    Type = string.IsNullOrWhiteSpace(q.Type) ? "mcq" : q.Type.ToLower(),
-                    QuestionText = q.Question,
-                    OptionA = q.Option_A,
-                    OptionB = q.Option_B,
-                    OptionC = q.Option_C,
-                    OptionD = q.Option_D,
-                    CorrectOption = q.Correct_Option,
-                    Explanation = q.Explanation,
-                    KeyPoints = q.Key_Points,
-                    StarterCode = q.Starter_Code,
-                    TestCasesJson = q.Test_Cases,
-                    ProgrammingLanguage = q.Programming_Language ?? "sql",
-                    Difficulty = string.IsNullOrWhiteSpace(q.Difficulty) ? "Medium" : q.Difficulty,
-                    CloCode = string.IsNullOrWhiteSpace(q.Clo_Code) ? "CLO1" : q.Clo_Code,
-                    BloomLevel = string.IsNullOrWhiteSpace(q.Bloom_Level) ? "Thông hiểu" : q.Bloom_Level,
-                    IsApproved = true,
-                    CreatedAt = DateTime.UtcNow
-                });
+                questions = BuildStudioDraftQuestions(dto.Questions.Select(ToStudioQuestion).ToList(), dto.SubjectId, dto.CourseClassId);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { success = false, code = "VALIDATION", message = ex.Message });
             }
 
-            _db.Questions.AddRange(questionsToAdd);
+            _db.Questions.AddRange(questions);
             await _db.SaveChangesAsync();
-
-            return Ok(new { Success = true, AddedCount = questionsToAdd.Count });
+            return Ok(new { Success = true, AddedCount = questions.Count });
         }
 
         [HttpPost("create-exam-from-matrix")]
         public async Task<IActionResult> CreateExamFromMatrix([FromBody] CreateExamFromMatrixDto dto)
         {
-            if (string.IsNullOrWhiteSpace(dto.Title))
-                return BadRequest(new { success = false, message = "Tiêu đề ca thi không được để trống." });
-            if (!dto.CourseClassId.HasValue || !await CanManageClass(dto.CourseClassId.Value))
-                return Forbid();
+            if (dto?.Questions == null || dto.Questions.Count == 0 || dto.Questions.Any(q => q == null))
+                return BadRequest(new { success = false, message = "Đề thi cần có ít nhất một câu hỏi." });
 
-            if (!await CanUseQuestionScope(dto.SubjectId, dto.CourseClassId)) return Forbid();
-
-            var subject = await _db.Subjects.FindAsync(dto.SubjectId);
-            if (subject == null)
-                return NotFound(new { success = false, message = "Môn học không tồn tại." });
-
-            var exam = new Exam
+            // The legacy matrix endpoint uses the same validation and transaction as Studio.
+            return await CreateExam(new CreateExamDto
             {
                 SubjectId = dto.SubjectId,
                 CourseClassId = dto.CourseClassId,
-                Title = dto.Title.Trim(),
-                DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
-                AccessCode = string.IsNullOrWhiteSpace(dto.AccessCode) ? GenerateExamAccessCode() : dto.AccessCode.Trim().ToUpperInvariant(),
+                Title = dto.Title,
+                DurationMinutes = dto.DurationMinutes,
+                AccessCode = dto.AccessCode,
+                ExamMode = dto.ExamMode,
                 IsFinalExam = dto.IsFinalExam,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            _db.Exams.Add(exam);
-            await _db.SaveChangesAsync();
-
-            var examQuestions = new List<ExamQuestion>();
-            foreach (var qDto in dto.Questions)
-            {
-                var q = new Question
-                {
-                    SubjectId = dto.SubjectId,
-                    CourseClassId = dto.CourseClassId,
-                    Type = string.IsNullOrWhiteSpace(qDto.Type) ? "mcq" : qDto.Type.ToLower(),
-                    QuestionText = qDto.Question,
-                    OptionA = qDto.Option_A,
-                    OptionB = qDto.Option_B,
-                    OptionC = qDto.Option_C,
-                    OptionD = qDto.Option_D,
-                    CorrectOption = qDto.Correct_Option,
-                    Explanation = qDto.Explanation,
-                    KeyPoints = qDto.Key_Points,
-                    StarterCode = qDto.Starter_Code,
-                    TestCasesJson = qDto.Test_Cases,
-                    ProgrammingLanguage = qDto.Programming_Language ?? "sql",
-                    Difficulty = string.IsNullOrWhiteSpace(qDto.Difficulty) ? "Medium" : qDto.Difficulty,
-                    CloCode = string.IsNullOrWhiteSpace(qDto.Clo_Code) ? "CLO1" : qDto.Clo_Code,
-                    BloomLevel = string.IsNullOrWhiteSpace(qDto.Bloom_Level) ? "Thông hiểu" : qDto.Bloom_Level,
-                    IsApproved = true,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _db.Questions.Add(q);
-                await _db.SaveChangesAsync();
-
-                examQuestions.Add(new ExamQuestion
-                {
-                    ExamId = exam.Id,
-                    QuestionId = q.Id
-                });
-            }
-
-            _db.ExamQuestions.AddRange(examQuestions);
-            await _db.SaveChangesAsync();
-
-            return Ok(new
-            {
-                Success = true,
-                ExamId = exam.Id,
-                Title = exam.Title,
-                AccessCode = exam.AccessCode,
-                DurationMinutes = exam.DurationMinutes,
-                TotalQuestions = examQuestions.Count,
-                Message = $"Đã tạo thành công ca thi '{exam.Title}' gồm {examQuestions.Count} câu hỏi chuẩn CLO."
+                QuestionIds = new List<int>(),
+                NewQuestions = dto.Questions.Select(ToStudioQuestion).ToList()
             });
         }
+
+        private static CreateManualQuestionDto ToStudioQuestion(AiGeneratedQuestion q) => new()
+        {
+            Type = q.Type,
+            QuestionText = q.Question,
+            OptionA = q.Option_A,
+            OptionB = q.Option_B,
+            OptionC = q.Option_C,
+            OptionD = q.Option_D,
+            CorrectOption = q.Correct_Option,
+            Explanation = q.Explanation,
+            KeyPoints = q.Key_Points,
+            StarterCode = q.Starter_Code,
+            TestCasesJson = q.Test_Cases,
+            ProgrammingLanguage = q.Programming_Language,
+            Difficulty = q.Difficulty,
+            CloCode = q.Clo_Code,
+            BloomLevel = q.Bloom_Level
+        };
 
         [HttpPost("exams/{id}/generate-variants")]
         public async Task<IActionResult> GenerateExamVariants(int id, [FromBody] GenerateVariantsDto dto)
@@ -574,21 +527,21 @@ namespace backend_api.Controllers
             if (sourceExam == null)
                 return NotFound(new { success = false, message = "Không tìm thấy đề thi gốc." });
             if (!await CanManageExam(id)) return Forbid();
-            if (string.IsNullOrWhiteSpace(sourceExam.AccessCode))
-                return BadRequest(new { success = false, message = "Đề thi gốc chưa có mã truy cập hợp lệ." });
 
-            var sourceQuestions = sourceExam.ExamQuestions.Where(eq => eq.Question != null).Select(eq => eq.Question!).ToList();
+            var sourceQuestions = sourceExam.ExamQuestions.Where(eq => eq.Question != null).Select(eq => eq.GetContent()).ToList();
             if (sourceQuestions.Count == 0)
                 return BadRequest(new { success = false, message = "Đề thi gốc chưa có câu hỏi nào để tạo biến thể." });
 
             int count = Math.Clamp(dto.VariantCount.Value, 2, 8);
 
             // Vá M3: Idempotent — nếu đã có các biến thể con thì trả về danh sách cũ thay vì tạo thêm
+            var legacyPrefix = string.IsNullOrWhiteSpace(sourceExam.AccessCode)
+                ? null : $"{sourceExam.AccessCode}_";
             var existingVariants = await _db.Exams
-                .Where(e => e.CourseClassId == sourceExam.CourseClassId &&
-                    e.SubjectId == sourceExam.SubjectId && e.AccessCode != null &&
-                    e.AccessCode.StartsWith($"{sourceExam.AccessCode}_") && e.Id != id)
-                .OrderBy(e => e.AccessCode)
+                .Where(e => e.ParentExamId == id || (legacyPrefix != null &&
+                    e.CourseClassId == sourceExam.CourseClassId &&
+                    e.SubjectId == sourceExam.SubjectId && e.AccessCode.StartsWith(legacyPrefix) && e.Id != id))
+                .OrderBy(e => e.VariantCode).ThenBy(e => e.Id)
                 .ToListAsync();
 
             if (existingVariants.Any())
@@ -599,13 +552,13 @@ namespace backend_api.Controllers
                     Message = $"Đã có {existingVariants.Count} biến thể mã đề thi được tạo trước đó. Trả về danh sách hiện có (idempotent).",
                     Variants = existingVariants.Select(v => new
                     {
-                        VariantCode = v.AccessCode!.Substring(v.AccessCode.LastIndexOf('_') + 1),
+                        VariantCode = v.VariantCode ?? v.AccessCode.Substring(v.AccessCode.LastIndexOf('_') + 1),
                         ExamId = v.Id,
                         Title = v.Title,
-                        AccessCode = v.AccessCode,
+                        AccessCode = v.RequiresOtp ? (v.IsActive && v.OtpExpiresAtUtc > DateTime.UtcNow ? v.AccessCode : null) : v.AccessCode,
                         TotalQuestions = sourceQuestions.Count
                     }).ToList(),
-                    VariantExamCodes = existingVariants.Select(v => v.AccessCode!.Substring(v.AccessCode.LastIndexOf('_') + 1)).ToList(),
+                    VariantExamCodes = existingVariants.Select(v => v.VariantCode ?? v.AccessCode.Substring(v.AccessCode.LastIndexOf('_') + 1)).ToList(),
                     Idempotent = true
                 });
             }
@@ -624,9 +577,13 @@ namespace backend_api.Controllers
                     CourseClassId = sourceExam.CourseClassId,
                     Title = variantTitle,
                     DurationMinutes = sourceExam.DurationMinutes,
-                    AccessCode = $"{sourceExam.AccessCode}_{variantCode}",
+                    ParentExamId = sourceExam.Id,
+                    VariantCode = variantCode.ToString(),
+                    AccessCode = string.Empty,
+                    RequiresOtp = true,
+                    ExamMode = sourceExam.ExamMode,
                     IsFinalExam = sourceExam.IsFinalExam,
-                    IsActive = true,
+                    IsActive = false,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -684,11 +641,11 @@ namespace backend_api.Controllers
                         _db.Questions.Add(variantQ);
                         await _db.SaveChangesAsync();
 
-                        eqList.Add(new ExamQuestion { ExamId = variantExam.Id, QuestionId = variantQ.Id });
+                        eqList.Add(new ExamQuestion { ExamId = variantExam.Id, QuestionId = variantQ.Id, SnapshotJson = ExamQuestion.Capture(variantQ) });
                     }
                     else
                     {
-                        eqList.Add(new ExamQuestion { ExamId = variantExam.Id, QuestionId = q.Id });
+                        eqList.Add(new ExamQuestion { ExamId = variantExam.Id, QuestionId = q.Id, SnapshotJson = ExamQuestion.Capture(q) });
                     }
                 }
 
@@ -700,7 +657,7 @@ namespace backend_api.Controllers
                     VariantCode = variantCode,
                     ExamId = variantExam.Id,
                     Title = variantTitle,
-                    AccessCode = variantExam.AccessCode,
+                    AccessCode = (string?)null,
                     TotalQuestions = eqList.Count
                 });
             }
@@ -714,14 +671,10 @@ namespace backend_api.Controllers
             });
         }
 
-        private List<AiGeneratedQuestion> GenerateAcademicQuestions(Subject subject, GenerateMatrixDto dto)
+        private static List<AiGeneratedQuestion> GenerateAcademicQuestions(Subject subject, string difficulty)
         {
             var list = new List<AiGeneratedQuestion>();
             bool isDb = subject.Name.Contains("dữ liệu", StringComparison.OrdinalIgnoreCase) || (subject.Code != null && subject.Code.Contains("CS301", StringComparison.OrdinalIgnoreCase));
-
-            int mcqCount = Math.Max(0, dto.NumMcq);
-            int essayCount = Math.Max(0, dto.NumEssay);
-            int codeCount = Math.Max(0, dto.NumCode);
 
             var dbMcqTemplates = new[]
             {
@@ -767,9 +720,8 @@ namespace backend_api.Controllers
             var essaySource = isDb ? dbEssayTemplates : aiEssayTemplates;
             var codeSource = isDb ? dbCodeTemplates : aiCodeTemplates;
 
-            for (int i = 0; i < mcqCount; i++)
+            foreach (var t in mcqSource)
             {
-                var t = mcqSource[i % mcqSource.Length];
                 list.Add(new AiGeneratedQuestion
                 {
                     Type = "mcq",
@@ -782,13 +734,13 @@ namespace backend_api.Controllers
                     Explanation = t.Exp,
                     Clo_Code = t.Clo,
                     Bloom_Level = t.Bloom,
-                    Difficulty = dto.Difficulty
+                    Difficulty = difficulty,
+                    Source = "lcms_template"
                 });
             }
 
-            for (int i = 0; i < essayCount; i++)
+            foreach (var t in essaySource)
             {
-                var t = essaySource[i % essaySource.Length];
                 list.Add(new AiGeneratedQuestion
                 {
                     Type = "essay",
@@ -796,13 +748,13 @@ namespace backend_api.Controllers
                     Key_Points = t.Rubric,
                     Clo_Code = t.Clo,
                     Bloom_Level = t.Bloom,
-                    Difficulty = dto.Difficulty
+                    Difficulty = difficulty,
+                    Source = "lcms_template"
                 });
             }
 
-            for (int i = 0; i < codeCount; i++)
+            foreach (var t in codeSource)
             {
-                var t = codeSource[i % codeSource.Length];
                 list.Add(new AiGeneratedQuestion
                 {
                     Type = "code",
@@ -812,7 +764,8 @@ namespace backend_api.Controllers
                     Programming_Language = isDb ? "sql" : "python",
                     Clo_Code = t.Clo,
                     Bloom_Level = t.Bloom,
-                    Difficulty = dto.Difficulty
+                    Difficulty = difficulty,
+                    Source = "lcms_template"
                 });
             }
 
@@ -839,32 +792,11 @@ namespace backend_api.Controllers
         [HttpPost("create-question")]
         public async Task<IActionResult> CreateManualQuestion([FromBody] CreateManualQuestionDto dto)
         {
+            if (dto == null) return BadRequest(new { success = false, message = "Thiếu dữ liệu câu hỏi." });
             if (!await CanUseQuestionScope(dto.SubjectId, dto.CourseClassId)) return Forbid();
-            if (string.IsNullOrWhiteSpace(dto.QuestionText))
-                return BadRequest(new { success = false, message = "Nội dung câu hỏi không được để trống." });
-
-            var q = new Question
-            {
-                SubjectId = dto.SubjectId,
-                CourseClassId = dto.CourseClassId,
-                Type = string.IsNullOrWhiteSpace(dto.Type) ? "mcq" : dto.Type.ToLower(),
-                QuestionText = dto.QuestionText.Trim(),
-                OptionA = dto.OptionA?.Trim(),
-                OptionB = dto.OptionB?.Trim(),
-                OptionC = dto.OptionC?.Trim(),
-                OptionD = dto.OptionD?.Trim(),
-                CorrectOption = dto.CorrectOption?.Trim().ToUpper(),
-                Explanation = dto.Explanation?.Trim(),
-                KeyPoints = dto.KeyPoints?.Trim(),
-                ProgrammingLanguage = dto.ProgrammingLanguage ?? "sql",
-                StarterCode = dto.StarterCode,
-                TestCasesJson = dto.TestCasesJson,
-                Difficulty = dto.Difficulty ?? "Medium",
-                CloCode = dto.CloCode ?? "CLO1",
-                BloomLevel = dto.BloomLevel ?? "Vận dụng",
-                IsApproved = true,
-                CreatedAt = DateTime.UtcNow
-            };
+            Question q;
+            try { q = BuildStudioDraftQuestions(new List<CreateManualQuestionDto> { dto }, dto.SubjectId, dto.CourseClassId).Single(); }
+            catch (ArgumentException ex) { return BadRequest(new { success = false, message = ex.Message }); }
 
             _db.Questions.Add(q);
             await _db.SaveChangesAsync();
@@ -970,6 +902,8 @@ namespace backend_api.Controllers
             {
                 return BadRequest(new { success = false, message = "Vui lòng nhập tên đề thi và chọn học phần hợp lệ." });
             }
+            if (dto.ExamMode != "kiosk" && dto.ExamMode != "monitoring")
+                return BadRequest(new { success = false, message = "Chế độ thi không hợp lệ." });
             if (!dto.CourseClassId.HasValue || !await CanManageClass(dto.CourseClassId.Value))
                 return Forbid();
 
@@ -981,20 +915,23 @@ namespace backend_api.Controllers
             var subjectId = courseClass.SubjectId;
             var availableQuestions = _db.Questions.Where(q => q.SubjectId == subjectId && q.IsApproved &&
                 (q.CourseClassId == null || q.CourseClassId == courseClass.Id));
-            List<int> questionIds;
-            if (dto.QuestionIds != null && dto.QuestionIds.Count > 0)
-            {
-                questionIds = dto.QuestionIds.Distinct().ToList();
-                var validIds = await availableQuestions.Where(q => questionIds.Contains(q.Id)).Select(q => q.Id).ToListAsync();
-                if (validIds.Count != questionIds.Count)
-                    return BadRequest(new { success = false, message = "Đề thi chứa câu hỏi chưa duyệt hoặc không thuộc lớp học phần." });
-            }
-            else
-            {
-                questionIds = await availableQuestions.OrderBy(q => q.Id).Select(q => q.Id).Take(15).ToListAsync();
-            }
-            if (questionIds.Count == 0)
+            var questionIds = dto.QuestionIds == null && dto.NewQuestions == null
+                ? (await availableQuestions.OrderBy(q => q.Id).ToListAsync())
+                    .Where(IsStudioPublishableQuestion).Take(15).Select(q => q.Id).ToList()
+                : await GetStudioBankQuestionIds(subjectId, courseClass.Id, dto.QuestionIds);
+            if (questionIds == null)
+                return BadRequest(new { success = false, message = "Câu hỏi ngân hàng trùng lặp, thiếu đáp án/barem, chưa duyệt hoặc ngoài phạm vi lớp." });
+
+            List<Question> newQuestions;
+            try { newQuestions = BuildStudioDraftQuestions(dto.NewQuestions, subjectId, courseClass.Id); }
+            catch (ArgumentException ex) { return BadRequest(new { success = false, message = ex.Message }); }
+            if (questionIds.Count + newQuestions.Count > 100)
+                return BadRequest(new { success = false, message = "Một bài đánh giá tối đa 100 câu hỏi." });
+            if (questionIds.Count + newQuestions.Count == 0)
                 return BadRequest(new { success = false, message = "Không có câu hỏi hợp lệ để tạo đề thi." });
+            var questionOrder = GetStudioQuestionOrder(questionIds, newQuestions.Count, dto.QuestionOrder);
+            if (questionOrder == null)
+                return BadRequest(new { success = false, message = "Thứ tự câu hỏi trong đề không hợp lệ." });
 
             var exam = new Exam
             {
@@ -1002,20 +939,43 @@ namespace backend_api.Controllers
                 CourseClassId = dto.CourseClassId,
                 Title = dto.Title,
                 DurationMinutes = dto.DurationMinutes,
-                AccessCode = string.IsNullOrWhiteSpace(dto.AccessCode) ? GenerateExamAccessCode() : dto.AccessCode.Trim().ToUpperInvariant(),
+                AccessCode = string.Empty,
+                RequiresOtp = true,
+                ExamMode = dto.ExamMode,
                 IsFinalExam = dto.IsFinalExam,
-                IsActive = true,
+                IsActive = false,
                 CreatedAt = DateTime.UtcNow
             };
 
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             _db.Exams.Add(exam);
+            _db.Questions.AddRange(newQuestions);
             await _db.SaveChangesAsync();
 
-            foreach (var questionId in questionIds)
-                _db.ExamQuestions.Add(new ExamQuestion { ExamId = exam.Id, QuestionId = questionId });
+            var selectedQuestions = await _db.Questions
+                .Where(q => questionIds.Contains(q.Id))
+                .ToDictionaryAsync(q => q.Id);
+            foreach (var question in newQuestions)
+                selectedQuestions.Add(question.Id, question);
+
+            foreach (var questionId in questionOrder.Select(id => id > 0 ? id : newQuestions[-id - 1].Id))
+                _db.ExamQuestions.Add(new ExamQuestion
+                {
+                    ExamId = exam.Id,
+                    QuestionId = questionId,
+                    SnapshotJson = ExamQuestion.Capture(selectedQuestions[questionId])
+                });
 
             await _db.SaveChangesAsync();
-            return Ok(new { Success = true, ExamId = exam.Id, Title = exam.Title });
+            await transaction.CommitAsync();
+            return Ok(new
+            {
+                Success = true, ExamId = exam.Id, Title = exam.Title,
+                AccessCode = (string?)null, IsActive = exam.IsActive, RequiresOtp = true,
+                DurationMinutes = exam.DurationMinutes,
+                TotalQuestions = questionIds.Count + newQuestions.Count,
+                QuestionCount = questionIds.Count + newQuestions.Count
+            });
         }
 
         [HttpGet("exams")]
@@ -1040,7 +1000,10 @@ namespace backend_api.Controllers
                     CourseClassCode = e.CourseClass != null ? e.CourseClass.ClassCode : null,
                     CourseClassName = e.CourseClass != null ? e.CourseClass.ClassName : null,
                     e.DurationMinutes,
-                    e.AccessCode,
+                    AccessCode = !e.RequiresOtp || (e.IsActive && e.OtpExpiresAtUtc > DateTime.UtcNow) ? e.AccessCode : null,
+                    e.RequiresOtp,
+                    e.OtpExpiresAtUtc,
+                    e.ExamMode,
                     e.IsFinalExam,
                     e.IsActive,
                     e.CreatedAt,
@@ -1069,7 +1032,7 @@ namespace backend_api.Controllers
             var questions = exam.ExamQuestions
                 .Where(eq => eq.Question != null)
                 .Select(eq => {
-                    var q = eq.Question!;
+                    var q = eq.GetContent();
                     var options = new List<string>();
                     if (!string.IsNullOrWhiteSpace(q.OptionA)) options.Add(q.OptionA.StartsWith("A.") ? q.OptionA : "A. " + q.OptionA);
                     if (!string.IsNullOrWhiteSpace(q.OptionB)) options.Add(q.OptionB.StartsWith("B.") ? q.OptionB : "B. " + q.OptionB);
@@ -1101,6 +1064,8 @@ namespace backend_api.Controllers
                 TotalQuestions = questions.Count,
                 DurationMinutes = exam.DurationMinutes,
                 IsActive = exam.IsActive,
+                RequiresOtp = exam.RequiresOtp,
+                OtpExpiresAtUtc = exam.OtpExpiresAtUtc,
                 Questions = questions
             });
         }
@@ -1451,9 +1416,13 @@ namespace backend_api.Controllers
 
             // Compute CLO achievement statistics
             var cloStats = new Dictionary<string, object>();
-            var cloGroups = exam.ExamQuestions
-                .Where(eq => eq.Question != null && !string.IsNullOrEmpty(eq.Question.CloCode))
-                .GroupBy(eq => eq.Question!.CloCode);
+            var examQuestionContent = exam.ExamQuestions
+                .Where(eq => eq.Question != null)
+                .Select(eq => new { eq.QuestionId, Content = eq.GetContent() })
+                .ToList();
+            var cloGroups = examQuestionContent
+                .Where(eq => !string.IsNullOrEmpty(eq.Content.CloCode))
+                .GroupBy(eq => eq.Content.CloCode);
 
             foreach (var group in cloGroups)
             {
@@ -1474,14 +1443,14 @@ namespace backend_api.Controllers
             // Vá M4: Không bịa số CLO — nếu chưa có bài nộp, trích xuất cấu trúc CLO thực tế từ đề thi
             if (!cloStats.Any())
             {
-                var distinctClos = exam.ExamQuestions
-                    .Where(eq => eq.Question != null && !string.IsNullOrEmpty(eq.Question.CloCode))
-                    .Select(eq => eq.Question!.CloCode)
+                var distinctClos = examQuestionContent
+                    .Where(eq => !string.IsNullOrEmpty(eq.Content.CloCode))
+                    .Select(eq => eq.Content.CloCode)
                     .Distinct();
 
                 foreach (var code in distinctClos)
                 {
-                    int qCount = exam.ExamQuestions.Count(eq => eq.Question?.CloCode == code);
+                    int qCount = examQuestionContent.Count(eq => eq.Content.CloCode == code);
                     cloStats[code] = new
                     {
                         CloCode = code,
@@ -1558,6 +1527,7 @@ namespace backend_api.Controllers
             if (dto == null || !double.IsFinite(dto.NewScore) || dto.NewScore < 0 || dto.NewScore > 10)
                 return BadRequest(new { success = false, message = "Điểm tổng kết phải nằm trong khoảng 0–10." });
 
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             var session = await _db.ExamSessions
                 .Include(s => s.Answers)
                 .FirstOrDefaultAsync(s => s.Id == dto.SessionId);
@@ -1601,7 +1571,6 @@ namespace backend_api.Controllers
             if (Math.Abs(Math.Round(dto.NewScore, 1) - calculatedScore) > 0.001)
                 return BadRequest(new { success = false, message = $"Điểm tổng phải bằng trung bình điểm từng câu trên toàn bộ {assignedCount} câu được giao ({calculatedScore}/10)." });
 
-            await using var transaction = await _db.Database.BeginTransactionAsync();
             var beforeJson = SnapshotExamSession(session);
 
             if (session.OriginalScore == null)
@@ -1724,32 +1693,44 @@ namespace backend_api.Controllers
                 return NotFound(new { success = false, message = "Không tìm thấy bài nộp của thí sinh." });
             if (!await CanManageExam(session.ExamId)) return Forbid();
 
-            var answers = session.Answers.Select(a => new
+            var examQuestionContent = (await _db.ExamQuestions
+                .Where(eq => eq.ExamId == session.ExamId)
+                .Include(eq => eq.Question)
+                .AsNoTracking()
+                .ToListAsync())
+                .ToDictionary(eq => eq.QuestionId, eq => eq.GetContent());
+            var answers = session.Answers.Select(a =>
             {
+                var q = examQuestionContent.GetValueOrDefault(a.QuestionId) ?? a.Question;
+                return new
+                {
                 a.Id,
                 a.QuestionId,
-                QuestionText = a.Question?.QuestionText ?? "N/A",
-                Type = a.Question?.Type ?? "mcq",
-                Difficulty = a.Question?.Difficulty ?? "Medium",
-                CloCode = a.Question?.CloCode ?? "CLO1",
-                BloomLevel = a.Question?.BloomLevel ?? "Thông hiểu",
-                OptionA = a.Question?.OptionA,
-                OptionB = a.Question?.OptionB,
-                OptionC = a.Question?.OptionC,
-                OptionD = a.Question?.OptionD,
-                CorrectOption = a.Question?.CorrectOption,
-                Explanation = a.Question?.Explanation,
-                ProgrammingLanguage = a.Question?.ProgrammingLanguage,
-                StarterCode = a.Question?.StarterCode,
-                TestCasesJson = a.Question?.TestCasesJson,
+                QuestionText = q?.QuestionText ?? "N/A",
+                Type = q?.Type ?? "mcq",
+                Difficulty = q?.Difficulty ?? "Medium",
+                CloCode = q?.CloCode ?? "CLO1",
+                BloomLevel = q?.BloomLevel ?? "Thông hiểu",
+                OptionA = q?.OptionA,
+                OptionB = q?.OptionB,
+                OptionC = q?.OptionC,
+                OptionD = q?.OptionD,
+                CorrectOption = q?.CorrectOption,
+                Explanation = q?.Explanation,
+                KeyPoints = q?.KeyPoints,
+                ProgrammingLanguage = q?.ProgrammingLanguage,
+                StarterCode = q?.StarterCode,
+                TestCasesJson = q?.TestCasesJson,
                 SelectedOption = a.SelectedOption,
                 EssayAnswer = a.EssayAnswer,
                 CodeAnswer = a.CodeAnswer,
                 Score = a.Score,
+                a.AiSuggestedScore,
                 LecturerScore = a.LecturerScore,
                 LecturerComment = a.LecturerComment,
                 AiFeedback = a.AiFeedback,
                 GradingStatus = a.GradingStatus
+                };
             }).ToList();
 
             return Ok(new
@@ -1807,6 +1788,11 @@ namespace backend_api.Controllers
             if (exam == null)
                 return NotFound(new { success = false, message = "Không tìm thấy kỳ thi." });
 
+            var questionTypes = (await _db.ExamQuestions.AsNoTracking()
+                .Include(eq => eq.Question)
+                .Where(eq => eq.ExamId == examId).ToListAsync())
+                .ToDictionary(eq => eq.QuestionId, eq => eq.GetContent().Type);
+
             var enrollmentRows = exam.CourseClassId.HasValue
                 ? await _db.ClassEnrollments.Where(c => c.CourseClassId == exam.CourseClassId.Value).ToListAsync()
                 : new List<ClassEnrollment>();
@@ -1844,12 +1830,14 @@ namespace backend_api.Controllers
                 foreach (var a in s.Answers)
                 {
                     double actualScore = a.LecturerScore ?? a.Score;
-                    if (a.Question?.Type == "mcq")
+                    var questionType = questionTypes.TryGetValue(a.QuestionId, out var savedType)
+                        ? savedType : a.Question?.Type;
+                    if (questionType == "mcq")
                     {
                         mcqScore += actualScore;
                         mcqCount++;
                     }
-                    else if (a.Question?.Type == "code")
+                    else if (questionType == "code")
                     {
                         codeScore += actualScore;
                         codeCount++;
@@ -1919,14 +1907,17 @@ namespace backend_api.Controllers
             sb.AppendLine();
 
             var clos = new[] { "CLO1", "CLO2", "CLO3", "CLO4" };
+            var questionCloCodes = exam.ExamQuestions
+                .Where(eq => eq.Question != null)
+                .ToDictionary(eq => eq.QuestionId, eq => eq.GetContent().CloCode);
             sb.AppendLine("Chuẩn Đầu Ra (CLO),Mô Tả Năng Lực,Tổng Số Câu Hỏi,Số Thí Sinh Đạt (>=5.0),Tỷ Lệ Đạt (%),Đánh Giá Chuẩn");
 
             foreach (var clo in clos)
             {
-                int qCount = exam.ExamQuestions.Count(eq => eq.Question != null && string.Equals(eq.Question.CloCode, clo, StringComparison.OrdinalIgnoreCase));
+                int qCount = questionCloCodes.Values.Count(code => string.Equals(code, clo, StringComparison.OrdinalIgnoreCase));
                 var cloScores = exam.Sessions.Where(s => s.Status == "Submitted" && s.GradingStatus != "PendingReview").Select(s =>
                 {
-                    var ans = s.Answers.Where(a => a.Question != null && string.Equals(a.Question.CloCode, clo, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var ans = s.Answers.Where(a => questionCloCodes.TryGetValue(a.QuestionId, out var code) && string.Equals(code, clo, StringComparison.OrdinalIgnoreCase)).ToList();
                     return ans.Any() ? ans.Average(a => a.LecturerScore ?? a.Score) : (double?)null;
                 }).Where(sc => sc.HasValue).Select(sc => sc!.Value).ToList();
 
@@ -2089,22 +2080,78 @@ namespace backend_api.Controllers
         }
 
         [HttpPost("exams/{id}/toggle-status")]
-        public async Task<IActionResult> ToggleExamStatus(int id)
+        public async Task<IActionResult> ToggleExamStatus(int id, [FromQuery] int otpMinutes = 15)
         {
             var exam = await _db.Exams.FindAsync(id);
             if (exam == null)
                 return NotFound(new { success = false, message = "Không tìm thấy kỳ thi." });
             if (!await CanManageExam(id)) return Forbid();
 
+            if (!exam.IsActive && exam.RequiresOtp && !ValidOtpLifetime(otpMinutes))
+                return BadRequest(new { success = false, message = "Thời hạn OTP chỉ được chọn 5, 10 hoặc 15 phút." });
+
             exam.IsActive = !exam.IsActive;
+            if (exam.RequiresOtp)
+            {
+                exam.AccessCode = exam.IsActive ? GenerateExamOtp() : string.Empty;
+                exam.OtpIssuedAtUtc = exam.IsActive ? DateTime.UtcNow : null;
+                exam.OtpExpiresAtUtc = exam.IsActive ? DateTime.UtcNow.AddMinutes(otpMinutes) : null;
+                _db.ExamOtpAudits.Add(new ExamOtpAudit
+                {
+                    ExamId = id,
+                    Actor = LecturerEmailKey ?? "",
+                    Action = exam.IsActive ? "Opened" : "Closed",
+                    OtpExpiresAtUtc = exam.OtpExpiresAtUtc
+                });
+            }
             await _db.SaveChangesAsync();
 
             return Ok(new
             {
                 success = true,
                 isActive = exam.IsActive,
+                requiresOtp = exam.RequiresOtp,
+                accessCode = exam.RequiresOtp ? (exam.IsActive ? exam.AccessCode : null) : exam.AccessCode,
+                otpExpiresAtUtc = exam.OtpExpiresAtUtc,
                 message = exam.IsActive ? "Đã mở ca thi cho sinh viên truy cập." : "Đã khóa ca thi an toàn."
             });
+        }
+
+        [HttpPost("exams/{id}/reissue-otp")]
+        public async Task<IActionResult> ReissueExamOtp(int id, [FromQuery] int otpMinutes = 15)
+        {
+            if (!await CanManageExam(id)) return Forbid();
+            var exam = await _db.Exams.FindAsync(id);
+            if (exam == null) return NotFound();
+            if (!exam.RequiresOtp || !exam.IsActive)
+                return StatusCode(409, new { success = false, message = "Cần mở phòng thi sử dụng OTP trước khi cấp lại mã." });
+            if (!ValidOtpLifetime(otpMinutes))
+                return BadRequest(new { success = false, message = "Thời hạn OTP chỉ được chọn 5, 10 hoặc 15 phút." });
+
+            var previousOtp = exam.AccessCode;
+            do { exam.AccessCode = GenerateExamOtp(); } while (exam.AccessCode == previousOtp);
+            exam.OtpIssuedAtUtc = DateTime.UtcNow;
+            exam.OtpExpiresAtUtc = exam.OtpIssuedAtUtc.Value.AddMinutes(otpMinutes);
+            _db.ExamOtpAudits.Add(new ExamOtpAudit
+            {
+                ExamId = id,
+                Actor = LecturerEmailKey ?? "",
+                Action = "Reissued",
+                OtpExpiresAtUtc = exam.OtpExpiresAtUtc
+            });
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true, accessCode = exam.AccessCode, otpExpiresAtUtc = exam.OtpExpiresAtUtc,
+                message = "Đã cấp lại OTP. Mã trước đó hết hiệu lực ngay lập tức." });
+        }
+
+        [HttpGet("exams/{id}/otp-history")]
+        public async Task<IActionResult> GetExamOtpHistory(int id)
+        {
+            if (!await CanManageExam(id)) return Forbid();
+            var events = await _db.ExamOtpAudits.AsNoTracking().Where(e => e.ExamId == id)
+                .OrderByDescending(e => e.Id).Select(e => new { e.Action, e.Actor, e.OccurredAtUtc, e.OtpExpiresAtUtc })
+                .ToListAsync();
+            return Ok(events);
         }
 
         [HttpPost("sessions/{id}/force-submit")]
@@ -2133,15 +2180,20 @@ namespace backend_api.Controllers
             }
 
             bool needsReview = false;
+            var questionContent = (await _db.ExamQuestions
+                .Where(eq => eq.ExamId == session.ExamId)
+                .Include(eq => eq.Question)
+                .ToListAsync()).ToDictionary(eq => eq.QuestionId, eq => eq.GetContent());
             foreach (var ans in session.Answers)
             {
-                if (ans.Question?.Type == "mcq")
+                var q = questionContent.GetValueOrDefault(ans.QuestionId) ?? ans.Question;
+                if (q?.Type == "mcq")
                 {
-                    ans.Score = string.Equals(ans.SelectedOption?.Trim(), ans.Question.CorrectOption?.Trim(), StringComparison.OrdinalIgnoreCase) ? 10.0 : 0.0;
+                    ans.Score = string.Equals(ans.SelectedOption?.Trim(), q.CorrectOption?.Trim(), StringComparison.OrdinalIgnoreCase) ? 10.0 : 0.0;
                     ans.GradingStatus = "AutoGraded";
                 }
-                else if ((ans.Question?.Type == "essay" && !string.IsNullOrWhiteSpace(ans.EssayAnswer)) ||
-                         (ans.Question?.Type == "code" && !string.IsNullOrWhiteSpace(ans.CodeAnswer ?? ans.EssayAnswer)))
+                else if ((q?.Type == "essay" && !string.IsNullOrWhiteSpace(ans.EssayAnswer)) ||
+                         (q?.Type == "code" && !string.IsNullOrWhiteSpace(ans.CodeAnswer ?? ans.EssayAnswer)))
                 {
                     ans.GradingStatus = "PendingReview";
                     needsReview = true;
@@ -2348,6 +2400,7 @@ namespace backend_api.Controllers
         public string Title { get; set; } = string.Empty;
         public int DurationMinutes { get; set; } = 30;
         public string AccessCode { get; set; } = string.Empty;
+        public string ExamMode { get; set; } = "kiosk";
         public bool IsFinalExam { get; set; }
         public List<AiGeneratedQuestion> Questions { get; set; } = new();
     }
@@ -2364,8 +2417,11 @@ namespace backend_api.Controllers
         public string Title { get; set; } = string.Empty;
         public int DurationMinutes { get; set; } = 30;
         public string AccessCode { get; set; } = string.Empty;
+        public string ExamMode { get; set; } = "kiosk";
         public bool IsFinalExam { get; set; }
         public List<int>? QuestionIds { get; set; }
+        public List<CreateManualQuestionDto>? NewQuestions { get; set; }
+        public List<int>? QuestionOrder { get; set; }
     }
 
     public class CreateCourseClassDto

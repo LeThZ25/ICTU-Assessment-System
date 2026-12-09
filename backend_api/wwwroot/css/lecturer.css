@@ -1,40 +1,1015 @@
+/* ==========================================================================
+   ICTU LCMS — ACADEMIC CLEAN DESIGN SYSTEM (Modern Web Guidance Aligned)
+   ========================================================================== */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-body {
-  font-family: 'Inter', sans-serif;
+:root {
+  --ictu-navy: #0f2942;
+  --ictu-navy-hover: #163a5c;
+  --ictu-blue: #0055a5;
+  --ictu-blue-hover: #004488;
+  --ictu-blue-soft: #eff6ff;
+  --ictu-blue-border: #bfdbfe;
+  --portal-canvas: #f4f6f9;
+  --portal-paper: #ffffff;
+  --portal-subtle: #f8fafc;
+  --portal-ink: #0f172a;
+  --portal-ink-secondary: #334155;
+  --portal-muted: #64748b;
+  --portal-border: #dbe2ea;
+  --portal-border-strong: #cbd5e1;
+  --portal-radius-sm: 6px;
+  --portal-radius: 8px;
+  --portal-radius-lg: 10px;
+  --control-height: 38px;
+  --control-height-sm: 32px;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23475569' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
 }
 
-.font-mono-code {
-  font-family: 'JetBrains Mono', monospace;
+*, *::before, *::after {
+  box-sizing: border-box;
 }
 
-.pulse-alert {
-  animation: pulse-red 1.5s infinite;
+body.lecturer-portal {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--portal-canvas);
+  color: var(--portal-ink);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
 }
 
-@keyframes pulse-red {
-  0%, 100% {
-    background-color: #fee2e2;
-  }
-  50% {
-    background-color: #fca5a5;
-  }
+.font-mono, .font-mono-code, code, pre {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* Custom scrollbars for modals and drawers */
+/* Balanced typography & tabular numerals */
+.lecturer-portal :is(h1, h2, h3) {
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+}
+
+.tabular-nums, .dashboard-stat-value, table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   1. INLINE SVG ICON SYSTEM (Zero external font/OS emoji dependency)
+   ========================================================================== */
+.ui-icon {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  vertical-align: -0.15em;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.ui-icon-xs { width: 0.875rem; height: 0.875rem; }
+.ui-icon-md { width: 1.125rem; height: 1.125rem; }
+.ui-icon-lg { width: 1.25rem; height: 1.25rem; }
+.ui-icon-xl { width: 1.5rem; height: 1.5rem; }
+
+@keyframes ui-spin {
+  to { transform: rotate(360deg); }
+}
+.ui-spin {
+  animation: ui-spin 0.85s linear infinite;
+}
+
+/* ==========================================================================
+   2. ACCESSIBILITY, FOCUS & SCROLLBARS
+   ========================================================================== */
+.lecturer-portal :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ictu-blue);
+  outline-offset: 2px;
+}
+
+.portal-skip-link {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 200;
+  transform: translateY(-200%);
+  background: var(--portal-paper);
+  border: 1px solid var(--ictu-blue);
+  border-radius: var(--portal-radius);
+  padding: 0.625rem 1rem;
+  color: var(--ictu-blue);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+.portal-skip-link:focus {
+  transform: translateY(0);
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 4px;
+  background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
 }
 
+/* ==========================================================================
+   3. UNIFIED FORM CONTROLS & BUTTONS (Single-row pixel alignment)
+   ========================================================================== */
+.lecturer-portal button,
+.lecturer-portal input,
+.lecturer-portal select,
+.lecturer-portal textarea {
+  font-family: inherit;
+}
+
+.lecturer-portal button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lecturer-portal button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Prevent flex children that are controls from squishing to 0px */
+.lecturer-portal :is(button, .ui-btn, .ui-btn-sm, .ui-badge) {
+  flex-shrink: 0;
+}
+
+/* Text inputs & Custom SVG Selects */
+.lecturer-portal :is(
+  .tab-content,
+  dialog,
+  .modal-surface,
+  #loginGateOverlay
+) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select
+) {
+  min-height: var(--control-height);
+  padding: 0.4375rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--portal-ink);
+  background-color: var(--portal-paper);
+  border: 1px solid var(--portal-border-strong);
+  border-radius: var(--portal-radius);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Branded Custom Select with crisp SVG Chevron (No OS default arrow) */
+.lecturer-portal select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem 1rem;
+  padding-right: 2.25rem !important;
+  cursor: pointer;
+}
+
+/* Dark surface select override (e.g. Code editor language selector) */
+.lecturer-portal select.select-dark {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #475569;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23cbd5e1' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+}
+
+.lecturer-portal textarea {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--portal-ink);
+  background-color: var(--portal-paper);
+  border: 1px solid var(--portal-border-strong);
+  border-radius: var(--portal-radius);
+  padding: 0.5rem 0.75rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lecturer-portal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
+  border-color: var(--ictu-blue);
+  box-shadow: 0 0 0 3px rgba(0, 85, 165, 0.12);
+  outline: none;
+}
+
+.lecturer-portal input[type="checkbox"],
+.lecturer-portal input[type="radio"] {
+  accent-color: var(--ictu-blue);
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  cursor: pointer;
+}
+
+/* Input with Unit Suffix (Prevents overlapping native spin buttons!) */
+.input-suffix-group {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--portal-border-strong);
+  border-radius: var(--portal-radius);
+  background: var(--portal-paper);
+  overflow: hidden;
+}
+.input-suffix-group:focus-within {
+  border-color: var(--ictu-blue);
+  box-shadow: 0 0 0 3px rgba(0, 85, 165, 0.12);
+}
+.input-suffix-group input {
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.input-suffix-group .input-suffix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.625rem;
+  background: var(--portal-subtle);
+  border-left: 1px solid var(--portal-border);
+  color: var(--portal-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Search Input with Non-Overlapping Leading SVG Icon */
+.search-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 200px;
+}
+.search-input-wrap .search-icon {
+  position: absolute;
+  left: 0.6875rem;
+  color: var(--portal-muted);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+.search-input-wrap input {
+  width: 100%;
+  padding-left: 2.15rem !important;
+}
+
+/* Standardized Button Primitives */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: var(--control-height);
+  padding: 0.4375rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  border-radius: var(--portal-radius);
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ui-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: var(--control-height-sm);
+  padding: 0.3125rem 0.6875rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  border-radius: var(--portal-radius-sm);
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ui-btn-icon {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border-radius: var(--portal-radius);
+  border: 1px solid var(--portal-border-strong);
+  background: var(--portal-paper);
+  color: var(--portal-ink-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.ui-btn-icon:hover {
+  background: var(--portal-subtle);
+  color: var(--ictu-blue);
+  border-color: var(--ictu-blue);
+}
+
+.ui-btn-primary {
+  background-color: var(--ictu-blue);
+  color: #ffffff;
+  border-color: var(--ictu-blue);
+}
+.ui-btn-primary:hover:not(:disabled) {
+  background-color: var(--ictu-blue-hover);
+  border-color: var(--ictu-blue-hover);
+}
+
+.ui-btn-secondary {
+  background-color: var(--portal-paper);
+  color: var(--portal-ink-secondary);
+  border-color: var(--portal-border-strong);
+}
+.ui-btn-secondary:hover:not(:disabled) {
+  background-color: var(--portal-subtle);
+  color: var(--portal-ink);
+  border-color: #94a3b8;
+}
+
+.ui-btn-success {
+  background-color: #059669;
+  color: #ffffff;
+  border-color: #059669;
+}
+.ui-btn-success:hover:not(:disabled) {
+  background-color: #047857;
+  border-color: #047857;
+}
+
+.ui-btn-danger {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+.ui-btn-danger:hover:not(:disabled) {
+  background-color: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.ui-btn-danger-soft {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.ui-btn-danger-soft:hover:not(:disabled) {
+  background-color: #fee2e2;
+}
+
+.ui-btn-amber-soft {
+  background-color: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+.ui-btn-amber-soft:hover:not(:disabled) {
+  background-color: #fef3c7;
+}
+
+.ui-btn-blue-soft {
+  background-color: var(--ictu-blue-soft);
+  color: var(--ictu-blue);
+  border-color: var(--ictu-blue-border);
+}
+.ui-btn-blue-soft:hover:not(:disabled) {
+  background-color: #dbeafe;
+}
+
+/* Inline Label + Control Pair for Toolbars */
+.toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+.toolbar-field > label,
+.toolbar-field > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--portal-ink-secondary);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   4. SIDEBAR & 5-GROUP NAVIGATION SHELL
+   ========================================================================== */
+#mainSidebar {
+  background-color: var(--ictu-navy);
+  color: #e2e8f0;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  z-index: 40;
+  user-select: none;
+  transition: width 0.2s ease;
+}
+
+#mainSidebar .portal-brand {
+  padding: 1rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+#mainSidebar .portal-brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 2px;
+  flex: none;
+}
+
+#mainSidebar .sidebar-account {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+#sidebarNav {
+  padding: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+}
+
+.nav-group {
+  margin-bottom: 0.875rem;
+}
+.nav-group:last-child {
+  margin-bottom: 0;
+}
+
+.nav-group-label {
+  display: block;
+  padding: 0.25rem 0.625rem 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+#sidebarNav .side-nav-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.45rem 0.65rem;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: var(--portal-radius);
+  border: 1px solid transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  background: transparent;
+  text-align: left;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#sidebarNav .side-nav-btn + .side-nav-btn {
+  margin-top: 2px;
+}
+
+#sidebarNav .side-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+#sidebarNav .side-nav-btn.active,
+#sidebarNav .side-nav-btn[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+  font-weight: 600;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+#sidebarNav .side-nav-btn .ui-icon {
+  color: #94a3b8;
+}
+#sidebarNav .side-nav-btn:hover .ui-icon,
+#sidebarNav .side-nav-btn.active .ui-icon,
+#sidebarNav .side-nav-btn[aria-current="page"] .ui-icon {
+  color: #7dd3fc;
+}
+
+.sidebar-footer {
+  padding: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+/* Compact Sidebar Mode (w-20) */
+#mainSidebar.w-20 .nav-group-label,
+#mainSidebar.w-20 .sidebar-footer,
+#mainSidebar.w-20 .sidebar-account-actions,
+#mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type) {
+  display: none;
+}
+#mainSidebar.w-20 .portal-brand {
+  justify-content: center;
+  padding-inline: 0.5rem;
+}
+#mainSidebar.w-20 #sidebarNav .side-nav-btn {
+  justify-content: center;
+  padding-inline: 0.5rem;
+}
+#mainSidebar.w-20 .sidebar-account {
+  padding-inline: 0.5rem;
+  display: flex;
+  justify-content: center;
+}
+
+/* ==========================================================================
+   5. TOPBAR, CONTEXTUAL SUB-TABS & MAIN WORKSPACE
+   ========================================================================== */
+.portal-workspace {
+  min-height: 100dvh;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 64px;
+  padding: 0.625rem clamp(1rem, 2.5vw, 2rem);
+  background: var(--portal-paper);
+  border-bottom: 1px solid var(--portal-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.portal-topbar-start {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.portal-page-context {
+  min-width: 0;
+}
+
+.portal-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--portal-muted);
+}
+
+#currentPageHeading {
+  margin: 0.125rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--portal-ink);
+  line-height: 1.3;
+}
+
+.portal-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+}
+
+.portal-clock-pill {
+  padding: 0.375rem 0.625rem;
+  background: var(--portal-subtle);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius);
+  font-size: 0.75rem;
+  color: var(--portal-ink-secondary);
+  white-space: nowrap;
+}
+
+/* Accessible Contextual Sub-tab Bar (Modern Web Guidance Tabs) */
+.academic-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--portal-paper);
+  border-bottom: 1px solid var(--portal-border);
+  padding: 0 clamp(1rem, 2.5vw, 2rem);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.academic-subtabs::-webkit-scrollbar {
+  display: none;
+}
+.academic-subtabs.hidden {
+  display: none;
+}
+
+.academic-subtab-btn {
+  position: relative;
+  flex: none;
+  padding: 0.6875rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--portal-muted);
+  background: transparent;
+  border: 0;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.academic-subtab-btn:hover {
+  color: var(--portal-ink);
+  background: var(--portal-subtle);
+}
+.academic-subtab-btn[aria-selected="true"] {
+  color: var(--ictu-blue);
+  font-weight: 600;
+}
+.academic-subtab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--ictu-blue);
+}
+
+#lecturerMain {
+  width: 100%;
+  max-width: 1440px;
+  padding: clamp(1.25rem, 2.2vw, 2rem);
+  margin-inline: auto;
+  flex: 1 1 auto;
+}
+
+/* ==========================================================================
+   6. ACADEMIC CARDS, SURFACES & DATA TABLES
+   ========================================================================== */
+.ui-card {
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius-lg);
+  padding: 1.25rem 1.5rem;
+}
+
+.ui-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid #eef2f6;
+}
+
+.ui-card-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--portal-ink);
+  margin: 0;
+}
+
+.ui-card-subtitle {
+  font-size: 0.78rem;
+  color: var(--portal-muted);
+  margin: 0.2rem 0 0;
+}
+
+.ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Responsive Data Tables with Sticky Headers */
+.ui-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius);
+  background: var(--portal-paper);
+  overscroll-behavior-x: contain;
+}
+
+.lecturer-portal table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+.lecturer-portal thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.lecturer-portal thead th {
+  background: var(--portal-subtle);
+  color: var(--portal-ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid var(--portal-border);
+  white-space: nowrap;
+}
+
+.lecturer-portal tbody td {
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+  color: var(--portal-ink-secondary);
+}
+
+.lecturer-portal tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.lecturer-portal tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+/* Dashboard Clean Academic Components */
+.academic-banner {
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-border);
+  border-left: 4px solid var(--ictu-blue);
+  border-radius: var(--portal-radius-lg);
+  padding: 1.375rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dashboard-stat {
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius-lg);
+  padding: 1.125rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.dashboard-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dashboard-stat-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--portal-radius);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.stat-blue { background: #eff6ff; color: #0055a5; }
+.stat-teal { background: #ecfdf5; color: #047857; }
+.stat-amber { background: #fffbeb; color: #b45309; }
+.stat-rose { background: #fef2f2; color: #b91c1c; }
+
+.dashboard-stat-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--portal-muted);
+}
+
+.dashboard-stat-value {
+  font-size: 1.625rem;
+  font-weight: 700;
+  color: var(--portal-ink);
+  line-height: 1.2;
+}
+
+.dashboard-stat-meta {
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+/* ==========================================================================
+   7. DIALOGS & MODALS (Scroll containment per Modern Web Guidance)
+   ========================================================================== */
+#customQuestionModal:not([open]),
+#studioPreviewDialog:not([open]) {
+  display: none;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.studio-custom-dialog {
+  width: min(100%, 52rem);
+  max-width: calc(100dvw - 24px);
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.studio-custom-dialog[open] {
+  display: flex;
+}
+
+.studio-preview-dialog {
+  width: min(100%, 48rem);
+  max-width: calc(100dvw - 24px);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius-lg);
+  overflow-y: auto;
+  background: var(--portal-paper);
+}
+
+/* Alert pulse for live monitoring */
+.pulse-alert {
+  background-color: #fef2f2;
+}
+@keyframes pulse-red {
+  0%, 100% { background-color: #fef2f2; }
+  50% { background-color: #fecaca; }
+}
+
+/* ==========================================================================
+   8. MOBILE DRAWER & RESPONSIVE BREAKPOINTS
+   ========================================================================== */
+.sidebar-open,
+.sidebar-close {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--portal-border-strong);
+  border-radius: var(--portal-radius);
+  background: var(--portal-paper);
+  color: var(--portal-ink-secondary);
+  place-items: center;
+  flex: none;
+}
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .dashboard-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .sidebar-open,
+  .sidebar-close {
+    display: inline-grid;
+  }
+  .sidebar-close {
+    margin-left: auto;
+    color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  #mainSidebar,
+  #mainSidebar.w-20 {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(296px, calc(100dvw - 48px)) !important;
+    height: 100dvh;
+    z-index: 80;
+    border-right: 0;
+    box-shadow: 16px 0 40px rgba(15, 23, 42, 0.25);
+    transform: translateX(-105%);
+    visibility: hidden;
+  }
+  .lecturer-portal.nav-open #mainSidebar {
+    transform: translateX(0);
+    visibility: visible;
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 79;
+    background: rgba(15, 23, 42, 0.5);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .lecturer-portal.nav-open .sidebar-backdrop {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  #mainSidebar.w-20 .nav-group-label,
+  #mainSidebar.w-20 .sidebar-footer {
+    display: flex;
+  }
+  #mainSidebar.w-20 .portal-brand {
+    justify-content: flex-start;
+    padding: 1rem;
+  }
+  #mainSidebar.w-20 .portal-brand .leading-tight {
+    display: block !important;
+  }
+  #mainSidebar.w-20 #sidebarNav .side-nav-btn {
+    justify-content: flex-start;
+    padding-inline: 0.65rem;
+  }
+  #mainSidebar.w-20 #sidebarNav .side-nav-btn > span:first-of-type.hidden {
+    display: inline !important;
+  }
+  #mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type):not(.hidden) {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  #lecturerMain {
+    padding: 1rem;
+  }
+  .ui-card {
+    padding: 1rem;
+  }
+  .portal-breadcrumb,
+  .portal-clock-pill,
+  #topBarUserName {
+    display: none;
+  }
+  .dashboard-stats {
+    grid-template-columns: 1fr;
+  }
+  .search-input-wrap {
+    width: 100%;
+  }
+  #notificationDropdown {
+    position: fixed;
+    inset: 68px 12px auto;
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-alert {
+    animation: pulse-red 1.5s infinite;
+  }
+  #mainSidebar,
+  .sidebar-backdrop {
+    transition: transform 0.2s ease, opacity 0.2s ease, visibility 0.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

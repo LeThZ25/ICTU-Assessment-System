@@ -1,10 +1,21 @@
 // ==============================================================
 // 10. REAL-TIME SIGNALR MONITORING & VIOLATIONS TIMELINE
 // ==============================================================
-    // SignalR Anti-Cheat
     let connection = null;
     let violationCount = 0;
+
+    function updateMonitorConnectionStatus(message, connected) {
+      const status = document.getElementById('monitorConnectionStatus');
+      if (!status) return;
+      status.textContent = message;
+      status.className = `text-xs px-2.5 py-1.5 border rounded-md font-medium whitespace-nowrap ${connected ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}`;
+    }
+
     function initSignalR() {
+      if (typeof signalR === 'undefined') {
+        updateMonitorConnectionStatus('Không tải được kết nối giám sát', false);
+        return;
+      }
       connection = new signalR.HubConnectionBuilder().withUrl("/examHub").withAutomaticReconnect().build();
       connection.on("OnViolationAlert", function (data) {
         violationCount++;
@@ -25,11 +36,11 @@
           tr.className = "pulse-alert font-medium";
           setTimeout(() => tr.classList.remove('pulse-alert'), 4000);
           tr.innerHTML = `
-            <td class="py-2.5 px-3 text-slate-500">${escapeNotificationHtml(data.timestamp || new Date().toLocaleTimeString())}</td>
-            <td class="py-2.5 px-3 font-mono font-bold text-ictu">${escapeNotificationHtml(data.studentCode)}</td>
-            <td class="py-2.5 px-3">${escapeNotificationHtml(data.studentName || 'Sinh viên')}</td>
-            <td class="py-2.5 px-3 text-rose-600 font-semibold"><i class="fa-solid fa-triangle-exclamation mr-1"></i> ${escapeNotificationHtml(data.violationType)}</td>
-            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">CẢNH BÁO</span></td>
+            <td class="text-slate-500 font-mono text-xs">${escapeNotificationHtml(data.timestamp || new Date().toLocaleTimeString('vi-VN'))}</td>
+            <td class="font-mono font-bold text-ictu">${escapeNotificationHtml(data.studentCode)}</td>
+            <td class="text-slate-900">${escapeNotificationHtml(data.studentName || 'Sinh viên')}</td>
+            <td class="text-rose-700 font-semibold"><span class="inline-flex items-center gap-1.5">${uiIcon('alert-triangle', 'ui-icon-xs text-rose-600')} ${escapeNotificationHtml(data.violationType)}</span></td>
+            <td><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Cảnh báo</span></td>
           `;
           tableBody.insertBefore(tr, tableBody.firstChild);
         }
@@ -37,30 +48,47 @@
         addExamNotification({
           type: 'violation',
           badgeText: 'Cảnh báo Kiosk',
-          badgeClass: 'bg-rose-100 text-rose-700',
+          badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200',
           title: `Cảnh báo vi phạm (${data.violationType || 'Rời màn hình'})`,
-          message: `Thí sinh ${data.studentCode} (${data.studentName || 'Sinh viên'}) vi phạm quy chế thi Kiosk.`,
+          message: `Thí sinh ${data.studentCode} (${data.studentName || 'Sinh viên'}) vi phạm quy chế thi.`,
           timestamp: Date.now()
         });
-        showFloatingToast(`Cảnh báo Kiosk: Thí sinh ${data.studentCode} vi phạm ${data.violationType}`, 'danger');
+        showFloatingToast(`Cảnh báo: Thí sinh ${data.studentCode} — ${data.violationType}`, 'danger');
       });
 
-      connection.on("OnStudentSubmitted", function(data) {
+      connection.on("OnStudentSubmitted", function (data) {
         const scoreLabel = data.gradingStatus === 'PendingReview' || data.score == null
           ? 'Chờ chấm' : `${data.score}/10`;
         addExamNotification({
           type: 'submission',
           badgeText: 'Nộp bài thi',
-          badgeClass: 'bg-emerald-100 text-emerald-800',
+          badgeClass: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
           title: `Thí sinh ${data.studentName || data.studentCode} nộp bài`,
-          message: `Thí sinh ${data.studentName || ''} (${data.studentCode}) vừa hoàn thành nộp bài thi. Kết quả: ${scoreLabel}.`,
+          message: `Thí sinh ${data.studentName || ''} (${data.studentCode}) đã nộp bài thi. Kết quả: ${scoreLabel}.`,
           timestamp: Date.now()
         });
-        showFloatingToast(`Thí sinh ${data.studentName || data.studentCode} vừa nộp bài! Kết quả: ${scoreLabel}`, 'success');
+        showFloatingToast(`Thí sinh ${data.studentName || data.studentCode} đã nộp bài (${scoreLabel}).`, 'success');
         loadExams();
       });
 
-      connection.start().then(() => connection.invoke("JoinLecturerMonitor")).catch(console.error);
+      connection.onreconnecting(() => updateMonitorConnectionStatus('Đang kết nối lại giám sát…', false));
+      connection.onreconnected(async () => {
+        try {
+          await connection.invoke('JoinLecturerMonitor');
+          updateMonitorConnectionStatus('Đang giám sát trực tiếp', true);
+        } catch (error) {
+          console.error('Không thể tham gia lại giám sát:', error);
+          updateMonitorConnectionStatus('Không thể khôi phục giám sát', false);
+        }
+      });
+      connection.onclose(() => updateMonitorConnectionStatus('Giám sát đã ngắt kết nối', false));
+      connection.start()
+        .then(() => connection.invoke('JoinLecturerMonitor'))
+        .then(() => updateMonitorConnectionStatus('Đang giám sát trực tiếp', true))
+        .catch(error => {
+          console.error('Kết nối giám sát thất bại:', error);
+          updateMonitorConnectionStatus('Không kết nối được giám sát', false);
+        });
     }
 
     function clearViolationLogs() {
@@ -70,8 +98,6 @@
       document.getElementById('statCheats').innerText = "0";
     }
 
-
-
     // ==========================================
     // VIOLATIONS TIMELINE & LIVE CONTROLS
     // ==========================================
@@ -80,7 +106,7 @@
     async function openViolationsTimeline(sessionId, studentName) {
       currentTimelineSessionId = sessionId;
       document.getElementById('modal-violations-timeline').classList.remove('hidden');
-      document.getElementById('timelineStudentTitle').innerText = `Thí sinh: ${studentName || 'Mã phiên: #' + sessionId}`;
+      document.getElementById('timelineStudentTitle').innerText = `Thí sinh: ${studentName || 'Mã phiên #' + sessionId}`;
 
       const tbody = document.getElementById('timelineTableBody');
       tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400">Đang tải nhật ký giám sát...</td></tr>`;
@@ -89,24 +115,24 @@
         const res = await fetch(`/api/lecturer/violations/${sessionId}/timeline`);
         const logs = await res.json();
         if (logs.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-emerald-600 font-medium">Chưa ghi nhận vi phạm quy chế nào trong suốt phiên thi.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-emerald-700 font-medium">Không có vi phạm quy chế nào trong suốt phiên thi.</td></tr>`;
           return;
         }
 
         tbody.innerHTML = logs.map(l => `
-          <tr class="hover:bg-slate-50">
-            <td class="py-2.5 px-3 font-mono text-slate-500">${escapeNotificationHtml(l.timestamp || (l.exactTime ? new Date(l.exactTime).toLocaleTimeString('vi-VN') : '--:--'))}</td>
-            <td class="py-2.5 px-3 font-semibold text-rose-700">${escapeNotificationHtml(l.violationType)}</td>
-            <td class="py-2.5 px-3">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${l.severity === 'Critical' ? 'bg-rose-600 text-white' : 'bg-rose-100 text-rose-700'}">
+          <tr>
+            <td class="font-mono text-slate-500 text-xs">${escapeNotificationHtml(l.timestamp || (l.exactTime ? new Date(l.exactTime).toLocaleTimeString('vi-VN') : '--:--'))}</td>
+            <td class="font-semibold text-rose-700">${escapeNotificationHtml(l.violationType)}</td>
+            <td>
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold ${l.severity === 'Critical' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
                 ${escapeNotificationHtml(l.severity || 'Cảnh báo')}
               </span>
             </td>
-            <td class="py-2.5 px-3 text-slate-600">${escapeNotificationHtml(l.details || l.description || 'Ghi nhận từ ứng dụng khảo thí')}</td>
+            <td class="text-slate-600">${escapeNotificationHtml(l.details || l.description || 'Ghi nhận từ ứng dụng khảo thí')}</td>
           </tr>
         `).join("");
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-500">Lỗi: ${escapeNotificationHtml(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-600">Lỗi: ${escapeNotificationHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -121,7 +147,7 @@
         const res = await fetch(`/api/lecturer/sessions/${currentTimelineSessionId}/reopen`, { method: "POST" });
         const data = await res.json();
         alert(data.message);
-        loadReport(currentExamId || 1);
+        if (currentExamId) loadReport(currentExamId);
       } catch (err) {
         alert("Lỗi: " + err.message);
       }
@@ -135,7 +161,7 @@
         const data = await res.json();
         alert(data.message);
         closeViolationsTimeline();
-        loadReport(currentExamId || 1);
+        if (currentExamId) loadReport(currentExamId);
       } catch (err) {
         alert("Lỗi: " + err.message);
       }
@@ -161,5 +187,3 @@
         alert("Lỗi thực hiện: " + err.message);
       }
     }
-
-
