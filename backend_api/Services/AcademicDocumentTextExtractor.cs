@@ -34,13 +34,24 @@ public static class AcademicDocumentTextExtractor
     private static string ReadPdf(string path)
     {
         using var pdf = PdfDocument.Open(path);
-        if (pdf.NumberOfPages > 300)
-            throw new InvalidDataException("Tài liệu PDF vượt quá 300 trang.");
-
         var content = new StringBuilder();
+        int pageCount = 0;
         foreach (var page in pdf.GetPages())
         {
-            var pageText = ContentOrderTextExtractor.GetText(page);
+            if (++pageCount > 1000) break;
+            string pageText = string.Empty;
+            try
+            {
+                pageText = ContentOrderTextExtractor.GetText(page);
+            }
+            catch
+            {
+                // Ignore malformed content-order structure on single page and try raw page text below.
+            }
+            if (string.IsNullOrWhiteSpace(pageText))
+            {
+                try { pageText = page.Text ?? string.Empty; } catch { }
+            }
             AppendWithinLimit(content, pageText);
             if (content.Length >= MaxTextCharacters) break;
         }

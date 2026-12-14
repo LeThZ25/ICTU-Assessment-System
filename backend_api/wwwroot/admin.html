@@ -96,6 +96,12 @@
             <span>Thêm tài khoản</span>
           </button>
         </div>
+        <div id="userRoleTabs" class="role-tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <button type="button" class="role-tab active" data-role="ALL">Tất cả (<span data-count="ALL">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Admin">Quản trị viên (<span data-count="Admin">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Lecturer">Giảng viên (<span data-count="Lecturer">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Student">Sinh viên (<span data-count="Student">0</span>)</button>
+        </div>
         <label class="search-label" for="userSearch">Tìm theo họ tên, email hoặc mã sinh viên</label>
         <input id="userSearch" type="search" placeholder="Nhập từ khóa tìm kiếm…">
         <div class="table-scroll">

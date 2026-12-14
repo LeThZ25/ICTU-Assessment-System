@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -11,13 +12,15 @@ namespace student_desktop_app
     public class ApiClient
     {
         private readonly HttpClient _http;
+        private readonly CookieContainer _cookies = new();
         private HubConnection? _hub;
         public string BaseUrl { get; }
 
         public ApiClient(string baseUrl = "http://localhost:5000")
         {
             BaseUrl = baseUrl;
-            _http = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
+            _http = new HttpClient(new HttpClientHandler { CookieContainer = _cookies, UseCookies = true })
+            { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
         }
 
         public async Task InitSignalRAsync()
@@ -25,7 +28,10 @@ namespace student_desktop_app
             try
             {
                 _hub = new HubConnectionBuilder()
-                    .WithUrl($"{BaseUrl}/examHub")
+                    .WithUrl($"{BaseUrl}/examHub", options =>
+                    {
+                        options.Cookies = _cookies;
+                    })
                     .WithAutomaticReconnect()
                     .Build();
 
@@ -41,6 +47,14 @@ namespace student_desktop_app
         {
             try
             {
+                // Establish the same authenticated session for native API and SignalR calls.
+                // The backend only permits this demo identity flow on Development loopback.
+                var auth = await _http.PostAsJsonAsync("/api/auth/login", new
+                {
+                    email = studentCode.Trim().ToLowerInvariant(),
+                    fullName = studentName
+                });
+                if (!auth.IsSuccessStatusCode) return false;
                 var payload = new
                 {
                     studentCode = studentCode,

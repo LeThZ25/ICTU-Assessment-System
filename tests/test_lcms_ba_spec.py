@@ -25,6 +25,7 @@ SV_HEADER = {"X-Student-Code": "DTC205122001"}
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend_api", "bin", "Debug", "net10.0", "ictu_exam.db"))
 if not os.path.exists(DB_PATH):
     DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend_api", "ictu_exam.db"))
+DB_PATH = os.environ.get("LCMS_TEST_DB_PATH", DB_PATH)
 
 @contextlib.contextmanager
 def get_db():

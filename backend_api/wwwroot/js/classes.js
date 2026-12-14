@@ -131,7 +131,7 @@
 
     async function handleCreateClass(e) {
       e.preventDefault();
-      const subjectId = parseInt(document.getElementById('newClassSubject').value);
+      const subjectName = document.getElementById('newClassSubject').value.trim();
       const classCode = document.getElementById('newClassCode').value.trim();
       const className = document.getElementById('newClassName').value.trim();
       const semester = document.getElementById('newClassSemester').value.trim();
@@ -142,7 +142,7 @@
         const res = await fetch("/api/lecturer/classes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subjectId, classCode, className, semester, academicYear, room, lecturerEmail: currentUser.email, lecturerName: currentUser.fullName })
+          body: JSON.stringify({ subjectName, classCode, className, semester, academicYear, room, lecturerEmail: currentUser.email, lecturerName: currentUser.fullName })
         });
         const data = await res.json();
         if (data.success) {
@@ -246,3 +246,27 @@
         btn.innerHTML = `${uiIcon('upload')} <span>Tải lên &amp; trích xuất</span>`;
       }
     }
+
+async function handleImportStudentsExcel(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !currentClassId) return;
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await fetch(`/api/Lecturer/classes/${currentClassId}/import-students`, {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      alert(data.message || 'Đã import danh sách sinh viên.');
+      await viewClassDetails(currentClassId);
+      await loadClasses();
+    } else {
+      alert('Lỗi: ' + (data.message || 'Không thể import danh sách sinh viên.'));
+    }
+  } catch (err) {
+    alert('Lỗi kết nối: ' + err.message);
+  }
+}

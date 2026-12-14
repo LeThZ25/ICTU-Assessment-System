@@ -1,0 +1,125 @@
+{
+  "question": {
+    "status": 200,
+    "body": {
+      "requested_total": 1,
+      "generated_total": 1,
+      "complete": true,
+      "items": [
+        {
+          "index": 0,
+          "question_type": "essay",
+          "difficulty": "medium",
+          "requested": 1,
+          "generated": 1,
+          "status": "ok"
+        }
+      ],
+      "questions": [
+        {
+          "question_id": "2886cd25-f1a4-4358-a902-57a0d89ada76",
+          "question": "Hãy phân tích sự khác biệt cơ bản giữa kiểu giá trị (value type) và kiểu tham chiếu (reference type) trong C#, đặc biệt chú ý đến cách thức lưu trữ dữ liệu khi gán biến và truyền tham chiếu. Lấy ví dụ minh họa với int/struct và class.",
+          "expected_answer": "1. Kiểu giá trị lưu trữ trực tiếp bản sao dữ liệu; khi gán sang biến mới, một bản sao hoàn chỉnh được tạo ra, thay đổi biến này không ảnh hưởng biến kia (ví dụ: int hoặc struct). 2. Kiểu tham chiếu lưu trữ địa chỉ tham chiếu đến đối tượng trên vùng nhớ heap; khi gán sang biến mới, hai biến cùng trỏ đến một đối tượng, thay đổi qua một tham chiếu sẽ phản ánh ở tham chiếu còn lại (ví dụ: class).",
+          "difficulty": "medium",
+          "type": "essay",
+          "source_chunks": [],
+          "grounded": false,
+          "matrix_item": 0
+        }
+      ]
+    }
+  },
+  "rubric": {
+    "status": 200,
+    "body": {
+      "rubric": {
+        "max_score": 10.0,
+        "criteria": [
+          {
+            "criterion_id": "C1",
+            "name": "Phân tích kiểu giá trị và cơ chế gán biến",
+            "description": "Đánh giá việc mô tả cách lưu trữ và gán dữ liệu của kiểu giá trị cùng với ví dụ minh họa.",
+            "max_points": 5.0,
+            "required": false,
+            "key_points": [
+              "Lưu trữ trực tiếp bản sao dữ liệu",
+              "Khi gán sang biến mới tạo ra bản sao hoàn chỉnh",
+              "Thay đổi biến này không ảnh hưởng biến kia",
+              "Ví dụ minh họa với int hoặc struct"
+            ],
+            "levels": [
+              {
+                "label": "Đạt",
+                "points": 5.0,
+                "descriptor": "Sinh viên trình bày chính xác kiểu giá trị lưu trực tiếp bản sao dữ liệu, khi gán tạo bản sao hoàn chỉnh, thay đổi biến này không ảnh hưởng biến kia, có kèm theo ví dụ minh họa bằng int hoặc struct."
+              },
+              {
+                "label": "Đạt một phần",
+                "points": 3.0,
+                "descriptor": "Sinh viên nêu được khái niệm lưu bản sao hoặc cơ chế gán của kiểu giá trị nhưng thiếu ví dụ minh họa hoặc giải thích chưa đủ rõ ràng về việc độc lập giữa các biến."
+              },
+              {
+                "label": "Không đạt",
+                "points": 0.0,
+                "descriptor": "Sinh viên không nêu hoặc nêu sai hoàn toàn về cơ chế lưu trữ và gán biến của kiểu giá trị."
+              }
+            ],
+            "clo": null,
+            "bloom_level": null,
+            "source_chunks": []
+          },
+          {
+            "criterion_id": "C2",
+            "name": "Phân tích kiểu tham chiếu và cơ chế gán biến",
+            "description": "Đánh giá việc mô tả cách lưu trữ, địa chỉ heap, cơ chế gán biến của kiểu tham chiếu cùng với ví dụ minh họa.",
+            "max_points": 5.0,
+            "required": false,
+            "key_points": [
+              "Lưu trữ địa chỉ tham chiếu đến đối tượng trên vùng nhớ heap",
+              "Khi gán sang biến mới, hai biến cùng trỏ đến một đối tượng",
+              "Thay đổi qua một tham chiếu phản ánh ở tham chiếu còn lại",
+              "Ví dụ minh họa với class"
+            ],
+            "levels": [
+              {
+                "label": "Đạt",
+                "points": 5.0,
+                "descriptor": "Sinh viên trình bày chính xác kiểu tham chiếu lưu địa chỉ trên heap, khi gán hai biến cùng trỏ tới một đối tượng, thay đổi qua một tham chiếu sẽ ảnh hưởng tham chiếu kia, có kèm theo ví dụ minh họa bằng class."
+              },
+              {
+                "label": "Đạt một phần",
+                "points": 3.0,
+                "descriptor": "Sinh viên nêu được khái niệm tham chiếu hoặc việc dùng chung đối tượng nhưng thiếu ví dụ minh họa hoặc giải thích chưa rõ về vùng nhớ heap."
+              },
+              {
+                "label": "Không đạt",
+                "points": 0.0,
+                "descriptor": "Sinh viên không nêu hoặc nêu sai hoàn toàn về cơ chế lưu trữ và gán biến của kiểu tham chiếu."
+              }
+            ],
+            "clo": null,
+            "bloom_level": null,
+            "source_chunks": []
+          }
+        ],
+        "pass_rule": {
+          "all_required_met": true,
+          "min_percentage": 50.0
+        },
+        "grounded": false,
+        "status": "draft"
+      },
+      "review_applied": true,
+      "review_issues": [],
+      "model": "gemini-3.5-flash-lite",
+      "prompt_version": "rubric_generation:v1"
+    }
+  },
+  "validation": {
+    "status": 200,
+    "body": {
+      "valid": true,
+      "violations": []
+    }
+  }
+}

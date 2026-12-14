@@ -488,6 +488,31 @@ try {
     throw new Error('Password login did not remember only the account identity');
   recordPass('Lecturer signs in through the password form and quick sign-in stores only email and method');
 
+  await evaluate(`(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    const response = await fetch('/api/auth/login', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: ${JSON.stringify(fixture.accounts.lecturerUnassigned)} }) });
+    if (!response.ok) throw new Error('Cannot sign in unassigned lecturer');
+    sessionStorage.setItem('ictu_notifications', '{}');
+  })()`);
+  await navigate('/index.html', `document.readyState === 'complete' &&
+    document.getElementById('sidebarUserEmail')?.textContent.trim() === ${JSON.stringify(fixture.accounts.lecturerUnassigned)} &&
+    getComputedStyle(document.getElementById('loginGateOverlay')).display === 'none'`);
+  await evaluate(`(async () => {
+    initSignalR = () => { throw new Error('Simulated monitoring initialization failure'); };
+    lecturerSessionActive = false;
+    await openLoginModal();
+    if (getComputedStyle(document.getElementById('loginGateOverlay')).display === 'none')
+      throw new Error('Account switch did not reopen the login gate');
+    await checkAuthentication();
+  })()`);
+  if (!await evaluate(`document.getElementById('loginGateOverlay').hidden &&
+      getComputedStyle(document.getElementById('loginGateOverlay')).display === 'none' &&
+      !document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#loginGateOverlay')`))
+    throw new Error('Authenticated login gate still intercepts dashboard interaction');
+  recordPass('Unassigned lecturer can use the dashboard despite invalid notification storage and monitoring initialization failure');
+
   const logout = await evaluate(`fetch('/api/auth/logout', { method: 'POST' }).then(response => response.ok)`);
   if (!logout) throw new Error('Failed to sign out lecturer browser session.');
   await navigate('/student_web.html', `document.readyState === 'complete' && typeof loginDemoStudent === 'function'`);

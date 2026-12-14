@@ -48,10 +48,36 @@
     return { Admin: 'Quản trị viên', Lecturer: 'Giảng viên', Student: 'Sinh viên' }[role] || role;
   }
 
+  let activeRoleFilter = 'ALL';
+
+  function updateRoleCounts() {
+    const counts = {
+      ALL: users.length,
+      Admin: users.filter(u => u.role === 'Admin').length,
+      Lecturer: users.filter(u => u.role === 'Lecturer').length,
+      Student: users.filter(u => u.role === 'Student').length
+    };
+    document.querySelectorAll('#userRoleTabs [data-count]').forEach(el => {
+      const key = el.getAttribute('data-count');
+      el.textContent = String(counts[key] ?? 0);
+    });
+  }
+
+  document.querySelectorAll('#userRoleTabs .role-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeRoleFilter = btn.getAttribute('data-role') || 'ALL';
+      document.querySelectorAll('#userRoleTabs .role-tab').forEach(b => b.classList.toggle('active', b === btn));
+      renderUsers();
+    });
+  });
+
   function renderUsers() {
+    updateRoleCounts();
     const needle = $('userSearch').value.trim().toLocaleLowerCase('vi');
-    const matches = users.filter(user => [user.fullName, user.email, user.studentCode]
-      .some(text => String(text || '').toLocaleLowerCase('vi').includes(needle)));
+    const matches = users.filter(user =>
+      (activeRoleFilter === 'ALL' || user.role === activeRoleFilter) &&
+      [user.fullName, user.email, user.studentCode]
+        .some(text => String(text || '').toLocaleLowerCase('vi').includes(needle)));
     const body = $('usersBody');
     body.replaceChildren();
     $('usersEmpty').hidden = matches.length > 0;

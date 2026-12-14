@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -26,14 +28,14 @@ namespace student_desktop_app
 
         private int _violationCount = 0;
         private int _activeSessionId = 0;
-        private string _activeStudentCode = "DTC235210069";
-        private string _activeStudentName = "Phạm Hồng Ngọc Kiên";
+        private int _activeRoomSessionId = 0;
+        private string _activeExamMode = "kiosk";
+        private bool _isExamSessionActive = false;
         private bool _isExamSecurityActive = false;
         private bool _isInternalDialogOpen = false;
         private bool _isFormFullyLoaded = false;
         private DateTime _lastDeactivateViolation = DateTime.MinValue;
 
-        private readonly ApiClient _api;
         private string _targetUrl;
 
         // Win32 Low-Level Keyboard Hook
@@ -62,15 +64,9 @@ namespace student_desktop_app
 
         private static ExamKioskForm? _currentInstance;
 
-        public ExamKioskForm(
-            string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk",
-            string studentCode = "DTC235210069",
-            string studentName = "Phạm Hồng Ngọc Kiên")
+        public ExamKioskForm(string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk")
         {
             _targetUrl = serverUrl;
-            _activeStudentCode = string.IsNullOrWhiteSpace(studentCode) ? "DTC235210069" : studentCode;
-            _activeStudentName = string.IsNullOrWhiteSpace(studentName) ? "Phạm Hồng Ngọc Kiên" : studentName;
-            _api = new ApiClient("http://localhost:5000");
 
             ConfigureKioskWindow();
             InitializeComponent();
@@ -93,7 +89,7 @@ namespace student_desktop_app
 
             this.Deactivate += (s, e) =>
             {
-                if (!_isFormFullyLoaded || _isInternalDialogOpen || !_isExamSecurityActive) return;
+                if (!_isFormFullyLoaded || _isInternalDialogOpen || !_isExamSessionActive) return;
 
                 try
                 {
@@ -115,21 +111,24 @@ namespace student_desktop_app
             };
         }
 
-        private void SetExamSecurityMode(bool enable)
+        private void SetExamSecurityMode(bool enable, string examMode = "kiosk")
         {
             if (this.InvokeRequired)
             {
-                this.Invoke(new Action(() => SetExamSecurityMode(enable)));
+                this.Invoke(new Action(() => SetExamSecurityMode(enable, examMode)));
                 return;
             }
 
-            _isExamSecurityActive = enable;
+            _isExamSessionActive = enable;
+            _isExamSecurityActive = enable && examMode != "monitoring";
             if (enable)
             {
-                this.Text = "Phòng Thi An Toàn - Chế Độ Khóa Màn Hình & Chống Gian Lận";
+                this.Text = _isExamSecurityActive
+                    ? "Phòng Thi An Toàn - Chế Độ Khóa Màn Hình & Chống Gian Lận"
+                    : "Phòng Thi - Chế Độ Monitoring & Giám Sát";
                 this.WindowState = FormWindowState.Normal;
-                this.FormBorderStyle = FormBorderStyle.None;
-                this.TopMost = true;
+                this.FormBorderStyle = _isExamSecurityActive ? FormBorderStyle.None : FormBorderStyle.Sizable;
+                this.TopMost = _isExamSecurityActive;
                 this.WindowState = FormWindowState.Maximized;
                 _processScanTimer?.Start();
             }
@@ -345,6 +344,12 @@ namespace student_desktop_app
         {
             try
             {
+                // Reject bridge messages from identity providers or other navigated origins.
+                if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ||
+                    !Uri.TryCreate(_targetUrl, UriKind.Absolute, out var portal) ||
+                    !string.Equals(source.GetLeftPart(UriPartial.Authority), portal.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+                    return;
+
                 string raw = e.TryGetWebMessageAsString();
                 if (string.IsNullOrEmpty(raw)) return;
 
@@ -354,6 +359,7 @@ namespace student_desktop_app
                     string action = actionElem.GetString() ?? "";
                     if (action == "exit")
                     {
+                        if (_activeSessionId > 0 || _activeRoomSessionId > 0) return;
                         CleanupTimersAndHook();
                         this.Close();
                     }
@@ -363,62 +369,74 @@ namespace student_desktop_app
                     }
                     else if (action == "enableExamMode")
                     {
-                        SetExamSecurityMode(true);
+                        if (_activeSessionId > 0 &&
+                            doc.RootElement.TryGetProperty("sessionId", out var modeSidElem) &&
+                            modeSidElem.TryGetInt32(out int modeSid) && modeSid == _activeSessionId)
+                        {
+                            SetExamSecurityMode(true, _activeExamMode);
+                        }
                     }
                     else if (action == "disableExamMode")
                     {
-                        if (_activeSessionId == 0)
+                        if (_activeSessionId == 0 && _activeRoomSessionId == 0)
                         {
                             SetExamSecurityMode(false);
                         }
                     }
                     else if (action == "examStarted")
                     {
-                        if (doc.RootElement.TryGetProperty("sessionId", out var sidElem) && sidElem.TryGetInt32(out int sid))
+                        if (!doc.RootElement.TryGetProperty("sessionId", out var sidElem) ||
+                            !sidElem.TryGetInt32(out int sid) || sid <= 0 ||
+                            _activeRoomSessionId > 0 ||
+                            (_activeSessionId > 0 && sid != _activeSessionId))
+                            return;
+                        if (_activeSessionId == 0)
+                        {
                             _activeSessionId = sid;
-                        if (doc.RootElement.TryGetProperty("studentCode", out var scElem))
-                            _activeStudentCode = scElem.GetString() ?? _activeStudentCode;
-                        if (doc.RootElement.TryGetProperty("studentName", out var snElem))
-                            _activeStudentName = snElem.GetString() ?? _activeStudentName;
-                        _violationCount = 0;
-                        SetExamSecurityMode(true);
+                            _violationCount = 0;
+                            var mode = doc.RootElement.TryGetProperty("examMode", out var modeElem)
+                                ? modeElem.GetString() : "kiosk";
+                            _activeExamMode = mode == "monitoring" ? "monitoring" : "kiosk";
+                        }
+                        SetExamSecurityMode(true, _activeExamMode);
                     }
                     else if (action == "examEnded")
                     {
-                        _activeSessionId = 0;
-                        SetExamSecurityMode(false);
-                    }
-                    else if (action == "updatePassword")
-                    {
-                        string code = doc.RootElement.TryGetProperty("studentCode", out var cEl) ? (cEl.GetString() ?? "") : "";
-                        string newPwd = doc.RootElement.TryGetProperty("newPassword", out var pEl) ? (pEl.GetString() ?? "") : "";
-                        if (!string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(newPwd))
+                        if (_activeSessionId > 0 &&
+                            doc.RootElement.TryGetProperty("sessionId", out var endSidElem) &&
+                            endSidElem.TryGetInt32(out int endSid) && endSid == _activeSessionId)
                         {
-                            SaveLocalStudentPassword(code.Trim().ToUpperInvariant(), newPwd.Trim());
+                            _activeSessionId = 0;
+                            _activeExamMode = "kiosk";
+                            if (_activeRoomSessionId == 0) SetExamSecurityMode(false);
+                        }
+                    }
+                    else if (action == "examRoomStarted")
+                    {
+                        if (!doc.RootElement.TryGetProperty("roomSessionId", out var roomElem) ||
+                            !roomElem.TryGetInt32(out int roomId) || roomId <= 0 ||
+                            _activeSessionId > 0 ||
+                            (_activeRoomSessionId > 0 && roomId != _activeRoomSessionId))
+                            return;
+                        if (_activeRoomSessionId == 0)
+                        {
+                            _activeRoomSessionId = roomId;
+                            _violationCount = 0;
+                        }
+                        // A code assignment can require a local editor, so allow window switching.
+                        SetExamSecurityMode(true, "monitoring");
+                    }
+                    else if (action == "examRoomEnded")
+                    {
+                        if (_activeRoomSessionId > 0 &&
+                            doc.RootElement.TryGetProperty("roomSessionId", out var roomEndElem) &&
+                            roomEndElem.TryGetInt32(out int roomEndId) && roomEndId == _activeRoomSessionId)
+                        {
+                            _activeRoomSessionId = 0;
+                            if (_activeSessionId == 0) SetExamSecurityMode(false);
                         }
                     }
                 }
-            }
-            catch { }
-        }
-
-        private static void SaveLocalStudentPassword(string studentCode, string newPassword)
-        {
-            try
-            {
-                string filePath = Path.Combine(Path.GetTempPath(), "ICTU_Student_Passwords.json");
-                Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
-                if (File.Exists(filePath))
-                {
-                    string raw = File.ReadAllText(filePath);
-                    var existing = JsonSerializer.Deserialize<Dictionary<string, string>>(raw);
-                    if (existing != null)
-                    {
-                        foreach (var kv in existing) map[kv.Key] = kv.Value;
-                    }
-                }
-                map[studentCode] = newPassword;
-                File.WriteAllText(filePath, JsonSerializer.Serialize(map));
             }
             catch { }
         }
@@ -442,7 +460,7 @@ namespace student_desktop_app
             _processScanTimer = new System.Windows.Forms.Timer { Interval = 10000 };
             _processScanTimer.Tick += (s, e) =>
             {
-                if (!_isExamSecurityActive) return;
+                if (!_isExamSessionActive) return;
                 try
                 {
                     var running = Process.GetProcesses();
@@ -492,7 +510,7 @@ namespace student_desktop_app
             return CallNextHookEx(_hookId, nCode, wParam, lParam);
         }
 
-        public async void TriggerViolation(string type, string details)
+        public void TriggerViolation(string type, string details)
         {
             _violationCount++;
             System.Media.SystemSounds.Beep.Play();
@@ -513,7 +531,7 @@ namespace student_desktop_app
             }
             catch { }
 
-            await _api.LogViolationAsync(_activeSessionId, _activeStudentCode, _activeStudentName, type, details);
+            // The authenticated portal reports this event through its own session cookie.
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -589,7 +607,9 @@ namespace student_desktop_app
 
                 if (pinDialog.ShowDialog(this) == DialogResult.OK)
                 {
-                    if (txtPin.Text.Trim() == "ICTU2026")
+                    var configuredPin = Environment.GetEnvironmentVariable("ICTU_PROCTOR_PIN");
+                    if (!string.IsNullOrWhiteSpace(configuredPin) &&
+                        string.Equals(txtPin.Text, configuredPin, StringComparison.Ordinal))
                     {
                         CleanupTimersAndHook();
                         this.Close();
