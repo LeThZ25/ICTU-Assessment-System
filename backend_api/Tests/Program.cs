@@ -67,6 +67,7 @@ static bool RequiresRole(Type type, string role) =>
 
 // Guard MVC and SignalR route metadata: direct controller tests do not run middleware.
 AdminBootstrapTests.Run(Check);
+QuestionDuplicateTests.Run(Check);
 Check(RequiresRole(typeof(LecturerController), "Lecturer"), "lecturer routes require lecturer authorization");
 Check(RequiresRole(typeof(StudentController), "Student"), "student routes require student authorization");
 Check(RequiresRole(typeof(AdminController), "Admin"), "admin routes require administrator authorization");
@@ -182,6 +183,21 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
 
     var subjects = SerializeOk(await controller.GetSubjects());
     Check(subjects.Contains("\"Id\":1") && !subjects.Contains("\"Id\":2"), "lecturer subjects are scoped by login email");
+
+    Check(await controller.CreateClass(new CreateCourseClassDto { ClassCode = "NEW.01", ClassName = "New group", SubjectName = "New subject", Semester = "Học kỳ 3" }) is OkObjectResult,
+        "lecturer creates a new subject and class by entering subject name");
+    var namedClass = await db.CourseClasses.Include(c => c.Subject).SingleAsync(c => c.ClassCode == "NEW.01");
+    Check(namedClass.Subject!.Name == "New subject" && namedClass.LecturerEmail == "LECTURER@ICTU.EDU.VN", "new subject is assigned to authenticated lecturer");
+    Check(await controller.CreateClass(new CreateCourseClassDto { ClassCode = "NEW.02", ClassName = "Another group", SubjectName = "New subject" }) is OkObjectResult
+        && await db.Subjects.CountAsync(s => s.Name == "New subject") == 1, "owned subject name is reused");
+    Check(await controller.CreateClass(new CreateCourseClassDto { ClassCode = "NEW.03", ClassName = "Invalid", SubjectName = "Other", Semester = "Học kỳ 4" }) is BadRequestObjectResult,
+        "class creation rejects invalid semester");
+    Check(await controller.CreateClass(new CreateCourseClassDto { ClassCode = "NEW.04", ClassName = "Unauthorized", SubjectId = 2 }) is ForbidResult,
+        "existing subject ID cannot bypass lecturer scope");
+
+    db.CourseClasses.RemoveRange(await db.CourseClasses.Where(c => c.ClassCode.StartsWith("NEW.")).ToListAsync());
+    db.Subjects.Remove(namedClass.Subject!);
+    await db.SaveChangesAsync();
 
     var matrixAi = new ExamTestAiClient
     {
@@ -338,6 +354,113 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         Check(reopenedDb.Exams.Any(e => e.Title == "AI document CLO assessment") &&
             reopenedDb.Documents.Any(d => d.Id == 1901 && d.AiDocId == "a1b2c3d4"),
             "AI document index and created assessment survive a fresh database context");
+    var documentStub = new Module3QuestionStub();
+    var indexedDocument = await db.Documents.FindAsync(1901);
+    var originalDocId = indexedDocument!.AiDocId;
+    var originalExtractedText = indexedDocument.ExtractedContentText;
+    indexedDocument.AiDocId = Guid.NewGuid().ToString();
+    indexedDocument.ExtractedContentText = string.Join(" ", Enumerable.Repeat("Trong ngôn ngữ C, vòng lặp for thực hiện các câu lệnh theo điều kiện và bước tăng của biến đếm.", 30));
+    await db.SaveChangesAsync();
+    var failedDocumentResult = await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 10 }, documentStub);
+    Check(HasStatus(failedDocumentResult, 503) && JsonSerializer.Serialize(((ObjectResult)failedDocumentResult).Value).Contains("RATE_LIMIT"),
+        "document generation reports Module 3 failure without substituting unrelated templates");
+    Check(documentStub.Requests.Count == 2 && documentStub.Requests[1]["document_ids"]!.AsArray().Count == 0 &&
+        documentStub.Requests[1]["course_context"]!["chapters"]!.AsArray().Any(c => c!.ToString().StartsWith("Nội dung tài liệu:")) &&
+        documentStub.Requests.All(r => r["course_context"]!["chapters"]!.AsArray().All(c => c!.ToString().Length <= 200)),
+        "indexed document failure retries with actual bounded document excerpts");
+    Check(HasStatus(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901, int.MaxValue], NumMcq = 1 }, documentStub), 404),
+        "document generation rejects missing or out-of-subject document IDs");
+    documentStub.Respond = _ => new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"questions\":[{\"type\":\"multiple_choice\",\"question\":\"Trong C, vòng lặp nào kiểm tra điều kiện trước mỗi lần chạy?\",\"options\":[\"while\",\"do while\",\"goto\",\"return\"],\"correct_answer\":\"A\",\"expected_answer\":\"while kiểm tra điều kiện trước thân vòng lặp.\"}]}") };
+    using var groundedMatrix = JsonDocument.Parse(SerializeOk(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 1 }, documentStub)));
+    Check(groundedMatrix.RootElement.GetProperty("Source").GetString() == "module3_documents" &&
+        groundedMatrix.RootElement.GetProperty("Questions").GetArrayLength() == 1,
+        "valid Module 3 document question is returned with document source");
+    var recoveryStub = new Module3QuestionStub();
+    var responseIndex = 0;
+    recoveryStub.Respond = _ => ++responseIndex switch
+    {
+        2 => Module3Result.Fail(502, "QUESTION_GENERATION_INVALID_RESPONSE", "Invalid model output"),
+        _ => new Module3Result { Ok = true, StatusCode = 200,
+            Body = System.Text.Json.Nodes.JsonNode.Parse(responseIndex == 1
+                ? "{\"questions\":[{\"type\":\"essay\",\"question\":\"Giải thích cơ chế cấp phát và giải phóng bộ nhớ động trong C.\",\"expected_answer\":\"Nêu malloc, free và ví dụ sử dụng.\"}]}"
+                : "{\"questions\":[{\"type\":\"essay\",\"question\":\"Phân tích cách tổ chức dữ liệu sinh viên bằng cấu trúc struct.\",\"expected_answer\":\"Khai báo trường dữ liệu, truy cập và minh họa.\"}]}") }
+    };
+    using var recoveredMatrix = JsonDocument.Parse(SerializeOk(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 0, NumEssay = 2 }, recoveryStub)));
+    Check(recoveredMatrix.RootElement.GetProperty("Total").GetInt32() == 2 && recoveryStub.Requests.Count == 3 &&
+        recoveryStub.Requests[2]["items"]![0]!["count"]!.GetValue<int>() == 1 &&
+        recoveryStub.Requests.All(r => r["document_ids"]!.AsArray().Count == 1),
+        "invalid model output retries with one question, preserves document source and retains prior valid questions");
+    Check(recoveredMatrix.RootElement.GetProperty("EssayRubricsCreated").GetInt32() == 2 &&
+        recoveryStub.RubricRequests.Count == 2 && recoveryStub.RubricRequests.All(r => r["max_score"]!.GetValue<double>() == 10) &&
+        recoveredMatrix.RootElement.GetProperty("Questions").EnumerateArray().All(q =>
+            q.GetProperty("Rubric").GetString()!.Contains("Đáp án tham khảo") && q.GetProperty("Rubric").GetString()!.Contains("Ý cần đạt")),
+        "CLO matrix creates a separate validated 10-point rubric and reference answer for every essay");
+    var generatedEssays = JsonSerializer.Deserialize<List<AiGeneratedQuestion>>(recoveredMatrix.RootElement.GetProperty("Questions").GetRawText())!;
+    var previousBankIds = await db.Questions.Select(q => q.Id).ToListAsync();
+    Check(HasStatus(await matrixController.ApproveQuestions(new ApproveQuestionsDto { SubjectId = 1, Questions = generatedEssays }), 200),
+        "CLO essays with analytic rubrics can be approved into the question bank");
+    var savedEssays = await db.Questions.Where(q => !previousBankIds.Contains(q.Id)).ToListAsync();
+    Check(savedEssays.Count == 2 && savedEssays.All(q => q.KeyPoints!.Contains("Ý cần đạt") && q.KeyPoints.Contains("Đáp án tham khảo")),
+        "saving generated essays preserves full analytic rubric instead of only the reference answer");
+    db.Questions.RemoveRange(savedEssays);
+    await db.SaveChangesAsync();
+    var failedRubricStub = new Module3QuestionStub();
+    failedRubricStub.Respond = _ => new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"questions\":[{\"type\":\"multiple_choice\",\"question\":\"C# dùng từ khóa nào để khai báo lớp?\",\"options\":[\"class\",\"loop\",\"print\",\"repeat\"],\"correct_answer\":\"class\",\"expected_answer\":\"class khai báo lớp.\"},{\"type\":\"essay\",\"question\":\"Phân tích cơ chế thu gom rác của CLR và vai trò của GC.\",\"expected_answer\":\"Nêu đối tượng không còn tham chiếu và cơ chế giải phóng.\"}]}") };
+    failedRubricStub.ValidationRespond = _ => new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"valid\":false}") };
+    using var partialRubricMatrix = JsonDocument.Parse(SerializeOk(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 1, NumEssay = 1, NumCode = 0 }, failedRubricStub)));
+    Check(partialRubricMatrix.RootElement.GetProperty("Total").GetInt32() == 1 &&
+        partialRubricMatrix.RootElement.GetProperty("Questions")[0].GetProperty("Type").GetString() == "mcq" &&
+        partialRubricMatrix.RootElement.GetProperty("EssayRubricsFailed").GetInt32() == 1 &&
+        partialRubricMatrix.RootElement.GetProperty("AiWarning").GetString()!.Contains("1/2"),
+        "CLO matrix retains valid MCQ and warns about missing essay when its rubric fails validation");
+    Check(HasStatus(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 0, NumEssay = 1, NumCode = 0 }, failedRubricStub), 503),
+        "CLO matrix refuses to return an essay with an invalid rubric when no complete question remains");
+    var persistentStub = new Module3QuestionStub();
+    persistentStub.Respond = _ => Module3Result.Fail(502, "QUESTION_GENERATION_INVALID_RESPONSE", "Invalid model output");
+    Check(HasStatus(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 2 }, persistentStub), 503) && persistentStub.Requests.Count == 3,
+        "persistent invalid output stops after bounded retries without unrelated fallback");
+    var validationStub = new Module3QuestionStub();
+    validationStub.Respond = _ => Module3Result.Fail(422, "VALIDATION_ERROR", "Invalid payload");
+    Check(HasStatus(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 2 }, validationStub), 503) && validationStub.Requests.Count == 1,
+        "payload validation errors are not retried or disguised as document indexing errors");
+    var bankDuplicate = new Question { SubjectId = 1, CourseClassId = 101, Type = "essay", IsApproved = false,
+        QuestionText = "Giải thích cơ chế cấp phát và giải phóng bộ nhớ động trong C.", KeyPoints = "malloc và free" };
+    var privateBankQuestion = new Question { SubjectId = 1, CourseClassId = 102, Type = "essay",
+        QuestionText = "Phân tích cách tổ chức dữ liệu sinh viên bằng cấu trúc struct.", KeyPoints = "Các trường và truy cập" };
+    db.Questions.AddRange(bankDuplicate, privateBankQuestion);
+    await db.SaveChangesAsync();
+    var bankStub = new Module3QuestionStub();
+    var bankGenerationCalls = 0;
+    bankStub.Respond = _ => { var result = new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"questions\":[{\"type\":\"essay\",\"question\":\"Giải thích cơ chế cấp phát và giải phóng bộ nhớ động trong C.\",\"expected_answer\":\"malloc và free\"},{\"type\":\"essay\",\"question\":\"Phân tích cách tổ chức dữ liệu sinh viên bằng cấu trúc struct.\",\"expected_answer\":\"Các trường và truy cập\"}]}") };
+        var choices = result.Body!["questions"]!.AsArray();
+        result.Body["questions"] = new System.Text.Json.Nodes.JsonArray(choices[bankGenerationCalls++ == 0 ? 0 : 1]!.DeepClone());
+        return result;
+    };
+    using var bankFiltered = JsonDocument.Parse(SerializeOk(await matrixController.GenerateQuestions(new GenerateMatrixDto
+    { SubjectId = 1, DocumentIds = [1901], NumMcq = 0, NumEssay = 1 }, bankStub)));
+    Check(bankStub.Requests.Count == 2 && bankFiltered.RootElement.GetProperty("DuplicateQuestionsSkipped").GetInt32() == 1 &&
+        bankFiltered.RootElement.GetProperty("Questions")[0].GetProperty("Question").GetString() == privateBankQuestion.QuestionText,
+        "AI generation excludes own pending bank questions without reading another lecturer private class bank");
+    Check(bankStub.Requests[0]["course_context"]!["chapters"]!.AsArray().Any(c => c!.GetValue<string>().Contains(bankDuplicate.QuestionText)) &&
+        !bankStub.Requests[0].ToJsonString().Contains("struct"),
+        "AI receives bounded bank exclusion hints only from authorized questions");
+    db.Questions.RemoveRange(bankDuplicate, privateBankQuestion);
+    await db.SaveChangesAsync();
+    indexedDocument.AiDocId = originalDocId;
+    indexedDocument.ExtractedContentText = originalExtractedText;
+    await db.SaveChangesAsync();
     matrixAi.GenerateResult = new AiGenerateResult { Success = true };
     Check(HasStatus(await matrixController.GenerateQuestions(new GenerateMatrixDto
     {
@@ -385,19 +508,56 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         SubjectId = 1, DocumentId = 1901,
         Criteria = [new RubricCriterionInputDto { Title = "Knowledge", Points = 5 }]
     }), 409), "document question generator refuses heading-only source material");
+    var essayStub = new Module3QuestionStub();
+    int essayCalls = 0;
+    essayStub.Respond = _ => new Module3Result { Ok = true, StatusCode = 200, Body = new System.Text.Json.Nodes.JsonObject
+    {
+        ["questions"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject {
+            ["type"] = "essay", ["question"] = ++essayCalls == 1
+                ? "Giải thích tính nguyên tử Atomicity của giao dịch chuyển tiền và minh họa khi xảy ra lỗi."
+                : "Phân tích cơ chế ghi nhật ký phục hồi dữ liệu sau sự cố mất điện.",
+            ["expected_answer"] = "Atomicity yêu cầu hai thao tác cập nhật số dư cùng thành công hoặc cùng hoàn tác; ví dụ lỗi giữa chừng phải rollback." })
+    }};
+    essayStub.RubricRespond = request => {
+        var points = request["max_score"]!.GetValue<double>();
+        return new Module3Result { Ok = true, StatusCode = 200, Body = new System.Text.Json.Nodes.JsonObject
+        {
+            ["rubric"] = new System.Text.Json.Nodes.JsonObject {
+                ["max_score"] = points, ["criteria"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject {
+                    ["name"] = "Phân tích tính nguyên tử", ["max_points"] = points,
+                    ["key_points"] = new System.Text.Json.Nodes.JsonArray("Hai cập nhật phải thành công cùng nhau", "Rollback khi có lỗi"),
+                    ["levels"] = new System.Text.Json.Nodes.JsonArray(
+                        new System.Text.Json.Nodes.JsonObject { ["label"] = "Đầy đủ", ["points"] = points, ["descriptor"] = "Giải thích đúng và minh họa rollback hai cập nhật." },
+                        new System.Text.Json.Nodes.JsonObject { ["label"] = "Một phần", ["points"] = points / 2, ["descriptor"] = "Nêu đúng nguyên lý nhưng chưa có ví dụ rollback." },
+                        new System.Text.Json.Nodes.JsonObject { ["label"] = "Chưa đạt", ["points"] = 0, ["descriptor"] = "Không nêu được yêu cầu cùng thành công hoặc hoàn tác." }) }) }
+        }};
+    };
+    essayStub.ValidationRespond = _ => new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"valid\":true}") };
     var generated = SerializeOk(await controller.GenerateStudioDocumentQuestions(new GenerateStudioDocumentDto
     {
         SubjectId = 1, DocumentId = detailedDocument.Id,
         Criteria = [new RubricCriterionInputDto { Title = "Kiến thức", Points = 4 },
                     new RubricCriterionInputDto { Title = "Vận dụng", Points = 6 }]
-    }));
+    }, essayStub));
     using var generatedJson = JsonDocument.Parse(generated);
     var documentDrafts = generatedJson.RootElement.GetProperty("questions").EnumerateArray().ToArray();
-    Check(generatedJson.RootElement.GetProperty("generationMethod").GetString() == "DocumentExcerpt" &&
+    Check(generatedJson.RootElement.GetProperty("generationMethod").GetString() == "Module3DocumentRubric" &&
         documentDrafts.Length == 2 && documentDrafts.All(q =>
-            q.GetProperty("question").GetString()!.Contains("Ngữ liệu tham chiếu") &&
-            q.GetProperty("question").GetString()!.Contains("Atomicity")),
-        "rubric generator produces a grounded draft for each criterion without an existing assessment");
+            !q.GetProperty("question").GetString()!.Contains("Ngữ liệu tham chiếu") &&
+            q.GetProperty("rubric").GetString()!.Contains("Rollback") &&
+            q.GetProperty("rubric").GetString()!.Contains("Đáp án tham khảo")),
+        "document rubric generator uses specialist AI questions, reference answers and scored observable levels");
+    Check(documentDrafts[0].GetProperty("points").GetDouble() == 4 && documentDrafts[1].GetProperty("points").GetDouble() == 6,
+        "document rubric generator preserves requested criterion point scales");
+    essayStub.ValidationRespond = _ => new Module3Result { Ok = true, StatusCode = 200,
+        Body = System.Text.Json.Nodes.JsonNode.Parse("{\"valid\":false}") };
+    Check(HasStatus(await controller.GenerateStudioDocumentQuestions(new GenerateStudioDocumentDto
+    { SubjectId = 1, DocumentId = detailedDocument.Id, Criteria = [new RubricCriterionInputDto { Title = "Kiến thức", Points = 10 }] }, essayStub), 503),
+        "document rubric generator rejects an invalid grading rubric instead of returning a generic draft");
+    Check(HasStatus(await controller.GenerateStudioDocumentQuestions(new GenerateStudioDocumentDto
+    { SubjectId = 1, DocumentId = detailedDocument.Id, Criteria = [new RubricCriterionInputDto { Title = "Kiến thức", Points = 10 }] }), 503),
+        "document rubric generator requires AI and does not silently fall back to excerpt templates");
 
     var invalidBankExam = await controller.CreateExam(new CreateExamDto
     {
@@ -1132,6 +1292,36 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         Answers = [new AnswerSubmissionDto { QuestionId = frozenBankQuestion.Id, SelectedOption = "A" }]
     }), 200) && frozenSession.Score == 10,
         "grading uses the published correct answer after question bank changes");
+
+    // Rubric snapshot immutability checks (PI 2.1): live RubricCriterion edits/deletions must not alter frozen snapshots.
+    var liveCriteria = new List<RubricCriterion>
+    {
+        new() { Title = "Phân tích đúng bài toán", Points = 4.0, SortOrder = 1 },
+        new() { Title = "Cài đặt thuật toán tối ưu", Points = 6.0, SortOrder = 2 }
+    };
+    var frozenWithRubric = new ExamQuestion
+    {
+        QuestionId = frozenBankQuestion.Id,
+        SnapshotJson = ExamQuestion.Capture(frozenBankQuestion, liveCriteria)
+    };
+    var frozenHomeWithRubric = new HomeAssignmentQuestion
+    {
+        QuestionId = frozenBankQuestion.Id,
+        SnapshotJson = ExamQuestion.Capture(frozenBankQuestion, liveCriteria)
+    };
+    liveCriteria[0].Title = "Mutated title";
+    liveCriteria[0].Points = 0.5;
+    liveCriteria.Clear();
+    var examFrozenCriteria = frozenWithRubric.GetRubricCriteria();
+    var homeFrozenCriteria = frozenHomeWithRubric.GetRubricCriteria();
+    Check(examFrozenCriteria.Count == 2 && examFrozenCriteria[0].Title == "Phân tích đúng bài toán" && examFrozenCriteria[0].Points == 4.0 &&
+        examFrozenCriteria[1].Title == "Cài đặt thuật toán tối ưu" && examFrozenCriteria[1].Points == 6.0,
+        "ExamQuestion snapshot preserves frozen RubricCriterion items after live changes");
+    Check(homeFrozenCriteria.Count == 2 && homeFrozenCriteria[0].Title == "Phân tích đúng bài toán" &&
+        homeFrozenCriteria[1].Points == 6.0,
+        "HomeAssignmentQuestion snapshot preserves frozen RubricCriterion items after live changes");
+    Check(new ExamQuestion { SnapshotJson = "{\"Id\":1,\"QuestionText\":\"Legacy\"}" }.GetRubricCriteria().Count == 0,
+        "Legacy snapshot without RubricCriteria deserializes safely as empty list");
 
     // Pure policy checks protect the final-exam admission decision.
     Check(ExamEligibilityPolicy.Evaluate("SV001", [], 30, null).Status == "Eligible",

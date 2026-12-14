@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -644,7 +645,7 @@ namespace backend_api.Controllers
             for (var index = 0; index < allIds.Count; index++)
                 _db.HomeAssignmentQuestions.Add(new HomeAssignmentQuestion
                     { HomeAssignmentId = assignment.Id, QuestionId = allIds[index], SortOrder = index,
-                        SnapshotJson = ExamQuestion.Capture(questionContent[allIds[index]]) });
+                        SnapshotJson = ExamQuestion.Capture(questionContent[allIds[index]], assignment.RubricCriteria) });
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
 
@@ -973,15 +974,20 @@ namespace backend_api.Controllers
             var documents = await _db.Documents.AsNoTracking()
                 .Where(d => d.SubjectId == id)
                 .OrderByDescending(d => d.Id)
-                .Select(d => new { d.Id, d.SubjectId, d.Filename, d.FileType,
+                .Select(d => new { d.Id, d.SubjectId, d.Filename, d.FileType, d.FilePath,
                     d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId, d.ChunksCount, d.WordCount })
                 .ToListAsync();
-            return Ok(documents.Select(d => new
+            return Ok(documents.Select(d =>
             {
-                d.Id, d.SubjectId, d.Filename, d.FileType, d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId,
-                // true when the document is indexed on Module 3 (or can be uploaded there on demand)
-                aiReady = Guid.TryParse(d.AiDocId, out _),
-                aiUploadable = d.FileType == "pdf" || d.FileType == "docx" || d.ExtractStatus == "Extracted"
+                var fileExists = !string.IsNullOrWhiteSpace(d.FilePath) && System.IO.File.Exists(d.FilePath);
+                return new
+                {
+                    d.Id, d.SubjectId, d.Filename, d.FileType, d.FileSize, d.ExtractStatus, d.UploadedAt, d.AiDocId,
+                    fileExists,
+                    // true when the document is indexed on Module 3 (or can be uploaded there on demand)
+                    aiReady = Guid.TryParse(d.AiDocId, out _),
+                    aiUploadable = d.ExtractStatus == "Extracted" || ((d.FileType == "pdf" || d.FileType == "docx") && fileExists)
+                };
             }));
         }
 
@@ -1020,18 +1026,48 @@ namespace backend_api.Controllers
             if (doc == null) return NotFound();
             if (string.IsNullOrWhiteSpace(doc.FilePath)) return NotFound();
 
-            var folder = Path.GetFullPath(Path.Combine(env.ContentRootPath, "storage", "subjects", subjectId.ToString()));
+            var configuredDb = HttpContext?.RequestServices?.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Database:Path"];
+            var altRoot = (!string.IsNullOrWhiteSpace(configuredDb) && Path.IsPathRooted(configuredDb))
+                ? (Path.GetDirectoryName(configuredDb) ?? env.ContentRootPath)
+                : env.ContentRootPath;
+            var folder1 = Path.GetFullPath(Path.Combine(env.ContentRootPath, "storage", "subjects", subjectId.ToString()));
+            var folder2 = Path.GetFullPath(Path.Combine(altRoot, "storage", "subjects", subjectId.ToString()));
             var resolvedPath = Path.GetFullPath(Path.IsPathRooted(doc.FilePath)
                 ? doc.FilePath : Path.Combine(env.ContentRootPath, doc.FilePath));
-            if (!resolvedPath.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (!resolvedPath.StartsWith(folder1 + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                !resolvedPath.StartsWith(folder2 + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 return NotFound();
             if (!System.IO.File.Exists(resolvedPath)) return NotFound();
 
             return PhysicalFile(resolvedPath, "application/octet-stream", Path.GetFileName(doc.Filename));
         }
 
+        [HttpDelete("subjects/{subjectId}/documents/{documentId}")]
+        public async Task<IActionResult> DeleteSubjectDocument(int subjectId, int documentId)
+        {
+            if (!await CanManageSubject(subjectId)) return Forbid();
+            var doc = await _db.Documents.FirstOrDefaultAsync(d => d.SubjectId == subjectId && d.Id == documentId);
+            if (doc == null)
+                return NotFound(new { success = false, message = "Không tìm thấy tài liệu." });
+
+            var linkedLessons = await _db.LessonRevisions.Where(r => r.AcademicDocumentId == documentId).ToListAsync();
+            foreach (var rev in linkedLessons) rev.AcademicDocumentId = null;
+
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(doc.FilePath) && System.IO.File.Exists(doc.FilePath))
+                    System.IO.File.Delete(doc.FilePath);
+            }
+            catch { }
+
+            _db.Documents.Remove(doc);
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true, message = "Đã xóa tài liệu khỏi học phần." });
+        }
+
         [HttpPost("generate-studio-document-questions")]
-        public async Task<IActionResult> GenerateStudioDocumentQuestions([FromBody] GenerateStudioDocumentDto dto)
+        public async Task<IActionResult> GenerateStudioDocumentQuestions([FromBody] GenerateStudioDocumentDto dto,
+            [FromServices] IModule3Client module3 = null!)
         {
             if (dto == null || dto.SubjectId <= 0 || dto.Criteria == null || dto.Criteria.Count == 0 ||
                 dto.Criteria.Count > 20 || dto.Criteria.Any(c => c == null ||
@@ -1070,38 +1106,40 @@ namespace backend_api.Controllers
             if (excerpts.Count == 0)
                 return StatusCode(409, new { success = false, message = "Chưa tìm thấy đoạn kiến thức đủ rõ trong tài liệu. Hãy tải tài liệu có nội dung văn bản chi tiết hơn." });
 
+            if (module3 == null)
+                return StatusCode(503, new { success = false, code = "AI_UNAVAILABLE", message = "Cần kết nối AI Module 3 để tạo câu hỏi và barem chuyên môn; không dùng câu mẫu ghép trích đoạn." });
+            var subject = await _db.Subjects.FindAsync(dto.SubjectId);
+            if (subject == null) return NotFound();
+            var stems = await _db.Questions.AsNoTracking().Where(q => q.SubjectId == dto.SubjectId &&
+                (!q.CourseClassId.HasValue || _db.CourseClasses.Any(c => c.Id == q.CourseClassId &&
+                    c.LecturerEmail.ToUpper() == LecturerEmailKey)))
+                .Select(q => q.QuestionText).ToListAsync(HttpContext.RequestAborted);
+            var bank = new QuestionDuplicateIndex(stems);
             var questions = new List<object>();
             foreach (var criterion in dto.Criteria)
             {
-                var title = criterion.Title.Trim();
-                var keywords = Regex.Matches(title, @"[\p{L}\p{N}]{4,}")
-                    .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                var chosen = excerpts.OrderByDescending(s => keywords.Count(k => s.Contains(k, StringComparison.OrdinalIgnoreCase)))
-                    .ThenByDescending(s => s.Length).First();
-                // Rotate passages; one substantial passage can support several different criteria.
-                excerpts.Remove(chosen);
-                excerpts.Add(chosen);
-                var requirement = title.Contains("vận dụng", StringComparison.OrdinalIgnoreCase) ||
-                    title.Contains("thực hành", StringComparison.OrdinalIgnoreCase)
-                    ? "Hãy áp dụng kiến thức trong ngữ liệu vào một tình huống cụ thể và giải thích từng bước thực hiện."
-                    : title.Contains("so sánh", StringComparison.OrdinalIgnoreCase) ||
-                      title.Contains("phân tích", StringComparison.OrdinalIgnoreCase)
-                    ? "Hãy phân tích các ý chính, mối quan hệ và những điểm khác biệt được thể hiện trong ngữ liệu."
-                    : title.Contains("đánh giá", StringComparison.OrdinalIgnoreCase)
-                    ? "Hãy đánh giá nhận định trong ngữ liệu, chỉ ra căn cứ và giới hạn áp dụng."
-                    : "Hãy giải thích các khái niệm và luận điểm chính trong ngữ liệu, sau đó minh họa bằng một ví dụ cụ thể.";
-                questions.Add(new
+                var generated = await TryGenerateWithModule3Async(subject, new GenerateMatrixDto
                 {
-                    type = "essay",
-                    question = $"Dựa trên tài liệu «{doc.Filename}», thực hiện yêu cầu theo tiêu chí «{title}». {requirement}\n\nNgữ liệu tham chiếu:\n{chosen}",
-                    rubric = $"Tiêu chí: {title} ({criterion.Points:0.##} điểm). Đối chiếu tính chính xác và lập luận với ngữ liệu; giảng viên kiểm duyệt câu hỏi và thang điểm trước khi giao.",
-                    points = criterion.Points,
-                    clo_code = "CLO1",
-                    bloom_level = "Vận dụng",
-                    sourceDocument = doc.Filename
-                });
+                    SubjectId = dto.SubjectId, DocumentIds = [doc.Id], NumMcq = 0, NumEssay = 1,
+                    Difficulty = "Medium", CloDistribution = "CLO1",
+                    AssessmentTitle = criterion.Title.Trim(),
+                    AssessmentDescription = $"Soạn một câu tự luận kiểm tra nội dung chuyên môn cụ thể trong tài liệu theo tiêu chí {criterion.Title}. Cung cấp đáp án tham khảo gồm các ý chính chính xác; không hỏi chung chung về tài liệu hay mục lục."
+                }, module3, bank);
+                var candidate = generated.Questions.FirstOrDefault();
+                if (candidate == null || string.IsNullOrWhiteSpace(candidate.Key_Points) ||
+                    Regex.IsMatch(candidate.Question, @"theo tiêu chí|ngữ liệu tham chiếu|khái niệm và luận điểm chính", RegexOptions.IgnoreCase))
+                    return StatusCode(503, new { success = false, code = "DOCUMENT_QUESTION_FAILED",
+                        message = $"AI chưa tạo được câu hỏi chuyên môn hợp lệ cho tiêu chí «{criterion.Title}». Không thêm bản nháp chung chung.", aiWarning = generated.Error });
+
+                var generatedRubric = await BuildEssayRubricAsync(subject, candidate, [doc], criterion.Points, criterion.Title, module3);
+                if (generatedRubric.Failure != null)
+                    return AiError(generatedRubric.Failure, $"Không tạo được barem cho tiêu chí «{criterion.Title}».");
+                questions.Add(new { type = "essay", question = candidate.Question, rubric = generatedRubric.Text,
+                    points = criterion.Points, clo_code = candidate.Clo_Code, bloom_level = candidate.Bloom_Level,
+                    source = candidate.Source, sourceDocument = doc.Filename });
+                bank.Add(candidate.Question);
             }
-            return Ok(new { success = true, generationMethod = "DocumentExcerpt", questions });
+            return Ok(new { success = true, generationMethod = "Module3DocumentRubric", questions });
         }
 
         [HttpPost("upload-subject-document")]
@@ -1127,7 +1165,11 @@ namespace backend_api.Controllers
             if (!allowedExts.Contains(ext))
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận .pdf, .docx, .pptx, .txt." });
 
-            var storageDir = Path.Combine(env.ContentRootPath, "storage", "subjects", subjectId.ToString());
+            var configuredDb = HttpContext?.RequestServices?.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Database:Path"];
+            var baseStorageRoot = (!string.IsNullOrWhiteSpace(configuredDb) && Path.IsPathRooted(configuredDb))
+                ? (Path.GetDirectoryName(configuredDb) ?? env.ContentRootPath)
+                : env.ContentRootPath;
+            var storageDir = Path.Combine(baseStorageRoot, "storage", "subjects", subjectId.ToString());
             Directory.CreateDirectory(storageDir);
 
             var guid = Guid.NewGuid().ToString("N");

@@ -411,8 +411,24 @@ namespace backend_api.Controllers
                 return NotFound(new { success = false, message = "Môn học không tồn tại." });
 
             var docId = string.IsNullOrWhiteSpace(dto.AiDocId) ? null : dto.AiDocId.Trim();
+            var requestedDocumentIds = (dto.DocumentIds ?? new List<int>()).Distinct().ToList();
+            if (requestedDocumentIds.Count > 5 || requestedDocumentIds.Any(id => id <= 0))
+                return BadRequest(new { success = false, code = "VALIDATION", message = "Chọn tối đa 5 tài liệu hợp lệ." });
+            if (requestedDocumentIds.Count > 0 && await _db.Documents.CountAsync(d =>
+                d.SubjectId == subject.Id && requestedDocumentIds.Contains(d.Id)) != requestedDocumentIds.Count)
+                return NotFound(new { success = false, code = "DOCUMENT_NOT_FOUND", message = "Tài liệu không tồn tại hoặc không thuộc học phần đã chọn." });
+            var documentRequested = docId != null || requestedDocumentIds.Count > 0;
             if (docId != null && !await _db.Documents.AnyAsync(doc => doc.SubjectId == subject.Id && doc.AiDocId == docId))
                 return NotFound(new { success = false, code = "DOCUMENT_NOT_FOUND", message = "Tài liệu AI không thuộc học phần đã chọn." });
+
+            // One projected read per request; never load another lecturer's private class bank.
+            var bankStems = await _db.Questions.AsNoTracking().Where(q => q.SubjectId == subject.Id &&
+                (!q.CourseClassId.HasValue || _db.CourseClasses.Any(c => c.Id == q.CourseClassId.Value &&
+                    c.LecturerEmail.ToUpper() == LecturerEmailKey)))
+                .OrderByDescending(q => q.Id).Select(q => q.QuestionText).ToListAsync(HttpContext.RequestAborted);
+            var bankIndex = new QuestionDuplicateIndex(bankStems);
+            var bankQuestionsChecked = bankStems.Count;
+            var duplicateQuestionsSkipped = 0;
 
             List<AiGeneratedQuestion> questions = new();
             var source = "fallback";
@@ -421,20 +437,34 @@ namespace backend_api.Controllers
             // 1. Module 3 exam matrix: reference documents when chosen, otherwise the course information only.
             if (module3 != null)
             {
-                var module3Result = await TryGenerateWithModule3Async(subject, dto, module3);
+                var module3Result = await TryGenerateWithModule3Async(subject, dto, module3, bankIndex);
+                duplicateQuestionsSkipped += module3Result.DuplicateCount;
+                aiWarning = module3Result.Error;
                 if (module3Result.Questions.Count > 0)
                 {
                     questions.AddRange(module3Result.Questions);
                     source = module3Result.Grounded ? "module3_documents" : "module3_course";
-                }
-                else
-                {
-                    aiWarning = module3Result.Error;
+                    if (dto.NumCode > 0 && !documentRequested)
+                    {
+                        var codeFallbacks = GenerateAcademicQuestions(subject, dto.Difficulty)
+                            .Where(q => q.Type == "code")
+                            .Where(q => clos.Length == 0 || clos.Contains(q.Clo_Code))
+                            .Take(dto.NumCode)
+                            .ToList();
+                        questions.AddRange(codeFallbacks);
+                    }
                 }
             }
 
             if (questions.Count == 0)
             {
+                if (documentRequested && (requestedDocumentIds.Count > 0 || module3 != null))
+                    return StatusCode(503, new { success = false, code = "DOCUMENT_AI_FAILED",
+                        message = "Không tạo được câu hỏi hợp lệ từ tài liệu đã chọn. Vui lòng thử lại dịch vụ AI hoặc kiểm tra nội dung trích xuất.",
+                        aiWarning = duplicateQuestionsSkipped > 0
+                            ? $"Đã loại {duplicateQuestionsSkipped} câu trùng ngân hàng. {aiWarning}"
+                            : aiWarning ?? "Dịch vụ AI tài liệu chưa sẵn sàng.",
+                        bankQuestionsChecked, duplicateQuestionsSkipped });
                 var generated = await _aiClient.GenerateQuestionsAsync(subject.Name, docId, dto.NumMcq, dto.NumEssay,
                     dto.Difficulty, dto.TopicFocus?.Trim(), clos.Length == 0 ? null : string.Join(", ", clos));
                 var valid = (generated is { Success: true, Questions: not null } ? generated.Questions : [])
@@ -461,8 +491,49 @@ namespace backend_api.Controllers
                 source = valid.Count > 0 ? "legacy_ai" : "template";
             }
 
+            questions = questions.Where(question =>
+            {
+                if (bankIndex.Contains(question.Question))
+                {
+                    duplicateQuestionsSkipped++;
+                    return false;
+                }
+                bankIndex.Add(question.Question);
+                return true;
+            }).ToList();
+            if (duplicateQuestionsSkipped > 0)
+                aiWarning = $"{aiWarning} Đã loại {duplicateQuestionsSkipped} câu trùng hoặc gần trùng với ngân hàng/bản nháp. Còn {questions.Count}/{dto.NumMcq + dto.NumEssay + dto.NumCode} câu hợp lệ.".Trim();
+
             if (questions.Count == 0)
-                return StatusCode(503, new { success = false, code = "NO_MATCHING_QUESTIONS", message = "Chưa có câu hợp lệ cho ma trận này. Hãy đổi cấu hình hoặc thêm câu hỏi từ ngân hàng." });
+                return StatusCode(503, new { success = false, code = "NO_MATCHING_QUESTIONS", message = "Chưa có câu mới hợp lệ cho ma trận này. Hãy đổi chủ đề hoặc chọn câu hỏi từ ngân hàng.", aiWarning, bankQuestionsChecked, duplicateQuestionsSkipped });
+
+            // Each essay is a complete question + reference answer + validated analytic rubric.
+            // Preserve other successful questions when one rubric fails.
+            var essayRubricsCreated = 0;
+            var essayRubricsFailed = 0;
+            if (module3 != null && questions.Any(q => q.Type == "essay"))
+            {
+                var rubricDocs = await _db.Documents.AsNoTracking().Where(d => d.SubjectId == subject.Id &&
+                    (requestedDocumentIds.Contains(d.Id) || (docId != null && d.AiDocId == docId))).ToListAsync(HttpContext.RequestAborted);
+                foreach (var essay in questions.Where(q => q.Type == "essay").ToList())
+                {
+                    var rubric = await BuildEssayRubricAsync(subject, essay, rubricDocs, 10,
+                        $"{dto.TopicFocus ?? subject.Name} — {essay.Clo_Code} — {essay.Bloom_Level}", module3);
+                    if (rubric.Failure != null)
+                    {
+                        questions.Remove(essay);
+                        essayRubricsFailed++;
+                        aiWarning = $"{aiWarning} Không thêm câu tự luận do lỗi barem {rubric.Failure.ErrorCode}: {rubric.Failure.Message}".Trim();
+                        continue;
+                    }
+                    essay.Rubric = rubric.Text;
+                    essayRubricsCreated++;
+                }
+            }
+            if (essayRubricsFailed > 0)
+                aiWarning = $"{aiWarning} Còn {questions.Count}/{dto.NumMcq + dto.NumEssay + dto.NumCode} câu hoàn chỉnh; hãy bổ sung câu còn thiếu.";
+            if (questions.Count == 0)
+                return StatusCode(503, new { success = false, code = "ESSAY_RUBRIC_FAILED", message = "AI chưa tạo được barem hợp lệ cho câu tự luận. Vui lòng thử lại.", aiWarning });
 
             // The studio UI edits options / barem through `options` and `rubric`.
             foreach (var q in questions)
@@ -480,9 +551,13 @@ namespace backend_api.Controllers
                 Total = questions.Count,
                 Requested = dto.NumMcq + dto.NumEssay + dto.NumCode,
                 Source = source,
+                BankQuestionsChecked = bankQuestionsChecked,
+                DuplicateQuestionsSkipped = duplicateQuestionsSkipped,
+                EssayRubricsCreated = essayRubricsCreated,
+                EssayRubricsFailed = essayRubricsFailed,
                 AiWarning = source == "template"
                     ? $"Dịch vụ AI không phản hồi, đây là câu hỏi mẫu từ ngân hàng nội bộ. {aiWarning}".Trim()
-                    : null,
+                    : aiWarning,
                 Questions = questions
             });
         }
@@ -540,7 +615,7 @@ namespace backend_api.Controllers
             OptionD = q.Option_D,
             CorrectOption = q.Correct_Option,
             Explanation = q.Explanation,
-            KeyPoints = q.Key_Points,
+            KeyPoints = q.Rubric ?? q.Key_Points,
             StarterCode = q.Starter_Code,
             TestCasesJson = q.Test_Cases,
             ProgrammingLanguage = q.Programming_Language,
@@ -712,6 +787,10 @@ namespace backend_api.Controllers
         {
             var list = new List<AiGeneratedQuestion>();
             bool isDb = subject.Name.Contains("dữ liệu", StringComparison.OrdinalIgnoreCase) || (subject.Code != null && subject.Code.Contains("CS301", StringComparison.OrdinalIgnoreCase));
+            bool isAi = subject.Name.Contains("trí tuệ nhân tạo", StringComparison.OrdinalIgnoreCase) ||
+                subject.Name.Contains("artificial intelligence", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(subject.Code, "AI402", StringComparison.OrdinalIgnoreCase);
+            if (!isDb && !isAi) return list;
 
             var dbMcqTemplates = new[]
             {
@@ -1298,11 +1377,29 @@ namespace backend_api.Controllers
             if (dto == null || string.IsNullOrWhiteSpace(dto.ClassCode) || string.IsNullOrWhiteSpace(dto.ClassName))
                 return BadRequest(new { success = false, message = "Mã lớp và tên lớp học phần không được để trống." });
 
-            if (!await _db.Subjects.AnyAsync(s => s.Id == dto.SubjectId))
+            var subjectName = dto.SubjectName?.Trim();
+            if (subjectName != null && (subjectName.Length == 0 || subjectName.Length > 200))
+                return BadRequest(new { success = false, message = "Tên môn học phải có từ 1 đến 200 ký tự." });
+            if (dto.Semester != null && !new[] { "Học kỳ 1", "Học kỳ 2", "Học kỳ 3" }.Contains(dto.Semester))
+                return BadRequest(new { success = false, message = "Học kỳ phải là học kỳ 1, 2 hoặc 3." });
+
+            Subject? newSubject = null;
+            if (subjectName != null)
+            {
+                // Reuse only subjects already assigned to this lecturer.
+                var email = User.FindFirstValue(ClaimTypes.Email)!;
+                var ownedSubject = await _db.Subjects.FirstOrDefaultAsync(s =>
+                    s.Name.ToUpper() == subjectName.ToUpper() && _db.CourseClasses.Any(c =>
+                        c.SubjectId == s.Id && c.LecturerEmail.ToUpper() == email.ToUpper()));
+                if (ownedSubject != null) dto.SubjectId = ownedSubject.Id;
+                else newSubject = new Subject { Name = subjectName, Code = "SUB-" + Guid.NewGuid().ToString("N")[..12] };
+            }
+
+            if (newSubject == null && !await _db.Subjects.AnyAsync(s => s.Id == dto.SubjectId))
                 return BadRequest(new { success = false, message = "Môn học không tồn tại." });
 
             // Subject assignments are established by trusted provisioning, not by a lecturer choosing an arbitrary ID.
-            if (!await CanManageSubject(dto.SubjectId))
+            if (newSubject == null && !await CanManageSubject(dto.SubjectId))
                 return Forbid();
 
             var classCode = dto.ClassCode.Trim().ToUpperInvariant();
@@ -1322,6 +1419,7 @@ namespace backend_api.Controllers
                 CreatedAt = DateTime.UtcNow
             };
 
+            if (newSubject != null) courseClass.Subject = newSubject;
             _db.CourseClasses.Add(courseClass);
             await _db.SaveChangesAsync();
 
@@ -1340,18 +1438,12 @@ namespace backend_api.Controllers
             if (!await CanManageClass(id)) return Forbid();
 
             string studentCode = dto.StudentCode.Trim().ToUpper();
-            var student = await _db.Students.FirstOrDefaultAsync(s => s.StudentCode.ToUpper() == studentCode);
-            if (student == null)
-                return BadRequest(new { success = false, message = "Sinh viên chưa có hồ sơ xác thực trong hệ thống." });
+            var (student, studentAccountEmail) = await EnsureStudentAndAccountAsync(
+                studentCode, dto.StudentName, dto.AdministrativeClass, dto.StudentEmail);
 
             var existing = await _db.ClassEnrollments.FirstOrDefaultAsync(e => e.CourseClassId == id && e.StudentCode.ToUpper() == studentCode);
             if (existing != null)
                 return BadRequest(new { success = false, message = "Sinh viên đã có tên trong danh sách lớp này." });
-
-            var studentAccountEmail = await _db.Users
-                .Where(a => a.Role == "Student" && a.StudentCode != null && a.StudentCode.ToUpper() == studentCode)
-                .Select(a => a.Email)
-                .FirstOrDefaultAsync();
 
             var enrollment = new ClassEnrollment
             {
@@ -1359,14 +1451,205 @@ namespace backend_api.Controllers
                 StudentCode = studentCode,
                 StudentName = student.FullName,
                 AdministrativeClass = student.ClassCode,
-                StudentEmail = studentAccountEmail ?? string.Empty,
+                StudentEmail = studentAccountEmail,
                 EnrolledAt = DateTime.UtcNow
             };
 
             _db.ClassEnrollments.Add(enrollment);
             await _db.SaveChangesAsync();
 
-            return Ok(new { success = true, enrollmentId = enrollment.Id, message = "Đã thêm sinh viên vào lớp học phần thành công." });
+            return Ok(new { success = true, enrollmentId = enrollment.Id, message = "Đã thêm sinh viên vào lớp học phần và đồng bộ tài khoản hệ thống thành công." });
+        }
+
+        private async Task<(Student student, string email)> EnsureStudentAndAccountAsync(
+            string studentCode, string? fullName, string? adminClass, string? email)
+        {
+            var cleanName = string.IsNullOrWhiteSpace(fullName) ? studentCode : fullName.Trim();
+            var cleanClass = string.IsNullOrWhiteSpace(adminClass) ? "ICTU" : adminClass.Trim();
+            var cleanEmail = string.IsNullOrWhiteSpace(email)
+                ? $"{studentCode.ToLowerInvariant()}@ictu.edu.vn"
+                : email.Trim().ToLowerInvariant();
+
+            var student = await _db.Students.FirstOrDefaultAsync(s => s.StudentCode.ToUpper() == studentCode);
+            if (student == null)
+            {
+                student = new Student
+                {
+                    StudentCode = studentCode,
+                    FullName = cleanName,
+                    ClassCode = cleanClass
+                };
+                _db.Students.Add(student);
+            }
+
+            var account = await _db.Users.FirstOrDefaultAsync(a =>
+                (a.StudentCode != null && a.StudentCode.ToUpper() == studentCode) ||
+                a.Email.ToLower() == cleanEmail);
+            if (account == null)
+            {
+                account = new UserAccount
+                {
+                    Email = cleanEmail,
+                    FullName = student.FullName,
+                    Role = "Student",
+                    StudentCode = studentCode,
+                    AuthProvider = "Google",
+                    Department = student.ClassCode,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _db.Users.Add(account);
+            }
+
+            return (student, account.Email);
+        }
+
+        [HttpPost("classes/{id}/import-students")]
+        [RequestSizeLimit(5 * 1024 * 1024)]
+        public async Task<IActionResult> ImportStudentsExcel(int id, IFormFile? file)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new { success = false, message = "Vui lòng chọn tệp Excel (.xlsx) hoặc CSV (.csv)." });
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext != ".xlsx" && ext != ".csv")
+                return BadRequest(new { success = false, message = "Chỉ hỗ trợ định dạng .xlsx hoặc .csv." });
+
+            var cls = await _db.CourseClasses.FindAsync(id);
+            if (cls == null)
+                return NotFound(new { success = false, message = "Không tìm thấy lớp học phần." });
+            if (!await CanManageClass(id)) return Forbid();
+
+            List<string[]> rows;
+            try
+            {
+                using var stream = file.OpenReadStream();
+                rows = ext == ".xlsx" ? ParseXlsxRows(stream) : await ParseCsvRowsAsync(stream);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { success = false, message = $"Không đọc được tệp danh sách sinh viên: {ex.Message}" });
+            }
+
+            if (rows.Count == 0)
+                return BadRequest(new { success = false, message = "Tệp không có dữ liệu sinh viên." });
+
+            var existingCodes = (await _db.ClassEnrollments
+                .Where(e => e.CourseClassId == id)
+                .Select(e => e.StudentCode.ToUpper())
+                .ToListAsync())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            int added = 0, skipped = 0;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                var rawCode = r.Length > 0 ? r[0].Trim() : string.Empty;
+                if (string.IsNullOrWhiteSpace(rawCode)) continue;
+
+                // Skip header row if detected
+                if (i == 0 && (rawCode.Contains("mã", StringComparison.OrdinalIgnoreCase) ||
+                    rawCode.Contains("code", StringComparison.OrdinalIgnoreCase) ||
+                    rawCode.Equals("masv", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var studentCode = rawCode.ToUpperInvariant();
+                if (!existingCodes.Add(studentCode))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                var fullName = r.Length > 1 ? r[1].Trim() : null;
+                var adminClass = r.Length > 2 ? r[2].Trim() : null;
+                var email = r.Length > 3 ? r[3].Trim() : null;
+
+                var (student, studentEmail) = await EnsureStudentAndAccountAsync(studentCode, fullName, adminClass, email);
+                _db.ClassEnrollments.Add(new ClassEnrollment
+                {
+                    CourseClassId = id,
+                    StudentCode = studentCode,
+                    StudentName = student.FullName,
+                    AdministrativeClass = student.ClassCode,
+                    StudentEmail = studentEmail,
+                    EnrolledAt = DateTime.UtcNow
+                });
+                added++;
+            }
+
+            await _db.SaveChangesAsync();
+            return Ok(new
+            {
+                success = true,
+                addedCount = added,
+                skippedCount = skipped,
+                message = $"Đã import {added} sinh viên vào lớp (bỏ qua {skipped} sinh viên đã có)."
+            });
+        }
+
+        private static async Task<List<string[]>> ParseCsvRowsAsync(Stream stream)
+        {
+            var rows = new List<string[]>();
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                rows.Add(line.Split(',').Select(c => c.Trim().Trim('"')).ToArray());
+            }
+            return rows;
+        }
+
+        private static List<string[]> ParseXlsxRows(Stream stream)
+        {
+            using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true);
+            var sharedStrings = new List<string>();
+            var ssEntry = archive.GetEntry("xl/sharedStrings.xml");
+            if (ssEntry != null)
+            {
+                using var ssStream = ssEntry.Open();
+                var ssDoc = System.Xml.Linq.XDocument.Load(ssStream);
+                foreach (var si in ssDoc.Descendants().Where(e => e.Name.LocalName == "si"))
+                {
+                    sharedStrings.Add(string.Concat(si.Descendants().Where(t => t.Name.LocalName == "t").Select(t => t.Value)));
+                }
+            }
+
+            var sheetEntry = archive.GetEntry("xl/worksheets/sheet1.xml")
+                ?? archive.Entries.FirstOrDefault(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+            if (sheetEntry == null) return new List<string[]>();
+
+            using var sheetStream = sheetEntry.Open();
+            var sheetDoc = System.Xml.Linq.XDocument.Load(sheetStream);
+            var rows = new List<string[]>();
+            foreach (var rowEl in sheetDoc.Descendants().Where(e => e.Name.LocalName == "row"))
+            {
+                var cells = new List<string>();
+                foreach (var c in rowEl.Elements().Where(e => e.Name.LocalName == "c"))
+                {
+                    var colRef = c.Attribute("r")?.Value ?? string.Empty;
+                    int colIdx = 0;
+                    foreach (char ch in colRef)
+                    {
+                        if (char.IsLetter(ch)) colIdx = colIdx * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
+                        else break;
+                    }
+                    if (colIdx > 0)
+                    {
+                        while (cells.Count < colIdx - 1) cells.Add(string.Empty);
+                    }
+
+                    var type = c.Attribute("t")?.Value;
+                    var val = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value ?? string.Empty;
+                    if (type == "s" && int.TryParse(val, out int ssIdx) && ssIdx >= 0 && ssIdx < sharedStrings.Count)
+                        val = sharedStrings[ssIdx];
+                    else if (type == "inlineStr")
+                        val = string.Concat(c.Descendants().Where(t => t.Name.LocalName == "t").Select(t => t.Value));
+
+                    cells.Add(val.Trim());
+                }
+                if (cells.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    rows.Add(cells.ToArray());
+            }
+            return rows;
         }
 
         [HttpDelete("classes/{id}/students/{studentCode}")]
@@ -2419,6 +2702,8 @@ namespace backend_api.Controllers
         public int NumCode { get; set; } = 1;
         public string Difficulty { get; set; } = "Medium";
         public string? TopicFocus { get; set; }
+        public string? AssessmentTitle { get; set; }
+        public string? AssessmentDescription { get; set; }
         public string? CloDistribution { get; set; }
         public string? BloomDistribution { get; set; }
         /// <summary>Local AcademicDocument ids used as reference material (empty = course information only).</summary>
@@ -2465,6 +2750,7 @@ namespace backend_api.Controllers
 
     public class CreateCourseClassDto
     {
+        public string? SubjectName { get; set; }
         public string ClassCode { get; set; } = string.Empty;
         public string ClassName { get; set; } = string.Empty;
         public int SubjectId { get; set; }

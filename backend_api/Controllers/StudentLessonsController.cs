@@ -46,10 +46,16 @@ public partial class StudentController
             select new { doc.FilePath, doc.Filename, doc.SubjectId }).FirstOrDefaultAsync();
         if (resource == null || string.IsNullOrWhiteSpace(resource.FilePath)) return NotFound();
 
-        var folder = Path.GetFullPath(Path.Combine(env.ContentRootPath, "storage", "subjects", resource.SubjectId.ToString()));
+        var configuredDb = HttpContext?.RequestServices?.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Database:Path"];
+        var altRoot = (!string.IsNullOrWhiteSpace(configuredDb) && Path.IsPathRooted(configuredDb))
+            ? (Path.GetDirectoryName(configuredDb) ?? env.ContentRootPath)
+            : env.ContentRootPath;
+        var folder1 = Path.GetFullPath(Path.Combine(env.ContentRootPath, "storage", "subjects", resource.SubjectId.ToString()));
+        var folder2 = Path.GetFullPath(Path.Combine(altRoot, "storage", "subjects", resource.SubjectId.ToString()));
         var resolved = Path.GetFullPath(Path.IsPathRooted(resource.FilePath)
             ? resource.FilePath : Path.Combine(env.ContentRootPath, resource.FilePath));
-        if (!resolved.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+        if ((!resolved.StartsWith(folder1 + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+             !resolved.StartsWith(folder2 + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) ||
             !System.IO.File.Exists(resolved)) return NotFound();
         return PhysicalFile(resolved, "application/octet-stream", Path.GetFileName(resource.Filename));
     }

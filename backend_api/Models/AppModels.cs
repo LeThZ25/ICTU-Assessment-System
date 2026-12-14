@@ -162,6 +162,8 @@ namespace backend_api.Models
         public DateTime EnrolledAt { get; set; } = DateTime.UtcNow;
     }
 
+    public sealed record RubricCriterionSnapshot(string Title, double Points, int SortOrder);
+
     public class ExamQuestion
     {
         public int Id { get; set; }
@@ -170,7 +172,7 @@ namespace backend_api.Models
         public Question? Question { get; set; }
         public string? SnapshotJson { get; set; }
 
-        public static string Capture(Question question) => System.Text.Json.JsonSerializer.Serialize(new
+        public static string Capture(Question question, IEnumerable<RubricCriterion>? criteria = null) => System.Text.Json.JsonSerializer.Serialize(new
         {
             question.Id,
             question.SubjectId,
@@ -189,13 +191,35 @@ namespace backend_api.Models
             question.TestCasesJson,
             question.Difficulty,
             question.CloCode,
-            question.BloomLevel
+            question.BloomLevel,
+            RubricCriteria = criteria == null
+                ? new List<RubricCriterionSnapshot>()
+                : criteria.OrderBy(c => c.SortOrder)
+                    .Select(c => new RubricCriterionSnapshot(c.Title, c.Points, c.SortOrder))
+                    .ToList()
         });
+
+        public static List<RubricCriterionSnapshot> ReadRubricCriteria(string? snapshotJson)
+        {
+            if (string.IsNullOrWhiteSpace(snapshotJson)) return new();
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(snapshotJson);
+                if (doc.RootElement.TryGetProperty("RubricCriteria", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    return System.Text.Json.JsonSerializer.Deserialize<List<RubricCriterionSnapshot>>(arr.GetRawText()) ?? new();
+                }
+            }
+            catch { }
+            return new();
+        }
 
         public Question GetContent() => string.IsNullOrWhiteSpace(SnapshotJson)
             ? Question ?? throw new InvalidOperationException("Exam question is missing its source question.")
             : System.Text.Json.JsonSerializer.Deserialize<Question>(SnapshotJson)
                 ?? throw new InvalidOperationException("Exam question snapshot is invalid.");
+
+        public List<RubricCriterionSnapshot> GetRubricCriteria() => ReadRubricCriteria(SnapshotJson);
     }
 
     public class Student
@@ -373,6 +397,8 @@ namespace backend_api.Models
             ? Question ?? throw new InvalidOperationException("Home assignment question is missing its source question.")
             : System.Text.Json.JsonSerializer.Deserialize<Question>(SnapshotJson)
                 ?? throw new InvalidOperationException("Home assignment question snapshot is invalid.");
+
+        public List<RubricCriterionSnapshot> GetRubricCriteria() => ExamQuestion.ReadRubricCriteria(SnapshotJson);
     }
 
     public class HomeSubmission

@@ -52,7 +52,9 @@
     function loadNotifications() {
       try {
         const raw = sessionStorage.getItem('ictu_notifications');
-        examNotifications = raw ? JSON.parse(raw) : [];
+        const saved = raw ? JSON.parse(raw) : [];
+        examNotifications = Array.isArray(saved)
+          ? saved.filter(item => item && typeof item === 'object') : [];
       } catch (e) {
         examNotifications = [];
       }

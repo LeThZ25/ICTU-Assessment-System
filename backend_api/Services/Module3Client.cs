@@ -192,35 +192,201 @@ namespace backend_api.Services
         }
 
         /// <summary>Uploads (or re-uploads when forceReupload is true) a document to Module 3 and updates doc.AiDocId.</summary>
+        /// <summary>
+        /// Strips cover/Table-of-Contents lines and section numbering (e.g. "4.2.1", "Bài 8") and samples
+        /// substantive explanatory paragraphs evenly across the textbook so the LLM generates self-contained
+        /// domain knowledge questions instead of unanswerable "What is in section 4.2.1?" TOC questions.
+        /// </summary>
+        public static string SelectSubstantiveBodyText(string rawText, int maxChars, string? focusHint = null)
+        {
+            if (string.IsNullOrWhiteSpace(rawText))
+                return string.Empty;
+
+            // Preserve short documents (e.g. brief notes or smoke-test fixtures) after basic section-label cleanup.
+            if (rawText.Length <= 1500)
+                return rawText.Length > maxChars ? rawText[..maxChars] : rawText;
+
+            var tocDotsRx = new System.Text.RegularExpressions.Regex(@"(\.{3,}|(\.\s){3,}|-{4,})\s*\d*\s*$");
+            var tocHeaderRx = new System.Text.RegularExpressions.Regex(@"^\s*(MỤC\s+LỤC|TABLE\s+OF\s+CONTENTS|LỜI\s+NÓI\s+ĐẦU|LỜI\s+MỞ\s+ĐẦU|DANH\s+MỤC\s+HÌNH|DANH\s+MỤC\s+BẢNG)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var outlineLineRx = new System.Text.RegularExpressions.Regex(@"^\s*(Bài|Chương|Phần|Mục|Chapter|Section|Lesson)?\s*\d+(\.\d+)*[\.\:\-\)]?\s+[^\.\?\!;]{1,85}(\s+trang\s*\d+|\s+\d{1,4})?\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var leadingSecNumRx = new System.Text.RegularExpressions.Regex(@"^\s*((Bài|Chương|Phần|Mục|Chapter|Section|Lesson)\s+\d+(\.\d+)*[\.\:\-\s]+|\d+\.\d+(\.\d+)*[\.\:\-\)\s]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var inlineSubSecRx = new System.Text.RegularExpressions.Regex(@"\b(mục|phần|bài|chương)\s+\d+(\.\d+)*\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            var cleanLines = new List<string>();
+            foreach (var rawLine in rawText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line.Length < 3)
+                {
+                    cleanLines.Add(string.Empty);
+                    continue;
+                }
+                if (tocDotsRx.IsMatch(line) || tocHeaderRx.IsMatch(line) || outlineLineRx.IsMatch(line))
+                    continue;
+                // Skip pure page-number lines
+                if (int.TryParse(line, out _))
+                    continue;
+
+                line = leadingSecNumRx.Replace(line, string.Empty).Trim();
+                line = inlineSubSecRx.Replace(line, "nội dung này").Trim();
+                if (line.Length >= 4)
+                    cleanLines.Add(line);
+            }
+
+            // Group consecutive non-empty lines into substantive paragraphs; keep paragraphs with real explanatory prose/code.
+            var paragraphs = new List<string>();
+            var sb = new StringBuilder();
+            void FlushParagraph()
+            {
+                if (sb.Length == 0) return;
+                var p = sb.ToString().Trim();
+                sb.Clear();
+                // Substantive paragraph: at least 90 chars and contains sentence/code structure (not a list of titles).
+                if (p.Length >= 90 && (p.Contains('.') || p.Contains(';') || p.Contains(':') || p.Contains('(') || p.Contains('=')))
+                    paragraphs.Add(p);
+            }
+
+            foreach (var l in cleanLines)
+            {
+                if (string.IsNullOrEmpty(l))
+                {
+                    FlushParagraph();
+                }
+                else
+                {
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(l);
+                    if (sb.Length >= 750) FlushParagraph();
+                }
+            }
+            FlushParagraph();
+
+            if (paragraphs.Count == 0)
+            {
+                var fallback = string.Join("\n", cleanLines.Where(x => !string.IsNullOrEmpty(x)));
+                if (string.IsNullOrWhiteSpace(fallback)) fallback = rawText;
+                return fallback.Length > maxChars ? fallback[..maxChars] : fallback;
+            }
+
+            var totalLen = paragraphs.Sum(p => p.Length + 2);
+            if (totalLen <= maxChars)
+                return string.Join("\n\n", paragraphs);
+
+            var keywords = (focusHint ?? string.Empty)
+                .Split(new[] { ' ', ',', ';', '.', ':', '-', '/', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w.Trim().ToLowerInvariant())
+                .Where(w => w.Length >= 2)
+                .Distinct()
+                .ToArray();
+
+            // Sample evenly across the body of the textbook (skipping very early front-matter if book has many paragraphs)
+            int startIdx = paragraphs.Count > 12 ? Math.Min(3, paragraphs.Count / 10) : 0;
+            var bodyPool = paragraphs.Skip(startIdx).ToList();
+            var selectedIndices = new HashSet<int>();
+            var chosen = new List<(int idx, string text)>();
+            int currentChars = 0;
+
+            if (keywords.Length > 0)
+            {
+                foreach (var match in bodyPool
+                    .Select((p, i) => (p, i, score: keywords.Count(k => p.Contains(k, StringComparison.OrdinalIgnoreCase))))
+                    .Where(x => x.score > 0)
+                    .OrderByDescending(x => x.score)
+                    .ThenBy(x => x.i))
+                {
+                    if (currentChars + match.p.Length > maxChars * 2 / 3) break;
+                    if (selectedIndices.Add(match.i))
+                    {
+                        chosen.Add((match.i, match.p));
+                        currentChars += match.p.Length + 2;
+                    }
+                }
+            }
+
+            // Fill remaining budget evenly across the entire textbook so questions cover diverse lessons/topics
+            int targetSlices = Math.Max(8, (maxChars - currentChars) / 500);
+            double stride = Math.Max(1.0, (double)bodyPool.Count / targetSlices);
+            for (double pos = 0; pos < bodyPool.Count && currentChars < maxChars; pos += stride)
+            {
+                int idx = Math.Min(bodyPool.Count - 1, (int)Math.Round(pos));
+                if (selectedIndices.Add(idx))
+                {
+                    var p = bodyPool[idx];
+                    if (currentChars + p.Length > maxChars && chosen.Count > 0) break;
+                    chosen.Add((idx, p));
+                    currentChars += p.Length + 2;
+                }
+            }
+
+            return string.Join("\n\n", chosen.OrderBy(x => x.idx).Select(x => x.text));
+        }
+
         public static async Task<Module3Result?> TryUploadAcademicDocumentAsync(
-            Models.AcademicDocument doc, IModule3Client module3, bool forceReupload = false, CancellationToken ct = default)
+            Models.AcademicDocument doc, IModule3Client module3, bool forceReupload = false, CancellationToken ct = default, string? focusHint = null)
         {
             if (!forceReupload && Guid.TryParse(doc.AiDocId, out _))
                 return null;
 
-            byte[]? bytes = null;
-            string uploadName = doc.Filename;
             var ext = Path.GetExtension(doc.Filename).ToLowerInvariant();
-            if ((ext == ".pdf" || ext == ".docx") && !string.IsNullOrWhiteSpace(doc.FilePath) && File.Exists(doc.FilePath))
+            var hasRawFile = (ext == ".pdf" || ext == ".docx") && !string.IsNullOrWhiteSpace(doc.FilePath) && File.Exists(doc.FilePath);
+            var hasExtractedText = !string.IsNullOrWhiteSpace(doc.ExtractedContentText);
+
+            // Fast & reliable path: strip Table of Contents / section numbers and sample substantive body chapters
+            // up to 12,000 chars packaged as OOXML .docx so Render indexes real textbook knowledge in ~2-4s.
+            if (hasExtractedText)
             {
-                bytes = await File.ReadAllBytesAsync(doc.FilePath, ct);
-            }
-            else if (!string.IsNullOrWhiteSpace(doc.ExtractedContentText))
-            {
-                var baseName = Path.GetFileNameWithoutExtension(string.IsNullOrWhiteSpace(doc.Filename) ? "document" : doc.Filename);
-                uploadName = $"{baseName}.docx";
-                bytes = BuildMinimalDocxFromText(doc.ExtractedContentText);
+                var trimmedText = SelectSubstantiveBodyText(doc.ExtractedContentText!, 12_000, focusHint);
+                var docxBytes = BuildMinimalDocxFromText(trimmedText);
+                var fastUp = await module3.UploadDocumentAsync("document.docx", docxBytes, ct);
+                var fastId = Str(fastUp.Body?["document_id"]);
+                if (fastUp.Ok && Guid.TryParse(fastId, out _))
+                {
+                    doc.AiDocId = fastId!;
+                    doc.ChunksCount = (int)(Num(fastUp.Body?["chunks"]) ?? doc.ChunksCount);
+                    return fastUp;
+                }
+
+                // Retry once with a smaller 6,000-char payload after brief backoff if Gemini Embedding hit HTTP 429.
+                if (fastUp.StatusCode == 429 || fastUp.Message.Contains("429", StringComparison.OrdinalIgnoreCase))
+                {
+                    await Task.Delay(2500, ct);
+                    var compactText = SelectSubstantiveBodyText(doc.ExtractedContentText!, 6_000, focusHint);
+                    fastUp = await module3.UploadDocumentAsync("document.docx", BuildMinimalDocxFromText(compactText), ct);
+                    fastId = Str(fastUp.Body?["document_id"]);
+                    if (fastUp.Ok && Guid.TryParse(fastId, out _))
+                    {
+                        doc.AiDocId = fastId!;
+                        doc.ChunksCount = (int)(Num(fastUp.Body?["chunks"]) ?? doc.ChunksCount);
+                        return fastUp;
+                    }
+                    return fastUp;
+                }
+
+                if (!hasRawFile)
+                    return fastUp;
             }
 
-            if (bytes == null || bytes.Length == 0)
-                return Module3Result.Fail(422, "DOCUMENT_NOT_READY", "Tài liệu không có nội dung văn bản để lập chỉ mục AI.");
+            if (!hasRawFile)
+            {
+                return Module3Result.Fail(422, "FILE_MISSING_ON_SERVER",
+                    $"Tệp '{doc.Filename}' đã bị mất khỏi ổ đĩa máy chủ (tải lên trước khi cấu hình lưu trữ bền vững). Vui lòng vào mục 'Đề cương & Bài giảng' bấm Xóa rồi tải lại tệp này.");
+            }
 
-            var up = await module3.UploadDocumentAsync(uploadName, bytes, ct);
+            var rawBytes = await File.ReadAllBytesAsync(doc.FilePath!, ct);
+            var safeExt = ext == ".docx" ? ".docx" : ".pdf";
+            var up = await module3.UploadDocumentAsync($"document{safeExt}", rawBytes, ct);
             var newId = Str(up.Body?["document_id"]);
             if (up.Ok && Guid.TryParse(newId, out _))
             {
                 doc.AiDocId = newId!;
                 doc.ChunksCount = (int)(Num(up.Body?["chunks"]) ?? doc.ChunksCount);
+                return up;
+            }
+
+            if (string.Equals(up.ErrorCode, "NO_EXTRACTABLE_TEXT", StringComparison.OrdinalIgnoreCase) || !hasExtractedText)
+            {
+                return Module3Result.Fail(422, "SCANNED_PDF_NO_TEXT",
+                    $"Tệp '{doc.Filename}' không có lớp văn bản chữ (ví dụ PDF scan từ ảnh chụp sách) nên không thể trích xuất chữ. Vui lòng dùng tệp PDF có lớp chữ (bôi đen copy được), DOCX hoặc TXT.");
             }
             return up;
         }
