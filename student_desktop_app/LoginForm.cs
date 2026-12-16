@@ -39,7 +39,7 @@ namespace student_desktop_app
         };
 
         public LoginForm(
-            string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk",
+            string serverUrl = $"{AppConfig.BackendBaseUrl}/student_web.html?mode=desktop_kiosk",
             bool useLegacy = false)
         {
             _serverUrl = serverUrl;

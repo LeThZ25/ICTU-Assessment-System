@@ -74,7 +74,7 @@ namespace student_desktop_app
         private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
 
         public ExamMonitoringForm(
-            string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk&examMode=monitoring",
+            string serverUrl = $"{AppConfig.BackendBaseUrl}/student_web.html?mode=desktop_kiosk&examMode=monitoring",
             string studentCode = "DTC235210069",
             string studentName = "Phạm Hồng Ngọc Kiên",
             int activeSessionId = 0)
@@ -83,7 +83,7 @@ namespace student_desktop_app
             _activeStudentCode = string.IsNullOrWhiteSpace(studentCode) ? "DTC235210069" : studentCode;
             _activeStudentName = string.IsNullOrWhiteSpace(studentName) ? "Phạm Hồng Ngọc Kiên" : studentName;
             _activeSessionId = activeSessionId;
-            _api = new ApiClient("http://localhost:5000");
+            _api = new ApiClient(AppConfig.BackendBaseUrl);
 
             _lecturerCodeSaveDirectory = Path.Combine(
                 AppDomain.CurrentDomain.BaseDirectory,
@@ -100,7 +100,7 @@ namespace student_desktop_app
         private static string EnsureMonitoringParam(string url)
         {
             if (string.IsNullOrWhiteSpace(url))
-                return "http://localhost:5000/student_web.html?mode=desktop_kiosk&examMode=monitoring";
+                return $"{AppConfig.BackendBaseUrl}/student_web.html?mode=desktop_kiosk&examMode=monitoring";
 
             if (url.Contains("examMode=kiosk", StringComparison.OrdinalIgnoreCase))
                 return url.Replace("examMode=kiosk", "examMode=monitoring", StringComparison.OrdinalIgnoreCase);

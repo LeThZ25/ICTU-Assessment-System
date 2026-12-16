@@ -14,7 +14,7 @@ namespace student_desktop_app
         private HubConnection? _hub;
         public string BaseUrl { get; }
 
-        public ApiClient(string baseUrl = "http://localhost:5000")
+        public ApiClient(string baseUrl = AppConfig.BackendBaseUrl)
         {
             BaseUrl = baseUrl;
             _http = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
