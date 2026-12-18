@@ -304,6 +304,16 @@ async function deleteSubjectDocument(subjectId, documentId) {
   }
 }
 
+function parseLcmsRubricCriteria(raw) {
+  return raw.split('\n').filter(line => line.trim()).map(line => {
+    const parts = line.split('|');
+    return {
+      title: parts[0].trim(),
+      points: parts.length === 2 ? Number(parts[1].trim().replace(',', '.')) : NaN
+    };
+  });
+}
+
 async function generateStudioDocumentQuestions() {
   const button = document.getElementById('btnStudioDocumentQuestions');
   if (button?.disabled) return;
@@ -317,11 +327,7 @@ async function generateStudioDocumentQuestions() {
       ? Number(checked[0].value) : 0;
   };
   const documentId = selectedDocumentId();
-  const criteria = document.getElementById('studioRubricCriteria').value.split('\n')
-    .filter(line => line.trim()).map(line => {
-      const parts = line.split('|');
-      return { title: (parts[0] || '').trim(), points: parts.length === 2 ? Number(parts[1].trim().replace(',', '.')) : NaN };
-    });
+  const criteria = parseLcmsRubricCriteria(document.getElementById('studioRubricCriteria').value);
   if (!subjectId) {
     status.textContent = 'Chọn học phần trước khi biên soạn câu hỏi.';
     document.getElementById('examSubjectSelect').focus();
@@ -435,11 +441,7 @@ async function generateLcmsRubricDraft() {
   const targetRaw = String(document.getElementById('rubricTargetSelect').value || '');
   const [targetType, targetIdStr] = targetRaw.includes(':') ? targetRaw.split(':') : ['', targetRaw];
   const targetId = Number(targetIdStr);
-  const criteria = document.getElementById('rubricCriteriaInput').value.split('\n')
-    .filter(row => row.trim()).map(row => {
-      const parts = row.split('|');
-      return { title: parts[0].trim(), points: Number(parts[1]) };
-    });
+  const criteria = parseLcmsRubricCriteria(document.getElementById('rubricCriteriaInput').value);
   if (!subjectId || !documentId || !targetId || !criteria.length ||
     criteria.some(c => !c.title || !Number.isFinite(c.points) || c.points <= 0)) {
     status.textContent = 'Chọn tài liệu, bài đánh giá và nhập tiêu chí đúng mẫu Tên | Điểm.';
@@ -460,7 +462,7 @@ async function generateLcmsRubricDraft() {
     currentRubricDraft = data.draftId;
     const list = document.getElementById('rubricDraftQuestions');
     list.innerHTML = data.questions.map(q => `
-      <div class="border rounded-lg p-3 space-y-2 rubric-question text-xs" data-title="${lcmsEscape(q.criterionTitle)}" data-points="${Number(q.points)}" data-original-rubric="${lcmsEscape(q.rubric || '')}">
+      <div class="border rounded-lg p-3 space-y-2 rubric-question text-xs" data-title="${lcmsEscape(q.criterionTitle)}" data-points="${Number(q.points)}">
         <div class="font-semibold">${lcmsEscape(q.criterionTitle)} — ${Number(q.points)} điểm</div>
         <label>CLO<select class="rubric-clo border rounded p-1 ml-2">${['CLO1', 'CLO2', 'CLO3', 'CLO4'].map(code => `<option value="${code}" ${q.cloCode === code ? 'selected' : ''}>${code}</option>`).join('')}</select></label>
         <label class="block font-medium text-slate-700">Nội dung câu hỏi
@@ -482,14 +484,13 @@ async function approveLcmsRubricDraft() {
   const status = document.getElementById('rubricDraftStatus');
   const questions = Array.from(document.querySelectorAll('.rubric-question')).map(el => {
     const editedRubric = el.querySelector('.rubric-guide')?.value.trim() || '';
-    const fallbackRubric = (el.dataset.originalRubric || '').trim();
     return {
       criterionTitle: el.dataset.title,
       points: Number(el.dataset.points),
       type: 'essay',
       cloCode: el.querySelector('.rubric-clo').value,
       questionText: el.querySelector('.rubric-text').value.trim(),
-      rubric: editedRubric || fallbackRubric
+      rubric: editedRubric
     };
   });
   if (questions.some(q => !q.questionText || !q.rubric)) {

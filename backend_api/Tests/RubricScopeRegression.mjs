@@ -6,7 +6,7 @@ const elements = new Map();
 function element(id) {
   if (!elements.has(id)) elements.set(id, {
     value: '', innerHTML: '', textContent: '', disabled: false,
-    classList: { add() {} }
+    classList: { add() {}, remove() {} }
   });
   return elements.get(id);
 }
@@ -60,7 +60,24 @@ pending[5].resolve([]);
 await switchKind;
 assert.equal(element('aiRubricGenerateBtn').disabled, false);
 assert.equal(vm.runInContext('aiRubricCurrent', context), null);
-console.log('PASS: BUG-05 target merge, examId payload, stale target/list/generation guards');
+element('aiRubricTargetKind').value = 'assessment';
+const loadAgain = context.aiRubricLoadTargets();
+pending.at(-1).resolve({ exams: [{ id: 21, title: 'One' }, { id: 22, title: 'Two' }] });
+await loadAgain;
+element('aiRubricTargetSelect').value = 'exam:21';
+const pendingGeneration = context.aiRubricGenerate();
+const oldGenerationRequest = pending.at(-1);
+assert.equal(JSON.parse(oldGenerationRequest.options.body).examId, 21);
+element('aiRubricTargetSelect').value = 'exam:22';
+const switchedList = context.aiRubricOnTargetChanged();
+pending.at(-1).resolve({ rubrics: [] });
+await switchedList;
+assert.equal(element('aiRubricGenerateBtn').disabled, true, 'do not duplicate an active request');
+oldGenerationRequest.resolve({ rubric: { id: 98 } });
+await pendingGeneration;
+assert.equal(element('aiRubricGenerateBtn').disabled, false, 'changing only assessment must not leave generate disabled');
+assert.equal(vm.runInContext('aiRubricCurrent', context), null);
+console.log('PASS: target merge, examId payload, stale target/list/generation and button state');
 
 // Exercise the real approval function with edited and original rubric values.
 const flows = fs.readFileSync(new URL('../wwwroot/js/lcms-flows.js', import.meta.url), 'utf8');
@@ -71,14 +88,31 @@ const row = {
   querySelector: selector => ({ value: selector === '.rubric-guide' ? '' : selector === '.rubric-clo' ? 'CLO1' : 'Edited question' })
 };
 context.document.querySelectorAll = () => [row];
-const approve = context.approveLcmsRubricDraft();
-assert.equal(JSON.parse(pending[6].options.body).questions[0].rubric, 'Original barem');
-pending[6].resolve({ message: 'Approved' });
-await approve;
+const countBeforeBlank = pending.length;
+await context.approveLcmsRubricDraft();
+assert.equal(pending.length, countBeforeBlank, 'clearing a guide cannot submit the old AI copy');
+assert.match(element('rubricDraftStatus').textContent, /barem/);
 vm.runInContext('currentRubricDraft = "draft-2"', context);
 row.querySelector = selector => ({ value: selector === '.rubric-guide' ? 'Edited barem' : selector === '.rubric-clo' ? 'CLO1' : 'Edited question' });
 const edited = context.approveLcmsRubricDraft();
-assert.equal(JSON.parse(pending[7].options.body).questions[0].rubric, 'Edited barem');
-pending[7].resolve({ message: 'Approved' });
+assert.equal(JSON.parse(pending.at(-1).options.body).questions[0].rubric, 'Edited barem');
+pending.at(-1).resolve({ message: 'Approved' });
 await edited;
-console.log('PASS: BUG-04 approval sends original or edited rubric');
+console.log('PASS: approval rejects a cleared guide and sends an edited guide');
+
+const parser = flows.slice(flows.indexOf('function parseLcmsRubricCriteria('), flows.indexOf('async function generateStudioDocumentQuestions()'));
+const generator = flows.slice(flows.indexOf('async function generateLcmsRubricDraft()'), flows.indexOf('async function approveLcmsRubricDraft()'));
+vm.runInContext(parser + generator, context);
+element('docSubjectSelect').value = '2';
+element('rubricDocumentSelect').value = '7';
+element('rubricTargetSelect').value = 'exam:22';
+element('rubricTargetKind').value = 'assessment';
+element('rubricCriteriaInput').value = 'First | 2,5\nSecond | 7.5';
+const generatedDraft = context.generateLcmsRubricDraft();
+assert.deepEqual(JSON.parse(pending.at(-1).options.body).criteria,
+  [{ title: 'First', points: 2.5 }, { title: 'Second', points: 7.5 }]);
+pending.at(-1).resolve({ draftId: 'draft-3', questions: [] });
+await generatedDraft;
+assert.ok(Number.isNaN(context.parseLcmsRubricCriteria('Invalid | 1,2,3')[0].points));
+assert.ok(Number.isNaN(context.parseLcmsRubricCriteria('Invalid | 2,5 | extra')[0].points));
+console.log('PASS: two decimal separators in real draft generation; malformed criteria rejected');

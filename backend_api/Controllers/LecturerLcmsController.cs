@@ -1252,9 +1252,8 @@ namespace backend_api.Controllers
             if (dto.InClassAssessmentId.HasValue &&
                 !await _db.InClassAssessments.AnyAsync(a => a.Id == dto.InClassAssessmentId.Value && a.SubjectId == dto.SubjectId))
                 return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Bài kiểm tra không thuộc học phần này." });
-            if (dto.ExamId.HasValue &&
-                !await _db.Exams.AnyAsync(e => e.Id == dto.ExamId.Value && e.SubjectId == dto.SubjectId))
-                return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Đề kiểm tra không thuộc học phần này." });
+            var examScope = await CheckRubricTargetAsync(dto.SubjectId, null, null, dto.ExamId);
+            if (examScope != null) return examScope;
             if (dto.HomeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == dto.HomeAssignmentId.Value && a.SubjectId == dto.SubjectId &&
                     a.CourseClass != null && a.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey))
@@ -1412,7 +1411,8 @@ namespace backend_api.Controllers
                 !await _db.InClassAssessments.AnyAsync(a => a.Id == draftItem.InClassAssessmentId.Value && a.SubjectId == draftItem.SubjectId))
                 return Forbid();
             if (draftItem.ExamId.HasValue &&
-                !await _db.Exams.AnyAsync(e => e.Id == draftItem.ExamId.Value && e.SubjectId == draftItem.SubjectId))
+                (!await CanManageExam(draftItem.ExamId.Value) ||
+                 !await _db.Exams.AnyAsync(e => e.Id == draftItem.ExamId.Value && e.SubjectId == draftItem.SubjectId)))
                 return Forbid();
             if (draftItem.HomeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == draftItem.HomeAssignmentId.Value && a.SubjectId == draftItem.SubjectId &&
@@ -1425,20 +1425,12 @@ namespace backend_api.Controllers
                 {
                     foreach (var q in questions)
                     {
-                        if (q == null || !string.IsNullOrWhiteSpace(q.Rubric)) continue;
+                        // An omitted guide is allowed for older clients, but an explicitly cleared guide is invalid.
+                        if (q == null || q.Rubric != null) continue;
                         var origQ = draftItem.Questions.FirstOrDefault(dq =>
                             string.Equals(dq.CriterionTitle?.Trim(), q.CriterionTitle?.Trim(), StringComparison.OrdinalIgnoreCase));
                         if (!string.IsNullOrWhiteSpace(origQ?.Rubric))
-                        {
                             q.Rubric = origQ.Rubric.Trim();
-                            continue;
-                        }
-                        var origCrit = draftItem.Criteria.FirstOrDefault(c =>
-                            string.Equals(c.Title?.Trim(), q.CriterionTitle?.Trim(), StringComparison.OrdinalIgnoreCase));
-                        if (origCrit != null && !string.IsNullOrWhiteSpace(origCrit.Title) && origCrit.Points > 0)
-                        {
-                            q.Rubric = $"Hướng dẫn chấm đề xuất cho tiêu chí «{origCrit.Title.Trim()}» ({origCrit.Points:0.##} điểm): Đối chiếu câu trả lời với ngữ liệu học phần.";
-                        }
                     }
                 }
                 if (questions == null || questions.Count != draftItem.Criteria.Count ||
@@ -1453,8 +1445,9 @@ namespace backend_api.Controllers
                     return BadRequest(new { success = false, code = "RUBRIC_VALIDATION", message = "Mỗi tiêu chí phải có đúng một câu tự luận kèm barem chấm điểm hợp lệ, khớp điểm Rubric." });
 
                 await using var transaction = await _db.Database.BeginTransactionAsync();
+                var approvedQuestionsJson = System.Text.Json.JsonSerializer.Serialize(questions);
                 var claimed = await _db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE \"RubricDrafts\" SET \"ConsumedAtUtc\" = {DateTime.UtcNow} WHERE \"Id\" = {dto.DraftId} AND \"ConsumedAtUtc\" IS NULL");
+                    $"UPDATE \"RubricDrafts\" SET \"ConsumedAtUtc\" = {DateTime.UtcNow}, \"QuestionsJson\" = {approvedQuestionsJson} WHERE \"Id\" = {dto.DraftId} AND \"ConsumedAtUtc\" IS NULL");
                 if (claimed != 1)
                     return NotFound(new { success = false, code = "DRAFT_EXPIRED", message = "Bản nháp đã được duyệt." });
                 var criteria = draftItem.Criteria.Select((crit, index) => new RubricCriterion
@@ -1500,7 +1493,7 @@ namespace backend_api.Controllers
                         {
                             ExamId = draftItem.ExamId.Value,
                             QuestionId = qEntity.Id,
-                            SnapshotJson = ExamQuestion.Capture(qEntity, criteria)
+                            SnapshotJson = ExamQuestion.Capture(qEntity, [criteria.Single(c => c.Id == qEntity.RubricCriterionId)])
                         });
                     }
                     await _db.SaveChangesAsync();
@@ -1586,7 +1579,7 @@ namespace backend_api.Controllers
         public string Type { get; set; } = "essay";
         public string CloCode { get; set; } = "CLO1";
         public string QuestionText { get; set; } = string.Empty;
-        public string Rubric { get; set; } = string.Empty;
+        public string? Rubric { get; set; }
     }
 
     public class RubricDraftCacheItem

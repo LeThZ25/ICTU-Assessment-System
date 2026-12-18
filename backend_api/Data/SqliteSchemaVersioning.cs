@@ -6,7 +6,7 @@ namespace backend_api.Data;
 
 public static class SqliteSchemaVersioning
 {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
 
     // Defaults match the legacy upgrader so existing attempts and admission rules are unchanged.
     private static readonly (string Table, string Column, string Definition)[] LegacyColumns =
@@ -106,16 +106,21 @@ public static class SqliteSchemaVersioning
             .GroupBy(d => d.SubjectId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var repairedIds = new HashSet<int>();
+        var brokenIds = brokenQuestions.Select(q => q.Id).ToList();
+        var examQuestions = db.ExamQuestions.Where(eq => brokenIds.Contains(eq.QuestionId)).ToList();
+        var examIdsByQuestion = examQuestions.ToLookup(eq => eq.QuestionId, eq => eq.ExamId);
+        var repaired = new Dictionary<int, (string Text, backend_api.Models.RubricCriterion Criterion)>();
         foreach (var q in brokenQuestions)
         {
-            criteriaById.TryGetValue(q.RubricCriterionId!.Value, out var crit);
+            if (!criteriaById.TryGetValue(q.RubricCriterionId!.Value, out var crit) ||
+                string.IsNullOrWhiteSpace(q.QuestionText)) continue;
             var candidates = new HashSet<string>(StringComparer.Ordinal);
             if (draftsBySubject.TryGetValue(q.SubjectId, out var subjectDrafts))
             {
                 foreach (var draft in subjectDrafts.Where(d => d.ConsumedAtUtc.HasValue &&
                     d.InClassAssessmentId == q.InClassAssessmentId && d.HomeAssignmentId == q.HomeAssignmentId &&
-                    (!d.ExamId.HasValue || db.ExamQuestions.Any(eq => eq.QuestionId == q.Id && eq.ExamId == d.ExamId))))
+                    (d.ExamId.HasValue ? examIdsByQuestion[q.Id].Contains(d.ExamId.Value) :
+                        q.InClassAssessmentId.HasValue || q.HomeAssignmentId.HasValue)))
                 {
                     try
                     {
@@ -127,8 +132,11 @@ public static class SqliteSchemaVersioning
                             var cTitle = elem.TryGetProperty("CriterionTitle", out var ct) ? ct.GetString()?.Trim() : null;
                             var rubric = elem.TryGetProperty("Rubric", out var rb) ? rb.GetString()?.Trim() : null;
                             if (string.IsNullOrWhiteSpace(rubric)) continue;
-                            if ((!string.IsNullOrWhiteSpace(qText) && string.Equals(qText, q.QuestionText?.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                                (crit != null && !string.IsNullOrWhiteSpace(cTitle) && string.Equals(cTitle, crit.Title.Trim(), StringComparison.OrdinalIgnoreCase)))
+                            if (string.Equals(qText, q.QuestionText.Trim(), StringComparison.Ordinal) &&
+                                string.Equals(cTitle, crit.Title.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                elem.TryGetProperty("Points", out var points) &&
+                                points.ValueKind == System.Text.Json.JsonValueKind.Number &&
+                                points.TryGetDouble(out var parsedPoints) && Math.Abs(parsedPoints - crit.Points) < 0.001)
                             {
                                 candidates.Add(rubric);
                             }
@@ -142,46 +150,31 @@ public static class SqliteSchemaVersioning
             if (candidates.Count != 1) continue;
 
             q.KeyPoints = candidates.Single();
-            repairedIds.Add(q.Id);
+            repaired[q.Id] = (q.QuestionText.Trim(), crit);
         }
 
-        var examQuestions = db.ExamQuestions.Where(eq => repairedIds.Contains(eq.QuestionId)).ToList();
-        if (examQuestions.Count > 0)
+        foreach (var eq in examQuestions)
         {
-            var examIds = examQuestions.Select(eq => eq.ExamId).Distinct().ToList();
-            var allExamEqs = db.ExamQuestions.AsNoTracking()
-                .Where(eq => examIds.Contains(eq.ExamId))
-                .Include(eq => eq.Question)
-                .ToList();
-            var examCritIds = allExamEqs
-                .Where(eq => eq.Question?.RubricCriterionId != null)
-                .Select(eq => eq.Question!.RubricCriterionId!.Value)
-                .Distinct()
-                .ToList();
-            var examCrits = db.RubricCriteria.AsNoTracking().Where(c => examCritIds.Contains(c.Id)).ToDictionary(c => c.Id);
-
-
-            foreach (var eq in examQuestions)
-            {
-                // Enrich only missing criteria; never rebuild frozen content from the live bank.
-                System.Text.Json.Nodes.JsonObject? snapshot;
-                try { snapshot = System.Text.Json.Nodes.JsonNode.Parse(eq.SnapshotJson ?? "") as System.Text.Json.Nodes.JsonObject; }
-                catch (System.Text.Json.JsonException) { continue; }
-                if (snapshot == null) continue;
-                if (snapshot.TryGetPropertyValue("RubricCriteria", out var existing) && existing != null &&
-                    (existing is not System.Text.Json.Nodes.JsonArray arr || arr.Count > 0)) continue;
-                var snapshotCriteria = allExamEqs
-                    .Where(x => x.ExamId == eq.ExamId && x.Question?.RubricCriterionId != null && examCrits.ContainsKey(x.Question.RubricCriterionId.Value))
-                    .Select(x => examCrits[x.Question!.RubricCriterionId!.Value])
-                    .DistinctBy(c => c.Id).OrderBy(c => c.SortOrder)
-                    .Select(c => new backend_api.Models.RubricCriterionSnapshot(c.Title, c.Points, c.SortOrder)).ToList();
-                snapshot["RubricCriteria"] = System.Text.Json.JsonSerializer.SerializeToNode(snapshotCriteria);
-                eq.SnapshotJson = snapshot.ToJsonString();
-            }
+            if (!repaired.TryGetValue(eq.QuestionId, out var match)) continue;
+            // Enrich missing criteria only when the frozen prompt matches the recovered question.
+            // Keep the original frozen question, key points and any existing rubric intact.
+            System.Text.Json.Nodes.JsonObject? snapshot;
+            try { snapshot = System.Text.Json.Nodes.JsonNode.Parse(eq.SnapshotJson ?? "") as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { continue; }
+            if (snapshot == null ||
+                snapshot["QuestionText"] is not System.Text.Json.Nodes.JsonValue text ||
+                !text.TryGetValue<string>(out var frozenText) ||
+                !string.Equals(frozenText?.Trim(), match.Text, StringComparison.Ordinal)) continue;
+            if (snapshot.TryGetPropertyValue("RubricCriteria", out var existing) && existing != null &&
+                (existing is not System.Text.Json.Nodes.JsonArray arr || arr.Count > 0)) continue;
+            var c = match.Criterion;
+            snapshot["RubricCriteria"] = System.Text.Json.JsonSerializer.SerializeToNode(
+                new[] { new backend_api.Models.RubricCriterionSnapshot(c.Title, c.Points, c.SortOrder) });
+            eq.SnapshotJson = snapshot.ToJsonString();
         }
 
         db.SaveChanges();
-        return repairedIds.Count;
+        return repaired.Count;
     }
 
     public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false)
@@ -335,6 +328,16 @@ public static class SqliteSchemaVersioning
                 Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamId\" INTEGER NULL;");
             using var record = CreateCommand(connection, transaction,
                 "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (7, 'AiRubric ExamId target support', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 8)
+        {
+            if (!ColumnNames(connection, transaction, "AiRubrics").Contains("ExamQuestionSourceId"))
+                Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamQuestionSourceId\" INTEGER NULL;");
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (8, 'Bind exam AI rubrics to assigned questions', $at)");
             record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
             record.ExecuteNonQuery();
         }

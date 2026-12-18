@@ -1220,10 +1220,11 @@
               </select>
             </label>
             <label>Bài đánh giá
-              <select id="aiRubricTargetSelect" onchange="aiRubricLoadList()" class="block w-full border rounded p-2 mt-1"></select>
+              <select id="aiRubricTargetSelect" onchange="aiRubricOnTargetChanged()" class="block w-full border rounded p-2 mt-1"></select>
             </label>
           </div>
           <label class="block text-xs">Đề bài / câu hỏi
+            <span class="block text-slate-500">Với đề thi, dán nguyên văn một câu tự luận hoặc lập trình đã có trong đề.</span>
             <textarea id="aiRubricQuestion" rows="3" maxlength="2000" class="block w-full border rounded p-2 mt-1" placeholder="VD: Trình bày khái niệm giao dịch và 4 tính chất ACID, cho ví dụ minh họa."></textarea>
           </label>
           <label class="block text-xs">Đáp án mẫu / các ý chính cần có
@@ -2203,8 +2204,8 @@ CLO: CLO1</pre>
   <script src="/js/exams.js?v=2"></script>
   <script src="/js/studio-creator.js?v=lecturer-fixes-9"></script>
   <script src="/js/monitoring.js?v=2"></script>
-  <script src="/js/lcms-flows.js?v=lecturer-fixes-9"></script>
-  <script src="/js/ai-rubrics.js?v=lecturer-fixes-9"></script>
+  <script src="/js/lcms-flows.js?v=lecturer-fixes-10"></script>
+  <script src="/js/ai-rubrics.js?v=lecturer-fixes-10"></script>
   <script src="/js/reports.js?v=3"></script>
   <script src="/js/app-init.js?v=2"></script>
 
