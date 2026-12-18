@@ -361,28 +361,70 @@ async function generateStudioDocumentQuestions() {
   }
 }
 
+let rubricTargetLoadSeq = 0;
+
+function clearRubricDraftUi() {
+  currentRubricDraft = null;
+  const list = document.getElementById('rubricDraftQuestions');
+  if (list) list.innerHTML = '';
+  const status = document.getElementById('rubricDraftStatus');
+  if (status) status.textContent = '';
+  document.getElementById('rubricApproveButton')?.classList.add('hidden');
+}
+
 async function loadRubricTargets() {
   const subjectId = Number(document.getElementById('docSubjectSelect')?.value);
   const target = document.getElementById('rubricTargetSelect');
   const status = document.getElementById('rubricDraftStatus');
-  if (!subjectId || !target) return;
+  const generateBtn = document.getElementById('rubricGenerateButton');
+  if (!target) return;
+
+  const seq = ++rubricTargetLoadSeq;
+  clearRubricDraftUi();
+  target.innerHTML = '<option value="">-- Đang tải bài đánh giá... --</option>';
+  target.disabled = true;
+  if (generateBtn) generateBtn.disabled = true;
+
+  if (!subjectId) {
+    target.innerHTML = '<option value="">-- Chọn bài đánh giá --</option>';
+    target.disabled = false;
+    if (generateBtn) generateBtn.disabled = false;
+    return;
+  }
+
   try {
     let items;
     if (document.getElementById('rubricTargetKind').value === 'assessment') {
       const data = await lcmsJson(`/api/lecturer/subjects/${subjectId}/in-class-assessments`);
-      items = data.assessments || [];
+      const examItems = (data.exams || []).map(e => ({
+        id: `exam:${e.id}`,
+        title: `[Đề kiểm tra] ${e.title}`
+      }));
+      const assessmentItems = (data.assessments || []).map(a => ({
+        id: `assessment:${a.id}`,
+        title: `[Đánh giá lớp] ${a.title}`
+      }));
+      items = [...examItems, ...assessmentItems];
     } else {
       const classes = await lcmsJson('/api/lecturer/classes');
       const matching = classes.filter(c => Number(c.subjectId) === subjectId);
       const grouped = await Promise.all(matching.map(async c => {
         const assignments = await lcmsJson(`/api/lecturer/classes/${c.id}/home-assignments`);
-        return assignments.map(a => ({ ...a, title: `${c.classCode} · ${a.title}` }));
+        return assignments.map(a => ({ id: `home:${a.id}`, title: `${c.classCode} · ${a.title}` }));
       }));
       items = grouped.flat();
     }
+    if (seq !== rubricTargetLoadSeq) return;
     lcmsFillSelect(target, items, '-- Chọn bài đánh giá --', item => item.title);
   } catch (error) {
+    if (seq !== rubricTargetLoadSeq) return;
+    target.innerHTML = '<option value="">-- Chọn bài đánh giá --</option>';
     if (status) status.textContent = `Không tải được bài đánh giá: ${error.message}`;
+  } finally {
+    if (seq === rubricTargetLoadSeq) {
+      target.disabled = false;
+      if (generateBtn) generateBtn.disabled = false;
+    }
   }
 }
 
@@ -390,7 +432,9 @@ async function generateLcmsRubricDraft() {
   const status = document.getElementById('rubricDraftStatus');
   const subjectId = Number(document.getElementById('docSubjectSelect').value);
   const documentId = Number(document.getElementById('rubricDocumentSelect').value);
-  const targetId = Number(document.getElementById('rubricTargetSelect').value);
+  const targetRaw = String(document.getElementById('rubricTargetSelect').value || '');
+  const [targetType, targetIdStr] = targetRaw.includes(':') ? targetRaw.split(':') : ['', targetRaw];
+  const targetId = Number(targetIdStr);
   const criteria = document.getElementById('rubricCriteriaInput').value.split('\n')
     .filter(row => row.trim()).map(row => {
       const parts = row.split('|');
@@ -403,7 +447,9 @@ async function generateLcmsRubricDraft() {
   }
   const kind = document.getElementById('rubricTargetKind').value;
   const body = { subjectId, documentId, criteria };
-  body[kind === 'assessment' ? 'inClassAssessmentId' : 'homeAssignmentId'] = targetId;
+  if (targetType === 'exam') body.examId = targetId;
+  else if (targetType === 'home' || kind !== 'assessment') body.homeAssignmentId = targetId;
+  else body.inClassAssessmentId = targetId;
   currentRubricDraft = null;
   document.getElementById('rubricApproveButton')?.classList.add('hidden');
   try {
@@ -414,12 +460,17 @@ async function generateLcmsRubricDraft() {
     currentRubricDraft = data.draftId;
     const list = document.getElementById('rubricDraftQuestions');
     list.innerHTML = data.questions.map(q => `
-      <div class="border rounded-lg p-3 space-y-2 rubric-question text-xs" data-title="${lcmsEscape(q.criterionTitle)}" data-points="${Number(q.points)}">
+      <div class="border rounded-lg p-3 space-y-2 rubric-question text-xs" data-title="${lcmsEscape(q.criterionTitle)}" data-points="${Number(q.points)}" data-original-rubric="${lcmsEscape(q.rubric || '')}">
         <div class="font-semibold">${lcmsEscape(q.criterionTitle)} — ${Number(q.points)} điểm</div>
         <label>CLO<select class="rubric-clo border rounded p-1 ml-2">${['CLO1', 'CLO2', 'CLO3', 'CLO4'].map(code => `<option value="${code}" ${q.cloCode === code ? 'selected' : ''}>${code}</option>`).join('')}</select></label>
-        <textarea class="rubric-text w-full border rounded p-2" rows="3" maxlength="5000">${lcmsEscape(q.questionText)}</textarea>
+        <label class="block font-medium text-slate-700">Nội dung câu hỏi
+          <textarea class="rubric-text w-full border rounded p-2 mt-1 font-normal" rows="3" maxlength="5000">${lcmsEscape(q.questionText)}</textarea>
+        </label>
+        <label class="block font-medium text-slate-700">Barem &amp; hướng dẫn chấm
+          <textarea class="rubric-guide w-full border rounded p-2 mt-1 font-normal" rows="3" maxlength="5000">${lcmsEscape(q.rubric || '')}</textarea>
+        </label>
       </div>`).join('');
-    status.textContent = 'Kiểm tra và chỉnh sửa từng câu trước khi duyệt.';
+    status.textContent = 'Kiểm tra và chỉnh sửa từng câu cùng barem chấm điểm trước khi duyệt.';
     document.getElementById('rubricApproveButton')?.classList.remove('hidden');
   } catch (error) {
     status.textContent = `Không tạo được bản nháp: ${error.message}`;
@@ -429,13 +480,20 @@ async function generateLcmsRubricDraft() {
 async function approveLcmsRubricDraft() {
   if (!currentRubricDraft) return;
   const status = document.getElementById('rubricDraftStatus');
-  const questions = Array.from(document.querySelectorAll('.rubric-question')).map(el => ({
-    criterionTitle: el.dataset.title, points: Number(el.dataset.points), type: 'essay',
-    cloCode: el.querySelector('.rubric-clo').value,
-    questionText: el.querySelector('.rubric-text').value.trim()
-  }));
-  if (questions.some(q => !q.questionText)) {
-    status.textContent = 'Mỗi câu phải có nội dung.';
+  const questions = Array.from(document.querySelectorAll('.rubric-question')).map(el => {
+    const editedRubric = el.querySelector('.rubric-guide')?.value.trim() || '';
+    const fallbackRubric = (el.dataset.originalRubric || '').trim();
+    return {
+      criterionTitle: el.dataset.title,
+      points: Number(el.dataset.points),
+      type: 'essay',
+      cloCode: el.querySelector('.rubric-clo').value,
+      questionText: el.querySelector('.rubric-text').value.trim(),
+      rubric: editedRubric || fallbackRubric
+    };
+  });
+  if (questions.some(q => !q.questionText || !q.rubric)) {
+    status.textContent = 'Mỗi câu phải có đầy đủ nội dung đề bài và barem chấm điểm.';
     return;
   }
   try {

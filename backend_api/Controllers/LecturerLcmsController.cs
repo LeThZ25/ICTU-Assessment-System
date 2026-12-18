@@ -1234,7 +1234,10 @@ namespace backend_api.Controllers
             if (dto == null || dto.Criteria == null || dto.Criteria.Count == 0)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Vui lòng nhập ít nhất một tiêu chí Rubric." });
 
-            if (dto.InClassAssessmentId.HasValue == dto.HomeAssignmentId.HasValue || dto.Criteria.Count > 50 ||
+            var targetCount = (dto.InClassAssessmentId.HasValue ? 1 : 0) +
+                (dto.HomeAssignmentId.HasValue ? 1 : 0) +
+                (dto.ExamId.HasValue ? 1 : 0);
+            if (targetCount != 1 || dto.Criteria.Count > 50 ||
                 dto.Criteria.Any(c => c == null || string.IsNullOrWhiteSpace(c.Title) || c.Title.Length > 150 ||
                     !double.IsFinite(c.Points) || c.Points <= 0 || c.Points > 100) ||
                 dto.Criteria.Select(c => c.Title.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != dto.Criteria.Count)
@@ -1249,13 +1252,17 @@ namespace backend_api.Controllers
             if (dto.InClassAssessmentId.HasValue &&
                 !await _db.InClassAssessments.AnyAsync(a => a.Id == dto.InClassAssessmentId.Value && a.SubjectId == dto.SubjectId))
                 return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Bài kiểm tra không thuộc học phần này." });
+            if (dto.ExamId.HasValue &&
+                !await _db.Exams.AnyAsync(e => e.Id == dto.ExamId.Value && e.SubjectId == dto.SubjectId))
+                return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Đề kiểm tra không thuộc học phần này." });
             if (dto.HomeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == dto.HomeAssignmentId.Value && a.SubjectId == dto.SubjectId &&
                     a.CourseClass != null && a.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey))
                 return Forbid();
 
             // D12: Kiểm tra tổng điểm tiêu chí bài trên lớp phải bằng 10.0
-            if (dto.InClassAssessmentId.HasValue && dto.InClassAssessmentId.Value > 0)
+            if ((dto.InClassAssessmentId.HasValue && dto.InClassAssessmentId.Value > 0) ||
+                (dto.ExamId.HasValue && dto.ExamId.Value > 0))
             {
                 var totalPoints = dto.Criteria.Sum(c => c.Points);
                 if (Math.Abs(totalPoints - 10.0) > 0.05)
@@ -1352,6 +1359,7 @@ namespace backend_api.Controllers
                 SubjectId = dto.SubjectId,
                 InClassAssessmentId = dto.InClassAssessmentId,
                 HomeAssignmentId = dto.HomeAssignmentId,
+                ExamId = dto.ExamId,
                 Criteria = dto.Criteria,
                 Questions = draftQuestions
             }, TimeSpan.FromMinutes(30));
@@ -1363,6 +1371,7 @@ namespace backend_api.Controllers
                 SubjectId = dto.SubjectId,
                 InClassAssessmentId = dto.InClassAssessmentId,
                 HomeAssignmentId = dto.HomeAssignmentId,
+                ExamId = dto.ExamId,
                 CriteriaJson = System.Text.Json.JsonSerializer.Serialize(dto.Criteria),
                 QuestionsJson = System.Text.Json.JsonSerializer.Serialize(draftQuestions)
             });
@@ -1391,6 +1400,7 @@ namespace backend_api.Controllers
                 SubjectId = savedDraft.SubjectId,
                 InClassAssessmentId = savedDraft.InClassAssessmentId,
                 HomeAssignmentId = savedDraft.HomeAssignmentId,
+                ExamId = savedDraft.ExamId,
                 Criteria = System.Text.Json.JsonSerializer.Deserialize<List<RubricCriterionInputDto>>(savedDraft.CriteriaJson) ?? new(),
                 Questions = System.Text.Json.JsonSerializer.Deserialize<List<DraftRubricQuestion>>(savedDraft.QuestionsJson) ?? new()
             };
@@ -1401,6 +1411,9 @@ namespace backend_api.Controllers
             if (draftItem.InClassAssessmentId.HasValue &&
                 !await _db.InClassAssessments.AnyAsync(a => a.Id == draftItem.InClassAssessmentId.Value && a.SubjectId == draftItem.SubjectId))
                 return Forbid();
+            if (draftItem.ExamId.HasValue &&
+                !await _db.Exams.AnyAsync(e => e.Id == draftItem.ExamId.Value && e.SubjectId == draftItem.SubjectId))
+                return Forbid();
             if (draftItem.HomeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == draftItem.HomeAssignmentId.Value && a.SubjectId == draftItem.SubjectId &&
                     a.CourseClass != null && a.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey))
@@ -1408,16 +1421,36 @@ namespace backend_api.Controllers
 
             {
                 var questions = dto.Questions ?? draftItem.Questions;
+                if (questions != null)
+                {
+                    foreach (var q in questions)
+                    {
+                        if (q == null || !string.IsNullOrWhiteSpace(q.Rubric)) continue;
+                        var origQ = draftItem.Questions.FirstOrDefault(dq =>
+                            string.Equals(dq.CriterionTitle?.Trim(), q.CriterionTitle?.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (!string.IsNullOrWhiteSpace(origQ?.Rubric))
+                        {
+                            q.Rubric = origQ.Rubric.Trim();
+                            continue;
+                        }
+                        var origCrit = draftItem.Criteria.FirstOrDefault(c =>
+                            string.Equals(c.Title?.Trim(), q.CriterionTitle?.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (origCrit != null && !string.IsNullOrWhiteSpace(origCrit.Title) && origCrit.Points > 0)
+                        {
+                            q.Rubric = $"Hướng dẫn chấm đề xuất cho tiêu chí «{origCrit.Title.Trim()}» ({origCrit.Points:0.##} điểm): Đối chiếu câu trả lời với ngữ liệu học phần.";
+                        }
+                    }
+                }
                 if (questions == null || questions.Count != draftItem.Criteria.Count ||
                     questions.Any(q => q == null || string.IsNullOrWhiteSpace(q.CriterionTitle) ||
                         string.IsNullOrWhiteSpace(q.QuestionText) || q.QuestionText.Length > 5000 ||
-                        (q.Rubric?.Length ?? 0) > 5000 ||
+                        string.IsNullOrWhiteSpace(q.Rubric) || q.Rubric.Length > 5000 ||
                         !string.Equals(q.Type, "essay", StringComparison.OrdinalIgnoreCase) ||
                         !double.IsFinite(q.Points) || !new[] { "CLO1", "CLO2", "CLO3", "CLO4" }.Contains(q.CloCode, StringComparer.OrdinalIgnoreCase)) ||
                     draftItem.Criteria.Any(crit => questions.Count(q =>
                         string.Equals(q.CriterionTitle.Trim(), crit.Title.Trim(), StringComparison.OrdinalIgnoreCase) &&
                         Math.Abs(q.Points - crit.Points) < 0.001) != 1))
-                    return BadRequest(new { success = false, code = "RUBRIC_VALIDATION", message = "Mỗi tiêu chí phải có đúng một câu tự luận hợp lệ, khớp điểm Rubric." });
+                    return BadRequest(new { success = false, code = "RUBRIC_VALIDATION", message = "Mỗi tiêu chí phải có đúng một câu tự luận kèm barem chấm điểm hợp lệ, khớp điểm Rubric." });
 
                 await using var transaction = await _db.Database.BeginTransactionAsync();
                 var claimed = await _db.Database.ExecuteSqlInterpolatedAsync(
@@ -1435,10 +1468,11 @@ namespace backend_api.Controllers
                 _db.RubricCriteria.AddRange(criteria);
                 await _db.SaveChangesAsync();
 
+                var createdQuestions = new List<Question>();
                 foreach (var crit in criteria)
                 {
                     var approved = questions.Single(q => string.Equals(q.CriterionTitle.Trim(), crit.Title, StringComparison.OrdinalIgnoreCase));
-                    _db.Questions.Add(new Question
+                    var qEntity = new Question
                     {
                         SubjectId = draftItem.SubjectId,
                         RubricCriterionId = crit.Id,
@@ -1452,9 +1486,26 @@ namespace backend_api.Controllers
                         BloomLevel = "Vận dụng",
                         IsApproved = true,
                         CreatedAt = DateTime.UtcNow
-                    });
+                    };
+                    _db.Questions.Add(qEntity);
+                    createdQuestions.Add(qEntity);
                 }
                 await _db.SaveChangesAsync();
+
+                if (draftItem.ExamId.HasValue)
+                {
+                    foreach (var qEntity in createdQuestions)
+                    {
+                        _db.ExamQuestions.Add(new ExamQuestion
+                        {
+                            ExamId = draftItem.ExamId.Value,
+                            QuestionId = qEntity.Id,
+                            SnapshotJson = ExamQuestion.Capture(qEntity, criteria)
+                        });
+                    }
+                    await _db.SaveChangesAsync();
+                }
+
                 await transaction.CommitAsync();
                 cache.Remove(dto.DraftId);
                 return Ok(new { success = true, message = "Đã duyệt và lưu câu hỏi Rubric vào ngân hàng câu hỏi." });
@@ -1510,6 +1561,7 @@ namespace backend_api.Controllers
         public int SubjectId { get; set; }
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
+        public int? ExamId { get; set; }
         public int DocumentId { get; set; }
         public List<RubricCriterionInputDto> Criteria { get; set; } = new();
     }
@@ -1544,6 +1596,7 @@ namespace backend_api.Controllers
         public int SubjectId { get; set; }
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
+        public int? ExamId { get; set; }
         public List<RubricCriterionInputDto> Criteria { get; set; } = new();
         public List<DraftRubricQuestion> Questions { get; set; } = new();
         public SemaphoreSlim ApprovalLock { get; } = new(1, 1);

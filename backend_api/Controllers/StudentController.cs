@@ -321,7 +321,8 @@ namespace backend_api.Controllers
         }
 
         [HttpPost("submit-exam")]
-        public async Task<IActionResult> SubmitExam([FromBody] SubmitExamDto dto)
+        public async Task<IActionResult> SubmitExam([FromBody] SubmitExamDto dto,
+            [FromServices] IModule3Client? module3 = null)
         {
             if (dto == null)
                 return BadRequest(new { success = false, message = "Dữ liệu nộp bài không hợp lệ." });
@@ -386,6 +387,11 @@ namespace backend_api.Controllers
             var suppliedAnswers = answersList.ToDictionary(a => a.QuestionId);
             var gradedAnswers = new List<ExamAnswer>();
             bool needsReview = false;
+            var rootExamId = session.Exam?.ParentExamId ?? session.ExamId;
+            var approvedExamRubric = module3 == null ? null : await _db.AiRubrics.AsNoTracking()
+                .Where(r => r.ExamId == rootExamId && r.Status == "Approved")
+                .OrderByDescending(r => r.ApprovedAtUtc)
+                .FirstOrDefaultAsync();
 
             double totalMcqScore = 0;
             int totalMcqQuestions = 0;
@@ -430,7 +436,19 @@ namespace backend_api.Controllers
                     {
                         examAnswer.GradingStatus = "PendingReview";
                         needsReview = true;
-                        examAnswer.AiFeedback = "Bài lập trình chờ giảng viên đánh giá hoặc bộ kiểm thử được xác nhận.";
+                        var rubricSuggestion = approvedExamRubric == null || module3 == null
+                            ? null
+                            : await TrySuggestExamScoreWithAiRubricAsync(approvedExamRubric, "code", codeContent, session.Id, q.Id, module3);
+                        if (rubricSuggestion != null)
+                        {
+                            examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
+                            examAnswer.Score = rubricSuggestion.Value.Score;
+                            examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
+                        }
+                        else
+                        {
+                            examAnswer.AiFeedback = "Bài lập trình chờ giảng viên đánh giá hoặc bộ kiểm thử được xác nhận.";
+                        }
                     }
                     totalEssayScore += examAnswer.Score;
                     feedbackList.Add($"[Bài tập Code {q.ProgrammingLanguage}]: {examAnswer.AiFeedback}");
@@ -442,24 +460,36 @@ namespace backend_api.Controllers
                     {
                         examAnswer.GradingStatus = "PendingReview";
                         needsReview = true;
-                        AiGradeResult? gradeRes = null;
-                        try
+                        var rubricSuggestion = approvedExamRubric == null || module3 == null
+                            ? null
+                            : await TrySuggestExamScoreWithAiRubricAsync(approvedExamRubric, "essay", ans.EssayAnswer, session.Id, q.Id, module3);
+                        if (rubricSuggestion != null)
                         {
-                            gradeRes = await _aiClient.GradeSubmissionAsync(q.QuestionText,
-                                q.KeyPoints ?? "", ans.EssayAnswer, session.Exam?.Subject?.Name ?? "CNTT");
-                        }
-                        catch (Exception)
-                        {
-                            // A grading-service failure must not turn an essay into a final zero.
-                        }
-                        if (gradeRes is { Success: true } && double.IsFinite(gradeRes.Score) && gradeRes.Score is >= 0 and <= 10)
-                        {
-                            examAnswer.AiSuggestedScore = gradeRes.Score;
-                            examAnswer.Score = gradeRes.Score;
-                            examAnswer.AiFeedback = gradeRes.Ai_Feedback ?? "Điểm AI đề xuất, chờ giảng viên xác nhận.";
+                            examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
+                            examAnswer.Score = rubricSuggestion.Value.Score;
+                            examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
                         }
                         else
-                            examAnswer.AiFeedback = "AI chưa chấm được bài này, chờ giảng viên chấm.";
+                        {
+                            AiGradeResult? gradeRes = null;
+                            try
+                            {
+                                gradeRes = await _aiClient.GradeSubmissionAsync(q.QuestionText,
+                                    q.KeyPoints ?? "", ans.EssayAnswer, session.Exam?.Subject?.Name ?? "CNTT");
+                            }
+                            catch (Exception)
+                            {
+                                // A grading-service failure must not turn an essay into a final zero.
+                            }
+                            if (gradeRes is { Success: true } && double.IsFinite(gradeRes.Score) && gradeRes.Score is >= 0 and <= 10)
+                            {
+                                examAnswer.AiSuggestedScore = gradeRes.Score;
+                                examAnswer.Score = gradeRes.Score;
+                                examAnswer.AiFeedback = gradeRes.Ai_Feedback ?? "Điểm AI đề xuất, chờ giảng viên xác nhận.";
+                            }
+                            else
+                                examAnswer.AiFeedback = "AI chưa chấm được bài này, chờ giảng viên chấm.";
+                        }
                     }
                     else
                         examAnswer.AiFeedback = "Không có câu trả lời tự luận.";
@@ -508,7 +538,7 @@ namespace backend_api.Controllers
             var ownerEmail = await _db.Exams.Where(e => e.Id == session.ExamId)
                 .Select(e => e.CourseClass != null ? e.CourseClass.LecturerEmail : null)
                 .FirstOrDefaultAsync();
-            if (!string.IsNullOrWhiteSpace(ownerEmail))
+            if (_hub != null && !string.IsNullOrWhiteSpace(ownerEmail))
             {
                 await _hub.Clients.Group(ExamHub.LecturerMonitorGroup(ownerEmail)).SendAsync("OnStudentSubmitted", new
                 {
@@ -628,11 +658,49 @@ namespace backend_api.Controllers
                     s.StartTime,
                     s.EndTime,
                     s.AiFeedback,
+                    LecturerFeedback = s.GradingStatus == "Final" ? s.LecturerFeedback : null,
                     ViolationsCount = s.Violations.Count
                 })
                 .ToListAsync();
 
             return Ok(history);
+        }
+
+        private async Task<(double Score, string Feedback)?> TrySuggestExamScoreWithAiRubricAsync(
+            AiRubric rubric, string submissionKind, string answerText, int sessionId, int questionId, IModule3Client module3)
+        {
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(rubric.RubricJson) is not System.Text.Json.Nodes.JsonObject rubricObj)
+                    return null;
+                rubricObj["status"] = "approved";
+                var trimmedAnswer = answerText.Length > HomeworkAiGrader.MaxAnswerChars
+                    ? answerText[..HomeworkAiGrader.MaxAnswerChars]
+                    : answerText;
+                var request = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["assessment_context"] = "in_class",
+                    ["submission_kind"] = submissionKind,
+                    ["question"] = Module3Payloads.Trim(rubric.QuestionText, 2000),
+                    ["rubric"] = rubricObj,
+                    ["answer"] = trimmedAnswer,
+                    ["expected_answer"] = string.IsNullOrWhiteSpace(rubric.ExpectedAnswer) ? null : rubric.ExpectedAnswer,
+                    ["submission_ref"] = Module3Payloads.SubmissionRef($"EX{sessionId}Q", questionId),
+                    ["language"] = "vi"
+                };
+                var res = await module3.GradeAsync(request, HttpContext?.RequestAborted ?? default);
+                if (!res.Ok || res.Body is not System.Text.Json.Nodes.JsonObject body) return null;
+                var total = Module3Payloads.Num(body["suggested_total"]);
+                var max = Module3Payloads.Num(body["max_score"]) ?? 10.0;
+                if (total == null || max <= 0) return null;
+                var suggested = Math.Round(Math.Clamp(total.Value / max * 10.0, 0.0, 10.0), 1);
+                var feedback = Module3Payloads.Str(body["feedback"]);
+                return (suggested, string.IsNullOrWhiteSpace(feedback) ? "Điểm AI đề xuất theo Rubric, chờ giảng viên xác nhận." : feedback);
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 

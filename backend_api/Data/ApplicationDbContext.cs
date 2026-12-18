@@ -54,6 +54,7 @@ namespace backend_api.Data
             modelBuilder.Entity<ExamRoomSession>().Property(s => s.OtpExpiresAtUtc).HasConversion(utcTimestamp);
             modelBuilder.Entity<ExamRoomSession>().Property(s => s.SubmissionDeadlineUtc).HasConversion(utcTimestamp);
             modelBuilder.Entity<ExamRoomSession>().Property(s => s.PublishedAtUtc).HasConversion(utcTimestamp);
+            modelBuilder.Entity<HomeAssignment>().Property(a => a.DeadlineUtc).HasConversion(utcTimestamp);
 
             // Indexes for the lecturer dashboard, student enrollment and LCMS grading paths.
             // Legacy SQLite files receive the same indexes during startup (SqlitePerformanceIndexes).

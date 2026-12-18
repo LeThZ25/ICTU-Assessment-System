@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -24,12 +24,13 @@ namespace backend_api.Controllers
 
         [HttpGet("ai-rubrics")]
         public async Task<IActionResult> ListAiRubrics([FromQuery] int subjectId, [FromQuery] int? homeAssignmentId,
-            [FromQuery] int? inClassAssessmentId)
+            [FromQuery] int? inClassAssessmentId, [FromQuery] int? examId)
         {
             if (!await CanManageSubject(subjectId)) return Forbid();
             var query = _db.AiRubrics.AsNoTracking().Where(r => r.SubjectId == subjectId);
             if (homeAssignmentId.HasValue) query = query.Where(r => r.HomeAssignmentId == homeAssignmentId);
             if (inClassAssessmentId.HasValue) query = query.Where(r => r.InClassAssessmentId == inClassAssessmentId);
+            if (examId.HasValue) query = query.Where(r => r.ExamId == examId);
             var items = await query.OrderByDescending(r => r.UpdatedAtUtc).Take(100).ToListAsync();
             return Ok(new { success = true, rubrics = items.Select(RubricView) });
         }
@@ -47,7 +48,11 @@ namespace backend_api.Controllers
         public async Task<IActionResult> GenerateAiRubric([FromBody] GenerateAiRubricDto dto,
             [FromServices] IModule3Client module3)
         {
-            if (dto == null || dto.InClassAssessmentId.HasValue == dto.HomeAssignmentId.HasValue)
+            var targetCount = dto == null ? 0 :
+                (dto.InClassAssessmentId.HasValue ? 1 : 0) +
+                (dto.HomeAssignmentId.HasValue ? 1 : 0) +
+                (dto.ExamId.HasValue ? 1 : 0);
+            if (dto == null || targetCount != 1)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Chọn đúng một bài đánh giá (trên lớp hoặc về nhà)." });
             var question = dto.Question?.Trim() ?? string.Empty;
             var expected = dto.ExpectedAnswer?.Trim() ?? string.Empty;
@@ -57,10 +62,10 @@ namespace backend_api.Controllers
             var subject = await _db.Subjects.FindAsync(dto.SubjectId);
             if (subject == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy môn học." });
             if (!await CanManageSubject(dto.SubjectId)) return Forbid();
-            var scope = await CheckRubricTargetAsync(dto.SubjectId, dto.InClassAssessmentId, dto.HomeAssignmentId);
+            var scope = await CheckRubricTargetAsync(dto.SubjectId, dto.InClassAssessmentId, dto.HomeAssignmentId, dto.ExamId);
             if (scope != null) return scope;
 
-            var context = dto.InClassAssessmentId.HasValue ? "in_class" : "homework";
+            var context = (dto.InClassAssessmentId.HasValue || dto.ExamId.HasValue) ? "in_class" : "homework";
             var docIds = (dto.DocumentIds ?? new List<int>()).Distinct().Take(5).ToList();
             var docs = docIds.Count == 0 ? new List<AcademicDocument>()
                 : await _db.Documents.Where(d => d.SubjectId == dto.SubjectId && docIds.Contains(d.Id)).ToListAsync();
@@ -91,6 +96,7 @@ namespace backend_api.Controllers
                 SubjectId = dto.SubjectId,
                 InClassAssessmentId = dto.InClassAssessmentId,
                 HomeAssignmentId = dto.HomeAssignmentId,
+                ExamId = dto.ExamId,
                 AssessmentContext = context,
                 QuestionText = question,
                 ExpectedAnswer = expected,
@@ -121,6 +127,8 @@ namespace backend_api.Controllers
             var entity = await _db.AiRubrics.FirstOrDefaultAsync(r => r.Id == id);
             if (entity == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy rubric." });
             if (!await CanManageSubject(entity.SubjectId)) return Forbid();
+            var scope = await CheckRubricTargetAsync(entity.SubjectId, entity.InClassAssessmentId, entity.HomeAssignmentId, entity.ExamId);
+            if (scope != null) return scope;
             if (dto?.Rubric is not JsonObject rubricObj)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Thiếu nội dung rubric." });
 
@@ -154,7 +162,7 @@ namespace backend_api.Controllers
             var entity = await _db.AiRubrics.FirstOrDefaultAsync(r => r.Id == id);
             if (entity == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy rubric." });
             if (!await CanManageSubject(entity.SubjectId)) return Forbid();
-            var scope = await CheckRubricTargetAsync(entity.SubjectId, entity.InClassAssessmentId, entity.HomeAssignmentId);
+            var scope = await CheckRubricTargetAsync(entity.SubjectId, entity.InClassAssessmentId, entity.HomeAssignmentId, entity.ExamId);
             if (scope != null) return scope;
 
             if (JsonNode.Parse(entity.RubricJson) is not JsonObject rubricObj)
@@ -168,7 +176,9 @@ namespace backend_api.Controllers
             var now = DateTime.UtcNow;
             // One approved rubric per assessment: older approved versions go back to Draft.
             var others = await _db.AiRubrics.Where(r => r.Id != id && r.Status == "Approved" &&
-                r.HomeAssignmentId == entity.HomeAssignmentId && r.InClassAssessmentId == entity.InClassAssessmentId).ToListAsync();
+                r.HomeAssignmentId == entity.HomeAssignmentId &&
+                r.InClassAssessmentId == entity.InClassAssessmentId &&
+                r.ExamId == entity.ExamId).ToListAsync();
             foreach (var o in others) { o.Status = "Draft"; o.UpdatedAtUtc = now; }
             entity.RubricJson = rubricObj.ToJsonString();
             entity.Status = "Approved";
@@ -770,11 +780,14 @@ namespace backend_api.Controllers
 
         // ------------------------------------------------------------------ helpers
 
-        private async Task<IActionResult?> CheckRubricTargetAsync(int subjectId, int? inClassAssessmentId, int? homeAssignmentId)
+        private async Task<IActionResult?> CheckRubricTargetAsync(int subjectId, int? inClassAssessmentId, int? homeAssignmentId, int? examId = null)
         {
             if (inClassAssessmentId.HasValue &&
                 !await _db.InClassAssessments.AnyAsync(a => a.Id == inClassAssessmentId.Value && a.SubjectId == subjectId))
                 return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Bài kiểm tra không thuộc học phần này." });
+            if (examId.HasValue &&
+                !await _db.Exams.AnyAsync(e => e.Id == examId.Value && e.SubjectId == subjectId))
+                return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Đề kiểm tra không thuộc học phần này." });
             if (homeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == homeAssignmentId.Value && a.SubjectId == subjectId &&
                     a.CourseClass != null && a.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey))
@@ -820,6 +833,7 @@ namespace backend_api.Controllers
             r.SubjectId,
             r.InClassAssessmentId,
             r.HomeAssignmentId,
+            r.ExamId,
             r.AssessmentContext,
             r.QuestionText,
             r.ExpectedAnswer,
@@ -837,6 +851,7 @@ namespace backend_api.Controllers
         public int SubjectId { get; set; }
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
+        public int? ExamId { get; set; }
         public string? Question { get; set; }
         public string? ExpectedAnswer { get; set; }
         public List<int>? DocumentIds { get; set; }

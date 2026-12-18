@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -1426,6 +1426,331 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     var indexed = false;
     while (reader.Read()) indexed |= reader.GetString(3).Contains("IX_CourseClasses_LecturerEmail_SubjectId", StringComparison.Ordinal);
     Check(indexed, "case-insensitive lecturer lookup uses the index");
+}
+
+// Regression: upgrading an existing v4 SQLite database that lacks Module 3 AI columns on HomeSubmissions
+// and the AiRubrics table must succeed so GET /home-assignments and GET /exam-eligibility return 200 OK.
+using (var connection = new SqliteConnection("Data Source=:memory:"))
+{
+    connection.Open();
+    var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+    using (var seedDb = new ApplicationDbContext(options))
+    {
+        SqliteSchemaVersioning.EnsureCurrent(connection);
+        // Simulate a legacy v4 database: drop AiRubrics and recreate HomeSubmissions without the 6 AI columns.
+        using var downgrade = connection.CreateCommand();
+        downgrade.CommandText = """
+            PRAGMA foreign_keys = OFF;
+            DROP TABLE IF EXISTS "AiRubrics";
+            DROP TABLE IF EXISTS "HomeSubmissions";
+            CREATE TABLE "HomeSubmissions" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_HomeSubmissions" PRIMARY KEY AUTOINCREMENT,
+                "HomeAssignmentId" INTEGER NOT NULL,
+                "StudentCode" TEXT COLLATE NOCASE NOT NULL,
+                "AttemptNumber" INTEGER NOT NULL,
+                "Result" TEXT NOT NULL,
+                "RawPercent" REAL NOT NULL,
+                "AnswerText" TEXT NULL,
+                "FailReason" TEXT NULL,
+                "Status" TEXT NOT NULL,
+                "SubmittedAtUtc" TEXT NOT NULL,
+                "LecturerNote" TEXT NULL,
+                CONSTRAINT "FK_HomeSubmissions_HomeAssignments_HomeAssignmentId" FOREIGN KEY ("HomeAssignmentId") REFERENCES "HomeAssignments" ("Id") ON DELETE CASCADE
+            );
+            DELETE FROM "SchemaMigrations" WHERE "Version" >= 5;
+            PRAGMA foreign_keys = ON;
+            """;
+        downgrade.ExecuteNonQuery();
+    }
+
+    // Upgrade from v4 -> v5 must add the 6 AI columns and AiRubrics table idempotently.
+    SqliteSchemaVersioning.EnsureCurrent(connection);
+    SqliteSchemaVersioning.EnsureCurrent(connection);
+
+    using var db = new ApplicationDbContext(options);
+    var subj = new Subject { Code = "CS500", Name = "Migration Test", HomeFailBanThresholdPercent = 30.0 };
+    db.Subjects.Add(subj);
+    await db.SaveChangesAsync();
+    var cls = new CourseClass { SubjectId = subj.Id, ClassCode = "CS500-K22", ClassName = "CS500 K22", LecturerEmail = "v5lec@ictu.edu.vn" };
+    db.CourseClasses.Add(cls);
+    await db.SaveChangesAsync();
+    db.ClassEnrollments.Add(new ClassEnrollment { CourseClassId = cls.Id, StudentCode = "DTC500", StudentName = "Nguyen V5" });
+    var ha = new HomeAssignment
+    {
+        SubjectId = subj.Id,
+        CourseClassId = cls.Id,
+        Title = "Week 1",
+        Format = "Text",
+        DeadlineUtc = DateTime.UtcNow.AddDays(-1),
+        PassThreshold = 60,
+        MaxRetakeCount = 2,
+        IsActive = true
+    };
+    db.HomeAssignments.Add(ha);
+    await db.SaveChangesAsync();
+    db.HomeSubmissions.Add(new HomeSubmission
+    {
+        HomeAssignmentId = ha.Id,
+        StudentCode = "DTC500",
+        AttemptNumber = 1,
+        Result = "Pass",
+        RawPercent = 85,
+        Status = "Graded",
+        SubmittedAtUtc = DateTime.UtcNow.AddDays(-2)
+    });
+    await db.SaveChangesAsync();
+
+    var lcms = new LecturerController(db, null!, null!)
+    {
+        ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = LoginAs("Lecturer", ClaimTypes.Email, "v5lec@ictu.edu.vn") }
+        }
+    };
+    var haRes = await lcms.GetClassHomeAssignments(cls.Id);
+    var haJson = SerializeOk(haRes);
+    using (var doc = JsonDocument.Parse(haJson))
+    {
+        var deadlineProp = doc.RootElement[0].GetProperty("DeadlineUtc");
+        var deadlineStr = deadlineProp.GetString() ?? "";
+        Check(deadlineStr.EndsWith("Z", StringComparison.Ordinal) && deadlineProp.GetDateTime().Kind == DateTimeKind.Utc,
+            "BUG-01: GET /classes/{id}/home-assignments serializes DeadlineUtc as ISO-8601 UTC with trailing 'Z'");
+    }
+    Check(haJson.Contains("Week 1", StringComparison.Ordinal) && haJson.Contains("\"passCount\":1", StringComparison.Ordinal),
+        "V5 upgraded DB: GET /classes/{id}/home-assignments returns 200 OK with submission stats");
+
+    var eligRes = await lcms.GetClassExamEligibility(cls.Id);
+    var eligJson = SerializeOk(eligRes);
+    Check(eligJson.Contains("DTC500", StringComparison.Ordinal) && eligJson.Contains("\"eligibleHomeCount\":1", StringComparison.Ordinal),
+        "V5 upgraded DB: GET /classes/{id}/exam-eligibility returns 200 OK with student eligibility");
+
+    // BUG-02 regression: Rubric question generation & approval targeting an Exam (_db.Exams)
+    var exam = new Exam { SubjectId = subj.Id, CourseClassId = cls.Id, Title = "Midterm C# Exam", DurationMinutes = 45, IsActive = true };
+    db.Exams.Add(exam);
+    var rubricDoc = new AcademicDocument
+    {
+        SubjectId = subj.Id,
+        Filename = "lecture.txt",
+        FileType = "txt",
+        ExtractStatus = "Extracted",
+        ExtractedContentText = "Lap trinh huong doi tuong gom bon tinh chat co ban la dong goi, ke thua, da hinh va truu tuong. " +
+            "Dong goi giup che giau trang thai noi bo va kiem soat truy cap thong qua cac phuong thuc cong khai. " +
+            "Ke thua cho phep lop con tai su dung thuoc tinh va phuong thuc tu lop cha mot cach co cau truc va de bao tri."
+    };
+    db.Documents.Add(rubricDoc);
+    await db.SaveChangesAsync();
+
+    var targetsJson = SerializeOk(await lcms.GetInClassAssessments(subj.Id));
+    Check(targetsJson.Contains("Midterm C# Exam", StringComparison.Ordinal),
+        "BUG-02: GET /subjects/{id}/in-class-assessments includes Exams for the subject");
+
+    using var rubricCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(
+        new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+    var draftRes = await lcms.GenerateRubricQuestions(new GenerateRubricDto
+    {
+        SubjectId = subj.Id,
+        ExamId = exam.Id,
+        DocumentId = rubricDoc.Id,
+        Criteria =
+        [
+            new RubricCriterionInputDto { Title = "Dong goi", Points = 4 },
+            new RubricCriterionInputDto { Title = "Ke thua", Points = 6 }
+        ]
+    }, rubricCache);
+    var draftJson = SerializeOk(draftRes);
+    using var draftDoc = JsonDocument.Parse(draftJson);
+    var draftId = draftDoc.RootElement.GetProperty("draftId").GetString()!;
+    Check(!string.IsNullOrWhiteSpace(draftId), "BUG-02: generate-rubric-questions accepts ExamId and returns draftId");
+
+    // BUG-04: Client sends edited QuestionText WITHOUT Rubric property (simulating legacy/partial payload) -> backend falls back to draft's Rubric!
+    var clientEditedQuestions = new List<DraftRubricQuestion>
+    {
+        new() { CriterionTitle = "Dong goi", Points = 4, Type = "essay", CloCode = "CLO1", QuestionText = "Trình bày tính đóng gói kèm ví dụ C#.", Rubric = "" },
+        new() { CriterionTitle = "Ke thua", Points = 6, Type = "essay", CloCode = "CLO2", QuestionText = "Trình bày tính kế thừa kèm ví dụ C#.", Rubric = "" }
+    };
+    Check(HasStatus(await lcms.ApproveRubricDraft(new ApproveRubricDraftDto
+    {
+        DraftId = draftId,
+        Questions = [new DraftRubricQuestion { CriterionTitle = "No source criterion", Points = 10,
+            Type = "essay", CloCode = "CLO1", QuestionText = "Question without a recoverable rubric", Rubric = "" }]
+    }, rubricCache), 400) && !await db.RubricDrafts.Where(d => d.Id == draftId).Select(d => d.ConsumedAtUtc.HasValue).SingleAsync(),
+        "BUG-04: rejects essay without recoverable rubric without consuming draft");
+    var approveRes = await lcms.ApproveRubricDraft(new ApproveRubricDraftDto { DraftId = draftId, Questions = clientEditedQuestions }, rubricCache);
+    SerializeOk(approveRes);
+    var linkedExamQuestions = await db.ExamQuestions.Include(eq => eq.Question).Where(eq => eq.ExamId == exam.Id).ToListAsync();
+    Check(linkedExamQuestions.Count == 2 && linkedExamQuestions.All(eq => eq.GetRubricCriteria().Count == 2),
+        "BUG-02: approve-rubric-draft links approved questions to ExamQuestions with immutable RubricCriteria snapshot");
+    Check(linkedExamQuestions.All(eq => !string.IsNullOrWhiteSpace(eq.Question?.KeyPoints) && !string.IsNullOrWhiteSpace(eq.GetContent().KeyPoints)),
+        "BUG-04: approve-rubric-draft preserves non-empty KeyPoints in Question and ExamQuestion.SnapshotJson even when client omits Rubric");
+
+    // BUG-04 startup self-healing: clear KeyPoints on those 2 questions (simulating #21 and #22 on Azure) and run RecoverMissingRubricKeyPoints
+    foreach (var eq in linkedExamQuestions)
+    {
+        eq.Question!.KeyPoints = null;
+        eq.SnapshotJson = ExamQuestion.Capture(eq.Question, null);
+        eq.Question.QuestionText = "BANK EDIT MUST NOT REPLACE FROZEN QUESTION";
+        eq.Question.CorrectOption = "D";
+    }
+    await db.SaveChangesAsync();
+    var legacySnapshot = System.Text.Json.Nodes.JsonNode.Parse(linkedExamQuestions[0].SnapshotJson!)!.AsObject();
+    legacySnapshot.Remove("RubricCriteria");
+    legacySnapshot["FutureUnknownField"] = "must survive";
+    linkedExamQuestions[0].SnapshotJson = legacySnapshot.ToJsonString();
+    await db.SaveChangesAsync();
+    var beforeRecovery = linkedExamQuestions.ToDictionary(eq => eq.Id, eq => eq.SnapshotJson!);
+    var repairedCount = SqliteSchemaVersioning.RecoverMissingRubricKeyPoints(db);
+    var healedEqs = await db.ExamQuestions.AsNoTracking().Include(eq => eq.Question).Where(eq => eq.ExamId == exam.Id).ToListAsync();
+    Check(repairedCount == 2 && healedEqs.All(eq => !string.IsNullOrWhiteSpace(eq.Question?.KeyPoints) &&
+            string.IsNullOrWhiteSpace(eq.GetContent().KeyPoints) && eq.GetRubricCriteria().Count == 2 &&
+            eq.GetContent().QuestionText != eq.Question!.QuestionText && eq.GetContent().CorrectOption != "D"),
+        "BUG-04: recovery repairs bank only and preserves frozen question, answer and KeyPoints");
+    Check(healedEqs.All(eq =>
+    {
+        using var before = JsonDocument.Parse(beforeRecovery[eq.Id]);
+        using var after = JsonDocument.Parse(eq.SnapshotJson!);
+        return before.RootElement.EnumerateObject().Where(p => p.Name != "RubricCriteria").All(p =>
+            after.RootElement.GetProperty(p.Name).GetRawText() == p.Value.GetRawText());
+    }), "BUG-04: every original frozen property survives criteria-only enrichment");
+    var recoveredSnapshots = healedEqs.OrderBy(eq => eq.Id).Select(eq => eq.SnapshotJson).ToArray();
+    Check(SqliteSchemaVersioning.RecoverMissingRubricKeyPoints(db) == 0 &&
+        db.ExamQuestions.Where(eq => eq.ExamId == exam.Id).OrderBy(eq => eq.Id).Select(eq => eq.SnapshotJson).ToArray()
+            .SequenceEqual(recoveredSnapshots), "BUG-04: recovery is idempotent and keeps existing criteria snapshots");
+
+    var frozenExisting = linkedExamQuestions[0];
+    var preservedJson = frozenExisting.SnapshotJson;
+    frozenExisting.Question!.KeyPoints = null;
+    await db.SaveChangesAsync();
+    Check(SqliteSchemaVersioning.RecoverMissingRubricKeyPoints(db) == 1 && frozenExisting.SnapshotJson == preservedJson,
+        "BUG-04: recovery never rewrites a snapshot with existing criteria, even when bank needs repair");
+    var originalDraft = await db.RubricDrafts.SingleAsync(d => d.Id == draftId);
+    await db.Entry(originalDraft).ReloadAsync(); // Approval claims the draft with conditional SQL.
+    var consumedAt = originalDraft.ConsumedAtUtc;
+    originalDraft.ConsumedAtUtc = null;
+    frozenExisting.Question.KeyPoints = null;
+    await db.SaveChangesAsync();
+    Check(SqliteSchemaVersioning.RecoverMissingRubricKeyPoints(db) == 0 && frozenExisting.Question.KeyPoints == null,
+        "BUG-04: recovery does not invent rubric from an unapproved draft");
+    originalDraft.ConsumedAtUtc = consumedAt;
+    await db.SaveChangesAsync();
+    SqliteSchemaVersioning.RecoverMissingRubricKeyPoints(db);
+
+    // BUG-05: AI Rubric generate -> list -> approve -> student Exam submission AI suggestion with ExamId
+    var m3Stub = new Module3QuestionStub
+    {
+        GradeRespond = _ => new Module3Result
+        {
+            Ok = true,
+            StatusCode = 200,
+            Body = new System.Text.Json.Nodes.JsonObject
+            {
+                ["suggested_total"] = 8.5,
+                ["max_score"] = 10.0,
+                ["feedback"] = "Nêu đúng đóng gói và kế thừa theo Rubric AI."
+            }
+        }
+    };
+    var aiGenJson = SerializeOk(await lcms.GenerateAiRubric(new GenerateAiRubricDto
+    {
+        SubjectId = subj.Id,
+        ExamId = exam.Id,
+        Question = "Trình bày đóng gói và kế thừa trong C#.",
+        ExpectedAnswer = "Đóng gói che giấu dữ liệu với private/public; kế thừa tái sử dụng lớp cha."
+    }, m3Stub));
+    using var aiGenDoc = JsonDocument.Parse(aiGenJson);
+    var aiRubricId = aiGenDoc.RootElement.GetProperty("rubric").GetProperty("Id").GetInt32();
+    var aiListJson = SerializeOk(await lcms.ListAiRubrics(subj.Id, null, null, exam.Id));
+    Check(aiListJson.Contains($"\"ExamId\":{exam.Id}", StringComparison.Ordinal),
+        "BUG-05: GET /ai-rubrics?examId=... lists AI rubrics bound to an Exam");
+
+    var savedAiRubric = await db.AiRubrics.SingleAsync(r => r.Id == aiRubricId);
+    SerializeOk(await lcms.UpdateAiRubric(aiRubricId, new UpdateAiRubricDto
+    {
+        Question = "Đề bài đã chỉnh sửa về đóng gói và kế thừa.",
+        ExpectedAnswer = "Đáp án mẫu đã chỉnh sửa về private/public và lớp cha.",
+        Rubric = System.Text.Json.Nodes.JsonNode.Parse(savedAiRubric.RubricJson)!.AsObject()
+    }, m3Stub));
+    Check(savedAiRubric.ExamId == exam.Id && savedAiRubric.Status == "Draft" &&
+        savedAiRubric.QuestionText.Contains("chỉnh sửa"), "BUG-05: editing AI rubric retains Exam target and Draft status");
+    Check(HasStatus(await lcms.GenerateAiRubric(new GenerateAiRubricDto
+    {
+        SubjectId = subj.Id, ExamId = int.MaxValue,
+        Question = "Valid exam question", ExpectedAnswer = "Valid expected answer"
+    }, m3Stub), 400), "BUG-05: rejects Exam outside authorized subject target");
+    Check(HasStatus(await lcms.GenerateAiRubric(new GenerateAiRubricDto
+    {
+        SubjectId = subj.Id, ExamId = exam.Id, InClassAssessmentId = 1,
+        Question = "Valid exam question", ExpectedAnswer = "Valid expected answer"
+    }, m3Stub), 400), "BUG-05: rejects ambiguous Exam and assessment targets");
+    var hwQueue = new HomeworkAiGradingQueue();
+    SerializeOk(await lcms.ApproveAiRubric(aiRubricId, m3Stub, hwQueue));
+    Check(savedAiRubric.ExamId == exam.Id && savedAiRubric.Status == "Approved",
+        "BUG-05: approval retains Exam target");
+    db.Students.Add(new Student { StudentCode = "DTC500", FullName = "Nguyen V5" });
+    var examSession = new ExamSession
+    {
+        ExamId = exam.Id,
+        StudentCode = "DTC500",
+        StudentName = "Nguyen V5",
+        StartTime = DateTime.UtcNow.AddMinutes(-5),
+        Status = "InExam"
+    };
+    db.ExamSessions.Add(examSession);
+    await db.SaveChangesAsync();
+
+    var stuCtrl = new StudentController(db, null!, null!)
+    {
+        ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.Role, "Student"), new Claim("StudentCode", "DTC500")], "test"))
+            }
+        }
+    };
+    SerializeOk(await stuCtrl.SubmitExam(new SubmitExamDto
+    {
+        SessionId = examSession.Id,
+        Answers = healedEqs.Select(eq => new AnswerSubmissionDto
+        {
+            QuestionId = eq.QuestionId,
+            EssayAnswer = "Đóng gói dùng access modifier private/public; kế thừa cho phép lớp con mở rộng lớp cha."
+        }).ToList()
+    }, m3Stub));
+    var gradedSessionAnswers = await db.ExamAnswers.AsNoTracking().Where(a => a.ExamSessionId == examSession.Id).ToListAsync();
+    Check(gradedSessionAnswers.Count == 2 && gradedSessionAnswers.All(a =>
+            a.GradingStatus == "PendingReview" && a.AiSuggestedScore == 8.5 &&
+            (a.AiFeedback ?? "").Contains("Rubric AI", StringComparison.Ordinal)),
+        "BUG-05: SubmitExam uses approved Exam AI Rubric to produce PendingReview AI score suggestion");
+
+    // GRD-03: Pending review must not reveal an unpublished comment; Final must expose it.
+    examSession.LecturerFeedback = "Official lecturer feedback fixture";
+    await db.SaveChangesAsync();
+
+    using (var pending = JsonDocument.Parse(SerializeOk(await stuCtrl.GetStudentHistory("DTC500"))))
+    {
+        var item = pending.RootElement.EnumerateArray().Single(x => x.GetProperty("Id").GetInt32() == examSession.Id);
+        Check(item.GetProperty("Score").ValueKind == JsonValueKind.Null &&
+            item.GetProperty("LecturerFeedback").ValueKind == JsonValueKind.Null,
+            "UAT-GRD-03: pending score and lecturer feedback remain unpublished");
+    }
+
+    SerializeOk(await lcms.OverrideScore(new DetailedOverrideScoreDto
+    {
+        SessionId = examSession.Id,
+        NewScore = 8.5,
+        LecturerFeedback = "Official lecturer feedback fixture",
+        QuestionScores = gradedSessionAnswers.Select(a => new QuestionScoreItemDto
+            { AnswerId = a.Id, Score = 8.5 }).ToList()
+    }));
+    using (var final = JsonDocument.Parse(SerializeOk(await stuCtrl.GetStudentHistory("DTC500"))))
+    {
+        var item = final.RootElement.EnumerateArray().Single(x => x.GetProperty("Id").GetInt32() == examSession.Id);
+        Check(item.GetProperty("Score").GetDouble() == 8.5 &&
+            item.GetProperty("GradingStatus").GetString() == "Final" &&
+            item.GetProperty("LecturerFeedback").GetString() == "Official lecturer feedback fixture",
+            "UAT-GRD-03: Student history returns the published score and official lecturer feedback");
+    }
 }
 
 Console.WriteLine("All stage 6 index checks and stage 7 LCMS flow checks passed.");
