@@ -7,6 +7,7 @@ sealed class Module3QuestionStub : IModule3Client
     public Func<JsonObject, Module3Result> Respond { get; set; } = _ => Module3Result.Fail(429, "RATE_LIMIT", "Provider quota exceeded");
     public Func<JsonObject, Module3Result>? RubricRespond { get; set; }
     public Func<JsonNode, Module3Result>? ValidationRespond { get; set; }
+    public Func<JsonObject, Module3Result>? GradeRespond { get; set; }
     public Task<Module3Result> GenerateQuestionMatrixAsync(JsonObject request, CancellationToken ct = default)
     {
         Requests.Add((JsonObject)request.DeepClone());
@@ -31,7 +32,8 @@ sealed class Module3QuestionStub : IModule3Client
     }
     public Task<Module3Result> ValidateRubricAsync(JsonNode rubric, string assessmentContext, CancellationToken ct = default) =>
         Task.FromResult(ValidationRespond?.Invoke(rubric) ?? new Module3Result { Ok = true, StatusCode = 200, Body = new JsonObject { ["valid"] = true } });
-    public Task<Module3Result> GradeAsync(JsonObject request, CancellationToken ct = default) => Unavailable();
+    public Task<Module3Result> GradeAsync(JsonObject request, CancellationToken ct = default) =>
+        GradeRespond != null ? Task.FromResult(GradeRespond(request)) : Unavailable();
     public Task<Module3Result> RagRetrieveAsync(string documentId, string question, int topK = 5, CancellationToken ct = default) => Unavailable();
     public Task<Module3Result> RagAnswerAsync(string documentId, string question, int topK = 5, CancellationToken ct = default) => Unavailable();
 }

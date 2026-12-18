@@ -244,13 +244,28 @@ namespace backend_api.Controllers
                 })
                 .ToListAsync();
 
+            var exams = await _db.Exams
+                .Where(e => e.SubjectId == id && e.ParentExamId == null)
+                .OrderByDescending(e => e.CreatedAt)
+                .Select(e => new
+                {
+                    e.Id,
+                    e.SubjectId,
+                    e.CourseClassId,
+                    e.Title,
+                    e.DurationMinutes,
+                    e.IsActive
+                })
+                .ToListAsync();
+
             return Ok(new
             {
                 success = true,
                 subjectId = id,
                 totalCredits = subject.TotalCredits,
                 count = assessments.Count,
-                assessments
+                assessments,
+                exams
             });
         }
 

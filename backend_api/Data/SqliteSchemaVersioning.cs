@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,7 +6,7 @@ namespace backend_api.Data;
 
 public static class SqliteSchemaVersioning
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 7;
 
     // Defaults match the legacy upgrader so existing attempts and admission rules are unchanged.
     private static readonly (string Table, string Column, string Definition)[] LegacyColumns =
@@ -82,6 +82,106 @@ public static class SqliteSchemaVersioning
         {
             db.Database.CloseConnection();
         }
+        RecoverMissingRubricKeyPoints(db);
+    }
+
+    /// <summary>
+    /// Self-heals essay questions previously approved from RubricDraft without KeyPoints (BUG-04),
+    /// restoring a matching consumed draft rubric and enriching missing snapshot criteria without recapturing content.
+    /// </summary>
+    public static int RecoverMissingRubricKeyPoints(ApplicationDbContext db)
+    {
+        var brokenQuestions = db.Questions
+            .Where(q => q.Type == "essay" && q.RubricCriterionId != null && (q.KeyPoints == null || q.KeyPoints.Trim() == ""))
+            .ToList();
+        if (brokenQuestions.Count == 0) return 0;
+
+        var criterionIds = brokenQuestions.Select(q => q.RubricCriterionId!.Value).Distinct().ToList();
+        var criteriaById = db.RubricCriteria.Where(c => criterionIds.Contains(c.Id)).ToDictionary(c => c.Id);
+        var subjectIds = brokenQuestions.Select(q => q.SubjectId).Distinct().ToList();
+        var draftsBySubject = db.RubricDrafts.AsNoTracking()
+            .Where(d => subjectIds.Contains(d.SubjectId))
+            .OrderByDescending(d => d.CreatedAtUtc)
+            .ToList()
+            .GroupBy(d => d.SubjectId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var repairedIds = new HashSet<int>();
+        foreach (var q in brokenQuestions)
+        {
+            criteriaById.TryGetValue(q.RubricCriterionId!.Value, out var crit);
+            var candidates = new HashSet<string>(StringComparer.Ordinal);
+            if (draftsBySubject.TryGetValue(q.SubjectId, out var subjectDrafts))
+            {
+                foreach (var draft in subjectDrafts.Where(d => d.ConsumedAtUtc.HasValue &&
+                    d.InClassAssessmentId == q.InClassAssessmentId && d.HomeAssignmentId == q.HomeAssignmentId &&
+                    (!d.ExamId.HasValue || db.ExamQuestions.Any(eq => eq.QuestionId == q.Id && eq.ExamId == d.ExamId))))
+                {
+                    try
+                    {
+                        using var json = System.Text.Json.JsonDocument.Parse(draft.QuestionsJson);
+                        if (json.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
+                        foreach (var elem in json.RootElement.EnumerateArray())
+                        {
+                            var qText = elem.TryGetProperty("QuestionText", out var qt) ? qt.GetString()?.Trim() : null;
+                            var cTitle = elem.TryGetProperty("CriterionTitle", out var ct) ? ct.GetString()?.Trim() : null;
+                            var rubric = elem.TryGetProperty("Rubric", out var rb) ? rb.GetString()?.Trim() : null;
+                            if (string.IsNullOrWhiteSpace(rubric)) continue;
+                            if ((!string.IsNullOrWhiteSpace(qText) && string.Equals(qText, q.QuestionText?.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                                (crit != null && !string.IsNullOrWhiteSpace(cTitle) && string.Equals(cTitle, crit.Title.Trim(), StringComparison.OrdinalIgnoreCase)))
+                            {
+                                candidates.Add(rubric);
+                            }
+                        }
+                    }
+                    catch { }
+
+                }
+            }
+
+            if (candidates.Count != 1) continue;
+
+            q.KeyPoints = candidates.Single();
+            repairedIds.Add(q.Id);
+        }
+
+        var examQuestions = db.ExamQuestions.Where(eq => repairedIds.Contains(eq.QuestionId)).ToList();
+        if (examQuestions.Count > 0)
+        {
+            var examIds = examQuestions.Select(eq => eq.ExamId).Distinct().ToList();
+            var allExamEqs = db.ExamQuestions.AsNoTracking()
+                .Where(eq => examIds.Contains(eq.ExamId))
+                .Include(eq => eq.Question)
+                .ToList();
+            var examCritIds = allExamEqs
+                .Where(eq => eq.Question?.RubricCriterionId != null)
+                .Select(eq => eq.Question!.RubricCriterionId!.Value)
+                .Distinct()
+                .ToList();
+            var examCrits = db.RubricCriteria.AsNoTracking().Where(c => examCritIds.Contains(c.Id)).ToDictionary(c => c.Id);
+
+
+            foreach (var eq in examQuestions)
+            {
+                // Enrich only missing criteria; never rebuild frozen content from the live bank.
+                System.Text.Json.Nodes.JsonObject? snapshot;
+                try { snapshot = System.Text.Json.Nodes.JsonNode.Parse(eq.SnapshotJson ?? "") as System.Text.Json.Nodes.JsonObject; }
+                catch (System.Text.Json.JsonException) { continue; }
+                if (snapshot == null) continue;
+                if (snapshot.TryGetPropertyValue("RubricCriteria", out var existing) && existing != null &&
+                    (existing is not System.Text.Json.Nodes.JsonArray arr || arr.Count > 0)) continue;
+                var snapshotCriteria = allExamEqs
+                    .Where(x => x.ExamId == eq.ExamId && x.Question?.RubricCriterionId != null && examCrits.ContainsKey(x.Question.RubricCriterionId.Value))
+                    .Select(x => examCrits[x.Question!.RubricCriterionId!.Value])
+                    .DistinctBy(c => c.Id).OrderBy(c => c.SortOrder)
+                    .Select(c => new backend_api.Models.RubricCriterionSnapshot(c.Title, c.Points, c.SortOrder)).ToList();
+                snapshot["RubricCriteria"] = System.Text.Json.JsonSerializer.SerializeToNode(snapshotCriteria);
+                eq.SnapshotJson = snapshot.ToJsonString();
+            }
+        }
+
+        db.SaveChanges();
+        return repairedIds.Count;
     }
 
     public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false)
@@ -173,6 +273,68 @@ public static class SqliteSchemaVersioning
                     Execute(connection, transaction, $"ALTER TABLE \"Users\" ADD COLUMN \"{column}\" {definition};");
             using var record = CreateCommand(connection, transaction,
                 "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (4, 'Local password authentication', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 5)
+        {
+            var homeSubmissionColumns = ColumnNames(connection, transaction, "HomeSubmissions");
+            foreach (var (column, definition) in new[]
+            {
+                ("GradedBy", "TEXT NULL"),
+                ("AiFeedback", "TEXT NULL"),
+                ("AiCriteriaJson", "TEXT NULL"),
+                ("AiError", "TEXT NULL"),
+                ("AiSuggestedResult", "TEXT NULL"),
+                ("AiFlags", "TEXT NULL")
+            })
+                if (!homeSubmissionColumns.Contains(column))
+                    Execute(connection, transaction, $"ALTER TABLE \"HomeSubmissions\" ADD COLUMN \"{column}\" {definition};");
+
+            Execute(connection, transaction, """
+                CREATE TABLE IF NOT EXISTS "AiRubrics" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AiRubrics" PRIMARY KEY AUTOINCREMENT,
+                    "SubjectId" INTEGER NOT NULL,
+                    "InClassAssessmentId" INTEGER NULL,
+                    "HomeAssignmentId" INTEGER NULL,
+                    "AssessmentContext" TEXT NOT NULL,
+                    "QuestionText" TEXT NOT NULL,
+                    "ExpectedAnswer" TEXT NOT NULL,
+                    "RubricJson" TEXT NOT NULL,
+                    "Status" TEXT NOT NULL,
+                    "Grounded" INTEGER NOT NULL,
+                    "DocumentIdsJson" TEXT NULL,
+                    "CreatedByEmail" TEXT NOT NULL,
+                    "CreatedAtUtc" TEXT NOT NULL,
+                    "ApprovedByEmail" TEXT NULL,
+                    "ApprovedAtUtc" TEXT NULL,
+                    "UpdatedAtUtc" TEXT NOT NULL
+                );
+                """);
+
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (5, 'Module 3 AI grading columns on HomeSubmissions and AiRubrics table', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 6)
+        {
+            if (!ColumnNames(connection, transaction, "RubricDrafts").Contains("ExamId"))
+                Execute(connection, transaction, "ALTER TABLE \"RubricDrafts\" ADD COLUMN \"ExamId\" INTEGER NULL;");
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (6, 'RubricDraft ExamId target support', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 7)
+        {
+            if (!ColumnNames(connection, transaction, "AiRubrics").Contains("ExamId"))
+                Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamId\" INTEGER NULL;");
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (7, 'AiRubric ExamId target support', $at)");
             record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
             record.ExecuteNonQuery();
         }

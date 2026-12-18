@@ -490,6 +490,7 @@ namespace backend_api.Models
         public int SubjectId { get; set; }
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
+        public int? ExamId { get; set; }
         public string AssessmentContext { get; set; } = "homework"; // homework, in_class
         public string QuestionText { get; set; } = string.Empty;
         public string ExpectedAnswer { get; set; } = string.Empty;
@@ -523,6 +524,7 @@ namespace backend_api.Models
         public int SubjectId { get; set; }
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
+        public int? ExamId { get; set; }
         public string CriteriaJson { get; set; } = "[]";
         public string QuestionsJson { get; set; } = "[]";
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

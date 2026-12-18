@@ -168,9 +168,6 @@
     const student = $('userRole').value === 'Student';
     $('studentCodeField').hidden = !student;
     $('userStudentCode').required = student;
-    $('userPasswordField').hidden = student;
-    $('userPasswordHelp').hidden = student;
-    $('userPassword').disabled = student;
   }
 
   function openEditor(user = null) {
@@ -205,7 +202,7 @@
       role: $('userRole').value, studentCode: $('userStudentCode').value.trim(),
       department: $('userDepartment').value.trim(), title: $('userTitle').value.trim(),
       isActive: $('userActive').checked,
-      password: $('userRole').value === 'Student' ? null : $('userPassword').value || null
+      password: $('userPassword').value || null
     };
     const button = $('userForm').querySelector('button[type=submit]');
     button.disabled = true;
