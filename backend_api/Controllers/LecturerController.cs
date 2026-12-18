@@ -245,7 +245,8 @@ namespace backend_api.Controllers
                 .ToListAsync();
 
             var exams = await _db.Exams
-                .Where(e => e.SubjectId == id && e.ParentExamId == null)
+                .Where(e => e.SubjectId == id && e.ParentExamId == null && e.CourseClass != null &&
+                    e.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey)
                 .OrderByDescending(e => e.CreatedAt)
                 .Select(e => new
                 {
@@ -1354,7 +1355,8 @@ namespace backend_api.Controllers
                     .Where(s => s.StudentCode.Equals(en.StudentCode, StringComparison.OrdinalIgnoreCase) && s.Status == "Submitted")
                     .ToList();
 
-                double? latestScore = studentSessions.Any() ? studentSessions.OrderByDescending(s => s.EndTime).First().Score : null;
+                double? latestScore = studentSessions.Where(s => s.GradingStatus != "PendingReview")
+                    .OrderByDescending(s => s.EndTime).Select(s => (double?)s.Score).FirstOrDefault();
 
                 return new
                 {
@@ -1910,7 +1912,10 @@ namespace backend_api.Controllers
 
             if (session.OriginalScore == null)
             {
-                session.OriginalScore = session.Score; // Lưu lại điểm AI ban đầu
+                // Preserve the suggestion for audit, separately from the official total.
+                session.OriginalScore = assignedCount > 0 && session.Answers.Any(a => a.AiSuggestedScore.HasValue)
+                    ? Math.Round(session.Answers.Sum(a => a.AiSuggestedScore ?? a.Score) / assignedCount, 1)
+                    : session.GradingStatus == "PendingReview" ? null : session.Score;
             }
 
             session.LecturerFeedback = dto.LecturerFeedback?.Trim();
@@ -2537,7 +2542,8 @@ namespace backend_api.Controllers
 
             var assignedQuestionCount = await _db.ExamQuestions.CountAsync(eq => eq.ExamId == session.ExamId);
             session.Score = assignedQuestionCount > 0
-                ? Math.Round(session.Answers.Sum(a => a.LecturerScore ?? a.Score) / assignedQuestionCount, 1)
+                ? Math.Round(session.Answers.Where(a => a.GradingStatus != "PendingReview")
+                    .Sum(a => a.LecturerScore ?? a.Score) / assignedQuestionCount, 1)
                 : 0.0;
             session.Status = "Submitted";
             session.GradingStatus = needsReview ? "PendingReview" : "AutoGraded";

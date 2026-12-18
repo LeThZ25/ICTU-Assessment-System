@@ -27,7 +27,11 @@ namespace backend_api.Controllers
             [FromQuery] int? inClassAssessmentId, [FromQuery] int? examId)
         {
             if (!await CanManageSubject(subjectId)) return Forbid();
-            var query = _db.AiRubrics.AsNoTracking().Where(r => r.SubjectId == subjectId);
+            if (examId.HasValue && !await CanManageExam(examId.Value)) return Forbid();
+            var email = LecturerEmailKey;
+            var query = _db.AiRubrics.AsNoTracking().Where(r => r.SubjectId == subjectId &&
+                (!r.ExamId.HasValue || _db.Exams.Any(e => e.Id == r.ExamId && e.CourseClass != null &&
+                    e.CourseClass.LecturerEmail.ToUpper() == email)));
             if (homeAssignmentId.HasValue) query = query.Where(r => r.HomeAssignmentId == homeAssignmentId);
             if (inClassAssessmentId.HasValue) query = query.Where(r => r.InClassAssessmentId == inClassAssessmentId);
             if (examId.HasValue) query = query.Where(r => r.ExamId == examId);
@@ -40,7 +44,8 @@ namespace backend_api.Controllers
         {
             var rubric = await _db.AiRubrics.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
             if (rubric == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy rubric." });
-            if (!await CanManageSubject(rubric.SubjectId)) return Forbid();
+            if (!await CanManageSubject(rubric.SubjectId) ||
+                (rubric.ExamId.HasValue && !await CanManageExam(rubric.ExamId.Value))) return Forbid();
             return Ok(new { success = true, rubric = RubricView(rubric) });
         }
 
@@ -64,6 +69,15 @@ namespace backend_api.Controllers
             if (!await CanManageSubject(dto.SubjectId)) return Forbid();
             var scope = await CheckRubricTargetAsync(dto.SubjectId, dto.InClassAssessmentId, dto.HomeAssignmentId, dto.ExamId);
             if (scope != null) return scope;
+
+            int? examQuestionSourceId = null;
+            if (dto.ExamId is int examId)
+            {
+                var match = await MatchExamRubricQuestionAsync(examId, question, null);
+                if (match == null) return ExamRubricQuestionError();
+                examQuestionSourceId = match.Id;
+                question = match.QuestionText.Trim();
+            }
 
             var context = (dto.InClassAssessmentId.HasValue || dto.ExamId.HasValue) ? "in_class" : "homework";
             var docIds = (dto.DocumentIds ?? new List<int>()).Distinct().Take(5).ToList();
@@ -97,6 +111,7 @@ namespace backend_api.Controllers
                 InClassAssessmentId = dto.InClassAssessmentId,
                 HomeAssignmentId = dto.HomeAssignmentId,
                 ExamId = dto.ExamId,
+                ExamQuestionSourceId = examQuestionSourceId,
                 AssessmentContext = context,
                 QuestionText = question,
                 ExpectedAnswer = expected,
@@ -136,7 +151,14 @@ namespace backend_api.Controllers
             rubricObj["status"] = "draft";
             rubricObj["grounded"] = entity.Grounded;
             rubricObj["max_score"] = RubricMaxScore;
-            if (!string.IsNullOrWhiteSpace(dto.Question) && dto.Question.Trim().Length <= 2000)
+            if (entity.ExamId is int examId)
+            {
+                var match = await MatchExamRubricQuestionAsync(examId, dto.Question ?? entity.QuestionText, entity.ExamQuestionSourceId);
+                if (match == null) return ExamRubricQuestionError();
+                entity.ExamQuestionSourceId = match.Id;
+                entity.QuestionText = match.QuestionText.Trim();
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.Question) && dto.Question.Trim().Length <= 2000)
                 entity.QuestionText = dto.Question.Trim();
             if (!string.IsNullOrWhiteSpace(dto.ExpectedAnswer) && dto.ExpectedAnswer.Trim().Length <= 10000)
                 entity.ExpectedAnswer = dto.ExpectedAnswer.Trim();
@@ -165,6 +187,13 @@ namespace backend_api.Controllers
             var scope = await CheckRubricTargetAsync(entity.SubjectId, entity.InClassAssessmentId, entity.HomeAssignmentId, entity.ExamId);
             if (scope != null) return scope;
 
+            if (entity.ExamId is int examId)
+            {
+                var match = await MatchExamRubricQuestionAsync(examId, entity.QuestionText, entity.ExamQuestionSourceId);
+                if (match == null) return ExamRubricQuestionError();
+                entity.ExamQuestionSourceId = match.Id;
+                entity.QuestionText = match.QuestionText.Trim();
+            }
             if (JsonNode.Parse(entity.RubricJson) is not JsonObject rubricObj)
                 return BadRequest(new { success = false, code = "RUBRIC_SCHEMA", message = "Rubric đã lưu bị hỏng." });
             var check = await module3.ValidateRubricAsync(rubricObj, entity.AssessmentContext, HttpContext.RequestAborted);
@@ -174,11 +203,12 @@ namespace backend_api.Controllers
 
             rubricObj["status"] = "approved";
             var now = DateTime.UtcNow;
-            // One approved rubric per assessment: older approved versions go back to Draft.
+            // One approved rubric per exam question (or per non-exam assessment).
             var others = await _db.AiRubrics.Where(r => r.Id != id && r.Status == "Approved" &&
                 r.HomeAssignmentId == entity.HomeAssignmentId &&
                 r.InClassAssessmentId == entity.InClassAssessmentId &&
-                r.ExamId == entity.ExamId).ToListAsync();
+                r.ExamId == entity.ExamId &&
+                r.ExamQuestionSourceId == entity.ExamQuestionSourceId).ToListAsync();
             foreach (var o in others) { o.Status = "Draft"; o.UpdatedAtUtc = now; }
             entity.RubricJson = rubricObj.ToJsonString();
             entity.Status = "Approved";
@@ -204,6 +234,7 @@ namespace backend_api.Controllers
             var entity = await _db.AiRubrics.FirstOrDefaultAsync(r => r.Id == id);
             if (entity == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy rubric." });
             if (!await CanManageSubject(entity.SubjectId)) return Forbid();
+            if (entity.ExamId.HasValue && !await CanManageExam(entity.ExamId.Value)) return Forbid();
             _db.AiRubrics.Remove(entity);
             await _db.SaveChangesAsync();
             return Ok(new { success = true });
@@ -780,6 +811,26 @@ namespace backend_api.Controllers
 
         // ------------------------------------------------------------------ helpers
 
+        private IActionResult ExamRubricQuestionError() => BadRequest(new
+        {
+            success = false,
+            code = "EXAM_RUBRIC_QUESTION",
+            message = "Dán nguyên văn nội dung của một câu tự luận hoặc lập trình trong đề đã chọn. Nội dung phải khớp duy nhất một câu."
+        });
+
+        private async Task<Question?> MatchExamRubricQuestionAsync(int examId, string questionText, int? sourceId)
+        {
+            var assigned = await _db.ExamQuestions.AsNoTracking().Include(eq => eq.Question)
+                .Where(eq => eq.ExamId == examId && (!sourceId.HasValue || eq.QuestionId == sourceId))
+                .ToListAsync();
+            static string Normalize(string text) => text.ReplaceLineEndings("\n").Trim();
+            var text = Normalize(questionText);
+            if (text.Length is < 5 or > 2000) return null;
+            var matches = assigned.Select(eq => eq.GetContent()).Where(q => q.Type is "essay" or "code" &&
+                Normalize(q.QuestionText) == text).Take(2).ToList();
+            return matches.Count == 1 ? matches[0] : null;
+        }
+
         private async Task<IActionResult?> CheckRubricTargetAsync(int subjectId, int? inClassAssessmentId, int? homeAssignmentId, int? examId = null)
         {
             if (inClassAssessmentId.HasValue &&
@@ -788,6 +839,8 @@ namespace backend_api.Controllers
             if (examId.HasValue &&
                 !await _db.Exams.AnyAsync(e => e.Id == examId.Value && e.SubjectId == subjectId))
                 return BadRequest(new { success = false, code = "ASSESSMENT_SCOPE", message = "Đề kiểm tra không thuộc học phần này." });
+            if (examId.HasValue && !await CanManageExam(examId.Value))
+                return Forbid();
             if (homeAssignmentId.HasValue &&
                 !await _db.HomeAssignments.AnyAsync(a => a.Id == homeAssignmentId.Value && a.SubjectId == subjectId &&
                     a.CourseClass != null && a.CourseClass.LecturerEmail.ToUpper() == LecturerEmailKey))
@@ -834,6 +887,7 @@ namespace backend_api.Controllers
             r.InClassAssessmentId,
             r.HomeAssignmentId,
             r.ExamId,
+            r.ExamQuestionSourceId,
             r.AssessmentContext,
             r.QuestionText,
             r.ExpectedAnswer,

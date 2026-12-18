@@ -388,14 +388,16 @@ namespace backend_api.Controllers
             var gradedAnswers = new List<ExamAnswer>();
             bool needsReview = false;
             var rootExamId = session.Exam?.ParentExamId ?? session.ExamId;
-            var approvedExamRubric = module3 == null ? null : await _db.AiRubrics.AsNoTracking()
-                .Where(r => r.ExamId == rootExamId && r.Status == "Approved")
-                .OrderByDescending(r => r.ApprovedAtUtc)
-                .FirstOrDefaultAsync();
+            var approvedRubrics = module3 == null ? new List<AiRubric>() : await _db.AiRubrics.AsNoTracking()
+                .Where(r => (r.ExamId == rootExamId || r.ExamId == session.ExamId) &&
+                    r.ExamQuestionSourceId.HasValue && permittedQuestionIds.Contains(r.ExamQuestionSourceId.Value) &&
+                    r.Status == "Approved")
+                .OrderByDescending(r => r.ExamId == session.ExamId).ThenByDescending(r => r.ApprovedAtUtc)
+                .ThenByDescending(r => r.Id).ToListAsync();
+            var rubricsByQuestion = approvedRubrics.ToLookup(r => r.ExamQuestionSourceId!.Value);
 
             double totalMcqScore = 0;
             int totalMcqQuestions = 0;
-            double totalEssayScore = 0;
             int totalEssayQuestions = 0;
             var feedbackList = new List<string>();
 
@@ -403,6 +405,8 @@ namespace backend_api.Controllers
             {
                 if (!questions.TryGetValue(questionId, out var q))
                     continue;
+                var approvedQuestionRubric = rubricsByQuestion[questionId].FirstOrDefault(r =>
+                    r.QuestionText.ReplaceLineEndings("\n").Trim() == q.QuestionText.ReplaceLineEndings("\n").Trim());
                 if (!suppliedAnswers.TryGetValue(questionId, out var ans))
                     ans = new AnswerSubmissionDto { QuestionId = questionId };
 
@@ -436,13 +440,12 @@ namespace backend_api.Controllers
                     {
                         examAnswer.GradingStatus = "PendingReview";
                         needsReview = true;
-                        var rubricSuggestion = approvedExamRubric == null || module3 == null
+                        var rubricSuggestion = approvedQuestionRubric == null || module3 == null
                             ? null
-                            : await TrySuggestExamScoreWithAiRubricAsync(approvedExamRubric, "code", codeContent, session.Id, q.Id, module3);
+                            : await TrySuggestExamScoreWithAiRubricAsync(approvedQuestionRubric, q, codeContent, session.Id, module3);
                         if (rubricSuggestion != null)
                         {
                             examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
-                            examAnswer.Score = rubricSuggestion.Value.Score;
                             examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
                         }
                         else
@@ -450,7 +453,6 @@ namespace backend_api.Controllers
                             examAnswer.AiFeedback = "Bài lập trình chờ giảng viên đánh giá hoặc bộ kiểm thử được xác nhận.";
                         }
                     }
-                    totalEssayScore += examAnswer.Score;
                     feedbackList.Add($"[Bài tập Code {q.ProgrammingLanguage}]: {examAnswer.AiFeedback}");
                 }
                 else if (q.Type == "essay")
@@ -460,13 +462,12 @@ namespace backend_api.Controllers
                     {
                         examAnswer.GradingStatus = "PendingReview";
                         needsReview = true;
-                        var rubricSuggestion = approvedExamRubric == null || module3 == null
+                        var rubricSuggestion = approvedQuestionRubric == null || module3 == null
                             ? null
-                            : await TrySuggestExamScoreWithAiRubricAsync(approvedExamRubric, "essay", ans.EssayAnswer, session.Id, q.Id, module3);
+                            : await TrySuggestExamScoreWithAiRubricAsync(approvedQuestionRubric, q, ans.EssayAnswer, session.Id, module3);
                         if (rubricSuggestion != null)
                         {
                             examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
-                            examAnswer.Score = rubricSuggestion.Value.Score;
                             examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
                         }
                         else
@@ -484,7 +485,6 @@ namespace backend_api.Controllers
                             if (gradeRes is { Success: true } && double.IsFinite(gradeRes.Score) && gradeRes.Score is >= 0 and <= 10)
                             {
                                 examAnswer.AiSuggestedScore = gradeRes.Score;
-                                examAnswer.Score = gradeRes.Score;
                                 examAnswer.AiFeedback = gradeRes.Ai_Feedback ?? "Điểm AI đề xuất, chờ giảng viên xác nhận.";
                             }
                             else
@@ -493,20 +493,20 @@ namespace backend_api.Controllers
                     }
                     else
                         examAnswer.AiFeedback = "Không có câu trả lời tự luận.";
-                    totalEssayScore += examAnswer.Score;
                     feedbackList.Add($"[Câu tự luận]: {examAnswer.AiFeedback}");
                 }
 
                 gradedAnswers.Add(examAnswer);
             }
 
-            // Calculate overall score (scale 0-10)
-            double finalScore = 0;
+            // Until review only confirmed automatic points enter the stored subtotal.
+            // The API hides it when pending; the lecturer computes the official total on approval.
+            double confirmedSubtotal = 0;
             // Unanswered assigned questions earn zero; the denominator must cover the entire exam.
             int totalCount = permittedQuestionIds.Distinct().Count();
             if (totalCount > 0)
             {
-                finalScore = Math.Round((totalMcqScore + totalEssayScore) / totalCount, 1);
+                confirmedSubtotal = Math.Round(totalMcqScore / totalCount, 1);
             }
 
             // Claim the submission atomically after grading, so concurrent requests
@@ -524,7 +524,7 @@ namespace backend_api.Controllers
                 _db.ExamAnswers.RemoveRange(session.Answers);
             _db.ExamAnswers.AddRange(gradedAnswers);
             session.EndTime = submittedAtUtc;
-            session.Score = finalScore;
+            session.Score = confirmedSubtotal;
             session.Status = "Submitted";
             session.GradingStatus = needsReview ? "PendingReview" : "AutoGraded";
             session.AiFeedback = feedbackList.Any() 
@@ -554,7 +554,7 @@ namespace backend_api.Controllers
             return Ok(new
             {
                 Success = true,
-                Score = needsReview ? (double?)null : finalScore,
+                Score = needsReview ? (double?)null : confirmedSubtotal,
                 GradingStatus = session.GradingStatus,
                 McqCount = totalMcqQuestions,
                 EssayCount = totalEssayQuestions,
@@ -667,7 +667,7 @@ namespace backend_api.Controllers
         }
 
         private async Task<(double Score, string Feedback)?> TrySuggestExamScoreWithAiRubricAsync(
-            AiRubric rubric, string submissionKind, string answerText, int sessionId, int questionId, IModule3Client module3)
+            AiRubric rubric, Question question, string answerText, int sessionId, IModule3Client module3)
         {
             try
             {
@@ -680,12 +680,13 @@ namespace backend_api.Controllers
                 var request = new System.Text.Json.Nodes.JsonObject
                 {
                     ["assessment_context"] = "in_class",
-                    ["submission_kind"] = submissionKind,
-                    ["question"] = Module3Payloads.Trim(rubric.QuestionText, 2000),
+                    // The bank uses "essay"; the Module 3 wire contract calls it "typed".
+                    ["submission_kind"] = question.Type == "code" ? "code" : "typed",
+                    ["question"] = Module3Payloads.Trim(question.QuestionText, 2000),
                     ["rubric"] = rubricObj,
                     ["answer"] = trimmedAnswer,
                     ["expected_answer"] = string.IsNullOrWhiteSpace(rubric.ExpectedAnswer) ? null : rubric.ExpectedAnswer,
-                    ["submission_ref"] = Module3Payloads.SubmissionRef($"EX{sessionId}Q", questionId),
+                    ["submission_ref"] = Module3Payloads.SubmissionRef($"EX{sessionId}Q", question.Id),
                     ["language"] = "vi"
                 };
                 var res = await module3.GradeAsync(request, HttpContext?.RequestAborted ?? default);

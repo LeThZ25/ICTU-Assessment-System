@@ -48,14 +48,27 @@ async function aiRubricLoadDocs() {
 let aiRubricTargetLoadSeq = 0;
 let aiRubricListLoadSeq = 0;
 let aiRubricListScope = '';
+let aiRubricSelectionSeq = 0;
+let aiRubricGenerating = false;
+
+function aiRubricSyncGenerateButton() {
+  const button = document.getElementById('aiRubricGenerateBtn');
+  if (button) button.disabled = aiRubricGenerating || Boolean(document.getElementById('aiRubricTargetSelect')?.disabled);
+}
+
+function aiRubricOnTargetChanged() {
+  ++aiRubricSelectionSeq;
+  aiRubricStatus('');
+  return aiRubricLoadList();
+}
+
 function aiRubricScope() {
-  return `${aiRubricTargetLoadSeq}:${aiRubricSubjectId()}:${document.getElementById('aiRubricTargetKind')?.value}:${document.getElementById('aiRubricTargetSelect')?.value}`;
+  return `${aiRubricTargetLoadSeq}:${aiRubricSelectionSeq}:${aiRubricSubjectId()}:${document.getElementById('aiRubricTargetKind')?.value}:${document.getElementById('aiRubricTargetSelect')?.value}`;
 }
 
 async function aiRubricLoadTargets() {
   const subjectId = aiRubricSubjectId();
   const target = document.getElementById('aiRubricTargetSelect');
-  const generateBtn = document.getElementById('aiRubricGenerateBtn');
   const list = document.getElementById('aiRubricList');
   if (!target) return;
 
@@ -68,12 +81,12 @@ async function aiRubricLoadTargets() {
   aiRubricStatus('');
   target.innerHTML = '<option value="">-- Đang tải bài đánh giá... --</option>';
   target.disabled = true;
-  if (generateBtn) generateBtn.disabled = true;
+  aiRubricSyncGenerateButton();
 
   if (!subjectId) {
     target.innerHTML = '<option value="">-- Chọn bài đánh giá --</option>';
     target.disabled = false;
-    if (generateBtn) generateBtn.disabled = false;
+    aiRubricSyncGenerateButton();
     return;
   }
 
@@ -109,7 +122,7 @@ async function aiRubricLoadTargets() {
   } finally {
     if (isCurrent()) {
       target.disabled = false;
-      if (generateBtn) generateBtn.disabled = false;
+      aiRubricSyncGenerateButton();
     }
   }
 }
@@ -162,6 +175,7 @@ async function aiRubricLoadList() {
 }
 
 async function aiRubricGenerate() {
+  if (aiRubricGenerating) return;
   const subjectId = aiRubricSubjectId();
   const target = aiRubricTargetQuery();
   const scope = aiRubricScope();
@@ -170,8 +184,8 @@ async function aiRubricGenerate() {
   const documentIds = Array.from(document.querySelectorAll('.ai-rubric-doc:checked')).map(el => Number(el.value)).slice(0, 5);
   if (!subjectId || !target.id) { aiRubricStatus('Chọn học phần và bài đánh giá.', 'error'); return; }
   if (question.length < 5 || expectedAnswer.length < 5) { aiRubricStatus('Nhập đề bài và đáp án mẫu (ít nhất 5 ký tự).', 'error'); return; }
-  const btn = document.getElementById('aiRubricGenerateBtn');
-  btn.disabled = true;
+  aiRubricGenerating = true;
+  aiRubricSyncGenerateButton();
   aiRubricStatus('AI đang sinh rubric, có thể mất 30–90 giây (máy chủ AI có thể đang khởi động)...');
   try {
     const body = { subjectId, question, expectedAnswer, documentIds, [target.key]: target.id };
@@ -186,7 +200,8 @@ async function aiRubricGenerate() {
     if (scope !== aiRubricScope()) return;
     aiRubricStatus(`Không sinh được rubric: ${error.message}`, 'error');
   } finally {
-    if (scope === aiRubricScope()) btn.disabled = false;
+    aiRubricGenerating = false;
+    aiRubricSyncGenerateButton();
   }
 }
 

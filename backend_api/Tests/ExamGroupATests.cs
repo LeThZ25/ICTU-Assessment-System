@@ -90,12 +90,12 @@ internal static class ExamGroupATests
                   "A3: submission with code and essay has no official score");
             var mixedSession = await db.ExamSessions.Include(s => s.Answers).SingleAsync(s => s.Id == mixedId);
             var answers = mixedSession.Answers.ToDictionary(a => a.QuestionId);
-            check(mixedSession.GradingStatus == "PendingReview" && mixedSession.Score == 3.2 &&
+            check(mixedSession.GradingStatus == "PendingReview" && mixedSession.Score == 2 &&
                   answers[9101].Score == 10 && answers[9105].Score == 0 &&
                   answers[9102].Score == 0 && answers[9102].GradingStatus == "PendingReview" &&
                   answers[9103].GradingStatus == "PendingReview" &&
                   answers[9103].AiFeedback!.Contains("chờ giảng viên") &&
-                  answers[9104].Score == 6,
+                  answers[9104].Score == 0 && answers[9104].AiSuggestedScore == 6,
                   "A3: exact MCQ, code pending, AI failure pending, AI suggestion, full denominator");
 
             var pendingReport = ParseOk(await lecturer.GetExamReport(9201));
@@ -144,7 +144,7 @@ internal static class ExamGroupATests
                 LecturerFeedback = "First review"
             }));
             check(mixedSession.Score == 6.8 && mixedSession.GradingStatus == "Final" &&
-                  answers[9102].LecturerScore == 8 && answers[9104].Score == 6 &&
+                  answers[9102].LecturerScore == 8 && answers[9104].Score == 0 && answers[9104].AiSuggestedScore == 6 &&
                   answers[9104].LecturerScore == 7 && mixedSession.OriginalScore == 3.2,
                   "A3/A4: proposed, lecturer, original, and official scores are preserved separately");
             ParseOk(await lecturer.OverrideScore(new DetailedOverrideScoreDto

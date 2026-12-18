@@ -491,6 +491,7 @@ namespace backend_api.Models
         public int? InClassAssessmentId { get; set; }
         public int? HomeAssignmentId { get; set; }
         public int? ExamId { get; set; }
+        public int? ExamQuestionSourceId { get; set; } // QuestionId of the assigned, frozen exam question
         public string AssessmentContext { get; set; } = "homework"; // homework, in_class
         public string QuestionText { get; set; } = string.Empty;
         public string ExpectedAnswer { get; set; } = string.Empty;
