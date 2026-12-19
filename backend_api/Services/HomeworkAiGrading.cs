@@ -39,27 +39,16 @@ namespace backend_api.Services
             _log = log;
         }
 
-        public static Task<AiRubric?> ApprovedRubricForAssignmentAsync(ApplicationDbContext db, int homeAssignmentId) =>
-            db.AiRubrics.AsNoTracking()
-                .Where(r => r.HomeAssignmentId == homeAssignmentId && r.Status == "Approved")
-                .OrderByDescending(r => r.ApprovedAtUtc).ThenByDescending(r => r.Id)
-                .FirstOrDefaultAsync();
-
         public async Task<HomeworkAiGradeResult> GradeAsync(int submissionId, CancellationToken ct = default)
         {
             var sub = await _db.HomeSubmissions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == submissionId, ct);
             if (sub == null) return new(HomeworkAiOutcome.NotFound);
             if (sub.Result != "Pending" || sub.Status != "Submitted") return new(HomeworkAiOutcome.NotPending);
 
-            var rubric = await ApprovedRubricForAssignmentAsync(_db, sub.HomeAssignmentId);
-            if (rubric == null) return new(HomeworkAiOutcome.NoApprovedRubric);
-
-            JsonNode? rubricNode;
-            try { rubricNode = JsonNode.Parse(rubric.RubricJson); }
-            catch (JsonException) { rubricNode = null; }
-            if (rubricNode is not JsonObject rubricObj)
-                return await FailAsync(submissionId, "Rubric đã lưu bị hỏng, vui lòng tạo lại rubric.");
-            rubricObj["status"] = "approved";
+            if (sub.AiRubricSnapshotJson == null) return new(HomeworkAiOutcome.NoApprovedRubric);
+            var rubric = AiRubricSnapshot.Read<AiRubricSnapshot>(sub.AiRubricSnapshotJson);
+            if (rubric?.GetRubric() is not { } rubricObj)
+                return await FailAsync(submissionId, "Bản rubric của lượt nộp không hợp lệ, vui lòng chấm thủ công.");
 
             var answer = sub.AnswerText ?? string.Empty;
             if (answer.Length > MaxAnswerChars) answer = answer[..MaxAnswerChars];
@@ -218,7 +207,7 @@ namespace backend_api.Services
                 var ids = await db.HomeSubmissions.AsNoTracking()
                     .Where(s => s.Result == "Pending" && s.Status == "Submitted" && s.GradedBy == null &&
                                 s.AiError == null && s.AiSuggestedResult == null &&
-                                db.AiRubrics.Any(r => r.HomeAssignmentId == s.HomeAssignmentId && r.Status == "Approved"))
+                                s.AiRubricSnapshotJson != null)
                     .OrderBy(s => s.Id).Select(s => s.Id).Take(500).ToListAsync(ct);
                 foreach (var id in ids) _queue.Enqueue(id);
                 if (ids.Count > 0) _log.LogInformation("Re-queued {Count} homework submissions for AI grading", ids.Count);

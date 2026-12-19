@@ -241,6 +241,8 @@ namespace backend_api.Models
         public DateTime? EndTime { get; set; }
         public double Score { get; set; }
         public double? OriginalScore { get; set; } // Điểm số ban đầu do AI tính toán
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? AiRubricSnapshotJson { get; set; } // Server-only rubric list, fixed when the attempt begins
         public string GradingStatus { get; set; } = "AutoGraded"; // AutoGraded, PendingReview, Final
         public string Status { get; set; } = "InExam"; // InExam, Submitted, Disqualified
         public string? AiFeedback { get; set; }
@@ -415,6 +417,8 @@ namespace backend_api.Models
         public string Status { get; set; } = "Submitted"; // Submitted, RetakeRequested, RetakeApproved
         public DateTime SubmittedAtUtc { get; set; } = DateTime.UtcNow;
         public string? LecturerNote { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? AiRubricSnapshotJson { get; set; } // Server-only, fixed when the submission is accepted
 
         // AI grading (Module 3). Homework is graded PASS/FAIL. A flagged result (suspected cheating, unreadable...)
         // is NOT final: it stays Pending with the AI suggestion until the lecturer reviews it.
@@ -439,6 +443,8 @@ namespace backend_api.Models
         public string Status { get; set; } = "Draft"; // Draft, Published, InProgress, Closed
         public DateTime? PublishedAtUtc { get; set; }
         public DateTime? SubmissionDeadlineUtc { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? GradingSnapshotJson { get; set; } // Server-only, fixed when the room is published
         public DateTime? ClosedAtUtc { get; set; }
 
         public List<ExamRoomJoin> Joins { get; set; } = new();
