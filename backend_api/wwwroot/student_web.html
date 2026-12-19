@@ -1866,7 +1866,7 @@
                     const canRequestRetake = withinDeadline && latest && latest.result === 'Fail' &&
                       latest.status === 'Submitted' && latest.attemptNumber < 1 + a.maxRetakeCount;
                     const resultLabel = !latest ? 'Chưa nộp' : latest.result === 'Pending' ? 'Chờ giảng viên chấm' :
-                      `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'} (${latest.rawPercent ?? 0}%)`;
+                      `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'}${latest.rawPercent == null ? '' : ` (${latest.rawPercent}%)`}`;
                     const retakeLabel = latest?.status === 'RetakeRequested' ? ' · Đang chờ duyệt làm lại' :
                       latest?.status === 'RetakeApproved' ? ' · Đã duyệt làm lại' : '';
                     return `<div id="home-assignment-${Number(a.id)}" class="rounded-lg border border-slate-200 p-3 space-y-2 text-xs">
@@ -2158,7 +2158,7 @@
             latest.status === 'Submitted' && latest.attemptNumber < 1 + assignment.maxRetakeCount;
           const resultLabel = !latest ? (withinDeadline ? 'Chưa nộp' : 'Đã hết hạn') :
             latest.result === 'Pending' ? 'Chờ giảng viên chấm' :
-              `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'} (${latest.rawPercent ?? 0}%)`;
+              `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'}${latest.rawPercent == null ? '' : ` (${latest.rawPercent}%)`}`;
           const retakeLabel = latest?.status === 'RetakeRequested' ? ' • Đang chờ duyệt làm lại' :
             latest?.status === 'RetakeApproved' ? ' • Đã duyệt làm lại' : '';
           return `<div class="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between space-y-3">

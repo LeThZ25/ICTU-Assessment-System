@@ -473,7 +473,9 @@ namespace backend_api.Controllers
                 Submissions = a.Submissions
                     .Where(s => s.StudentCode.Trim().ToUpper() == studentCode)
                     .OrderByDescending(s => s.AttemptNumber).ThenByDescending(s => s.Id)
-                    .Select(s => new { s.Id, s.AttemptNumber, s.Result, s.RawPercent,
+                    .Select(s => new { s.Id, s.AttemptNumber, s.Result,
+                        RawPercent = s.Result == "Pending" || (s.GradedBy == "Lecturer" && s.AiSuggestedResult != null)
+                            ? (double?)null : s.RawPercent,
                         s.Status, s.FailReason, s.LecturerNote, s.SubmittedAtUtc })
             });
             return Ok(result);
@@ -611,15 +613,15 @@ namespace backend_api.Controllers
                 return StatusCode(409, new { success = false, code = "ALREADY_SUBMITTED", message = "Lượt nộp này đã được ghi nhận." });
             }
 
-            // Homework with an approved AI rubric is graded automatically (PASS/FAIL) in the background.
-            var aiGrading = newSub.AiRubricSnapshotJson != null && aiQueue.Enqueue(newSub.Id);
+            // Background grading only suggests PASS/FAIL for lecturer review.
+            var aiGrading = AiRubricSnapshot.CanGrade(newSub.AiRubricSnapshotJson) && aiQueue.Enqueue(newSub.Id);
 
             return Ok(new
             {
                 success = true,
                 aiGrading,
                 message = aiGrading
-                    ? "Đã nhận bài làm. AI đang chấm, kết quả Đạt/Không đạt sẽ có sau ít phút."
+                    ? "Đã nhận bài làm. AI sẽ gợi ý kết quả để giảng viên duyệt."
                     : "Đã nhận bài làm. Vui lòng chờ giảng viên chấm điểm.",
                 submission = new
                 {
@@ -628,7 +630,7 @@ namespace backend_api.Controllers
                     newSub.StudentCode,
                     newSub.AttemptNumber,
                     newSub.Result,
-                    newSub.RawPercent,
+                    RawPercent = (double?)null,
                     newSub.FailReason,
                     newSub.Status
                 }

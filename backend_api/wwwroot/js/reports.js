@@ -71,8 +71,8 @@
             grid.innerHTML = clos.map((c, i) => `
               <div class="bg-white p-3.5 rounded-lg border border-slate-200">
                 <p class="text-xs text-slate-500 font-semibold">${escapeSubmissionHtml(c.cloCode || ('CLO ' + (i + 1)))}</p>
-                <h5 class="text-lg font-bold ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-ictu' : 'text-amber-600'} mt-1 tabular-nums">${c.passRate == null ? 'Chờ chấm' : escapeSubmissionHtml(c.passRate) + '%'}</h5>
-                <span class="text-[11px] ${c.passRate == null ? 'text-slate-500' : c.passRate >= 75 ? 'text-emerald-700' : 'text-amber-700'} font-medium">${c.passRate == null ? 'Chưa có điểm chính thức' : c.passRate >= 75 ? 'Đạt chuẩn' : 'Cần củng cố'}</span>
+                <h5 class="text-lg font-bold ${c.passRate == null ? 'text-slate-500' : c.meetsStandard ? 'text-ictu' : 'text-amber-600'} mt-1 tabular-nums">${c.passRate == null ? 'Chờ chấm' : escapeSubmissionHtml(c.passRate) + '%'}</h5>
+                <span class="text-[11px] ${c.passRate == null ? 'text-slate-500' : c.meetsStandard ? 'text-emerald-700' : 'text-amber-700'} font-medium">${c.passRate == null ? 'Chưa có điểm chính thức' : c.meetsStandard ? 'Đạt chuẩn' : 'Cần củng cố'}</span>
               </div>
             `).join("");
           }
