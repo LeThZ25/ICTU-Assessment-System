@@ -15,7 +15,16 @@ using Microsoft.Extensions.Logging;
 
 namespace backend_api.Services
 {
-    public enum HomeworkAiOutcome { NeedsReview, NoApprovedRubric, NotPending, NotFound, AiFailed }
+    public enum HomeworkAiOutcome
+    {
+        // Retained for callers built against the original enum; current AI grading never returns it.
+        Graded = 0,
+        NeedsReview = 1,
+        NoApprovedRubric = 2,
+        NotPending = 3,
+        NotFound = 4,
+        AiFailed = 5
+    }
 
     public sealed record HomeworkAiGradeResult(HomeworkAiOutcome Outcome, string? Result = null, string? Message = null);
 

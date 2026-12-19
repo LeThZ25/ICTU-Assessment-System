@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -220,7 +221,7 @@ namespace backend_api.Controllers
                     s.Language, s.Status, s.AiSuggestedScore, s.AiFeedback,
                     s.Score, s.FeedbackReport, s.GradedAtUtc, s.AiCriteriaJson, s.AiFlags, gradingMode
                 }).ToListAsync();
-            return Ok(new { success = true, hasApprovedRubric, submissions });
+            return Ok(new { success = true, hasApprovedRubric, gradingMode, submissions });
         }
 
         private async Task<bool> CanManageExamRoomSession(int id) =>
@@ -725,8 +726,43 @@ namespace backend_api.Controllers
                     s.GradedBy, s.AiFeedback, s.AiCriteriaJson, s.AiError, s.AiSuggestedResult, s.AiFlags,
                     hasFrozenRubric = AiRubricSnapshot.CanGrade(s.AiRubricSnapshotJson) })
                 .ToListAsync();
-            var hasApprovedRubric = submissions.Any(s => s.hasFrozenRubric);
-            return Ok(new { success = true, assignmentId = id, questions = questionDetails, hasApprovedRubric, submissions });
+            var hasApprovedRubric = await _db.AiRubrics.AsNoTracking()
+                .AnyAsync(r => r.HomeAssignmentId == id && r.Status == "Approved");
+            var hasFrozenSubmissionRubric = submissions.Any(s => s.hasFrozenRubric);
+            var manualIds = submissions.Where(s => s.GradedBy == "Lecturer" && s.Result != "Pending" &&
+                s.AiSuggestedResult == null).Select(s => s.Id).ToArray();
+            var previousAiSuggestions = new Dictionary<int, string>();
+            if (manualIds.Length > 0)
+            {
+                var history = await _db.AdminAudits.AsNoTracking()
+                    .Where(a => a.TargetType == nameof(HomeSubmission) && a.Action == "GradeHomework" &&
+                        manualIds.Contains(a.TargetId))
+                    .OrderByDescending(a => a.Id)
+                    .Select(a => new { a.TargetId, a.BeforeJson }).ToListAsync();
+                foreach (var audit in history.DistinctBy(a => a.TargetId))
+                    if (ReadAuditedHomeworkSuggestion(audit.BeforeJson) is string suggestion)
+                        previousAiSuggestions[audit.TargetId] = suggestion;
+            }
+            return Ok(new { success = true, assignmentId = id, questions = questionDetails, hasApprovedRubric,
+                hasFrozenSubmissionRubric, previousAiSuggestions, submissions });
+        }
+
+        private static string? ReadAuditedHomeworkSuggestion(string beforeJson)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(beforeJson);
+                if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                    document.RootElement.TryGetProperty("AiSuggestedResult", out var field) &&
+                    field.ValueKind == JsonValueKind.String &&
+                    field.GetString() is "Pass" or "Fail")
+                    return field.GetString();
+            }
+            catch (JsonException)
+            {
+                // Earlier audit rows do not necessarily use the current snapshot shape.
+            }
+            return null;
         }
 
         [HttpPost("home-submissions/{id}/grade")]

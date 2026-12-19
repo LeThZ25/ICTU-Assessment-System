@@ -66,6 +66,28 @@ internal static class RubricSnapshotTests
         var roomA = Rubric("Room-A", assessmentId: assessment.Id);
         db.AddRange(rubricA, roomA);
         await db.SaveChangesAsync();
+        var assignmentState = Ok(await lecturer.GetHomeAssignmentSubmissions(home.Id));
+        check(assignmentState.GetProperty("hasApprovedRubric").GetBoolean() &&
+            !assignmentState.GetProperty("hasFrozenSubmissionRubric").GetBoolean() &&
+            !assignmentState.GetProperty("submissions")[0].GetProperty("hasFrozenRubric").GetBoolean(),
+            "Graphify homework: current approval is separate from an older attempt's missing snapshot");
+
+        var validation = new Module3QuestionStub();
+        foreach (var field in new[] { "question", "expectedAnswer" })
+        {
+            var update = await lecturer.UpdateAiRubric(rubricA.Id, new UpdateAiRubricDto
+            {
+                Question = field == "question" ? new string('Q', 2001) : "Replacement prompt",
+                ExpectedAnswer = field == "expectedAnswer" ? new string('A', 10001) : "Replacement reference",
+                Rubric = JsonNode.Parse(rubricA.RubricJson)!.AsObject()
+            }, validation);
+            var current = await db.AiRubrics.AsNoTracking().SingleAsync(r => r.Id == rubricA.Id);
+            check(update is BadRequestObjectResult bad &&
+                JsonSerializer.SerializeToElement(bad.Value).GetProperty("field").GetString() == field &&
+                current.QuestionText == "Synthetic prompt Home-A" && current.ExpectedAnswer == "Reference Home-A" &&
+                current.Status == "Approved" && current.RubricJson == rubricA.RubricJson,
+                $"Graphify rubric: {field} over the limit returns 400 without a partial save or unapproval");
+        }
         var oldResult = Ok(await Student("H01A").SubmitHomeAssignment(home.Id,
             new SubmitHomeAssignmentDto { AnswerText = "Answer bound to A" }, queue));
         var oldId = oldResult.GetProperty("submission").GetProperty("Id").GetInt32();
@@ -93,8 +115,21 @@ internal static class RubricSnapshotTests
         oldRoom.Status = "Closed";
         await db.SaveChangesAsync();
         var stub = new Module3QuestionStub();
-        var approved = Ok(await lecturer.ApproveAiRubric(rubricB.Id, stub));
-        check(approved.GetProperty("queuedSubmissions").GetInt32() == 0, "H01 homework: approval does not enqueue older unpinned work");
+        var legacyQueue = new HomeworkAiGradingQueue();
+        var approved = Ok(await lecturer.ApproveAiRubric(rubricB.Id, stub, queue: legacyQueue));
+        check(approved.GetProperty("queuedSubmissions").GetInt32() == 0 &&
+            Enumerable.Range(1, 1000).Count(legacyQueue.Enqueue) == 1000,
+            "Graphify C# compatibility: legacy rubric approval signature does not enqueue older work");
+        check((int)HomeworkAiOutcome.Graded == 0 && (int)HomeworkAiOutcome.NeedsReview == 1 &&
+            (int)HomeworkAiOutcome.NoApprovedRubric == 2 && (int)HomeworkAiOutcome.NotPending == 3 &&
+            (int)HomeworkAiOutcome.NotFound == 4 && (int)HomeworkAiOutcome.AiFailed == 5,
+            "Graphify C# compatibility: original HomeworkAiOutcome names and ordinals remain available");
+        check(typeof(LecturerController).GetMethod(nameof(LecturerController.ApproveAiRubric),
+                [typeof(int), typeof(IModule3Client), typeof(HomeworkAiGradingQueue)])!
+                .IsDefined(typeof(NonActionAttribute), inherit: true) &&
+            typeof(LecturerController).GetMethod(nameof(LecturerController.ConfirmFlaggedHomeworkAi))!
+                .IsDefined(typeof(NonActionAttribute), inherit: true),
+            "Graphify C# compatibility: legacy controller entry points are not HTTP routes");
         var newResult = Ok(await Student("H01B").SubmitHomeAssignment(home.Id,
             new SubmitHomeAssignmentDto { AnswerText = "Answer bound to B" }, queue));
         var newId = newResult.GetProperty("submission").GetProperty("Id").GetInt32();
@@ -181,7 +216,11 @@ internal static class RubricSnapshotTests
               await Eligibility("H01B") == "PendingReview", "N01 flagged FAIL stays pending after deadline");
         // Flip the AI verdict before confirmation to exercise a lecturer override.
         Ok(await lecturer.GradeHomeSubmissionByAi(oldId, reviewer));
-        Ok(await lecturer.ConfirmHomeworkAi(oldId, new ConfirmHomeworkAiDto { Result = "Pass" }));
+        var unrelatedLecturer = new LecturerController(db, null!, null!)
+            { ControllerContext = Context("Lecturer", ClaimTypes.Email, "another-fixture@example.invalid") };
+        check(await unrelatedLecturer.ConfirmFlaggedHomeworkAi(oldId, new ConfirmHomeworkAiDto { Result = "Pass" })
+            is ForbidResult, "Graphify C# compatibility: the legacy confirmation method preserves class authorization");
+        Ok(await lecturer.ConfirmFlaggedHomeworkAi(oldId, new ConfirmHomeworkAiDto { Result = "Pass" }));
         Ok(await lecturer.ConfirmHomeworkAi(newId, null));
         check(await Eligibility("H01A") == "Eligible" && await Eligibility("H01B") == "Banned" &&
               (await reviewer.GradeAsync(oldId)).Outcome == HomeworkAiOutcome.NotPending &&
@@ -211,6 +250,7 @@ internal static class RubricSnapshotTests
         invalid.AiSuggestedResult = "Pass";
         await db.SaveChangesAsync();
         check(await lecturer.ConfirmHomeworkAi(invalid.Id, null) is ObjectResult { StatusCode: 409 } &&
+              await lecturer.ConfirmFlaggedHomeworkAi(invalid.Id, null) is ObjectResult { StatusCode: 409 } &&
               (await reviewer.GradeAsync(invalid.Id)).Outcome == HomeworkAiOutcome.NoApprovedRubric,
               "WEB05 invalid snapshot cannot be confirmed through the AI endpoint");
         check(CodeRoomGradingSnapshot.ReadValid("""{"Title":"Room","Guide":"No criteria","HasGuide":false}""") == null &&
@@ -314,6 +354,17 @@ internal static class RubricSnapshotTests
         check(official.GetProperty("RawPercent").GetDouble() == 85 &&
               await db.AdminAudits.AnyAsync(a => a.TargetId == manual.Id && a.Action == "GradeHomework" &&
                   a.BeforeJson.Contains("Fail")), "N01 manual percent replaces the suggestion with audit history");
+
+        var listAfterManual = Ok(await lecturer.GetHomeAssignmentSubmissions(home.Id));
+        var officialListRow = listAfterManual.GetProperty("submissions").EnumerateArray()
+            .Single(s => s.GetProperty("Id").GetInt32() == manual.Id);
+        check(listAfterManual.GetProperty("previousAiSuggestions").GetProperty(manual.Id.ToString()).GetString() == "Fail" &&
+            officialListRow.GetProperty("AiSuggestedResult").ValueKind == JsonValueKind.Null &&
+            officialListRow.GetProperty("RawPercent").GetDouble() == 85 &&
+            !official.TryGetProperty("AiSuggestedResult", out _) && !official.TryGetProperty("previousAiSuggestions", out _),
+            "Graphify homework: lecturer sees prior AI verdict separately; student sees only the official grade");
+        check(Ok(await lecturer.ListCodeSubmissions(newRoomId)).GetProperty("gradingMode").GetString() == "rubric",
+            "Graphify code room: grading mode is present independently of submission rows");
     }
 
     private static ControllerContext Context(string role, string key, string value) => new()

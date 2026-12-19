@@ -147,6 +147,13 @@ namespace backend_api.Controllers
             if (dto?.Rubric is not JsonObject rubricObj)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Thiếu nội dung rubric." });
 
+            var question = dto.Question?.Trim();
+            var expectedAnswer = dto.ExpectedAnswer?.Trim();
+            if (question is { Length: > 2000 })
+                return BadRequest(new { success = false, code = "VALIDATION", field = "question", message = "Câu hỏi tối đa 2.000 ký tự." });
+            if (expectedAnswer is { Length: > 10000 })
+                return BadRequest(new { success = false, code = "VALIDATION", field = "expectedAnswer", message = "Đáp án mẫu tối đa 10.000 ký tự." });
+
             // Backend-owned fields: the client cannot approve or change grounding/score scale by editing JSON.
             rubricObj["status"] = "draft";
             rubricObj["grounded"] = entity.Grounded;
@@ -158,10 +165,10 @@ namespace backend_api.Controllers
                 entity.ExamQuestionSourceId = match.Id;
                 entity.QuestionText = match.QuestionText.Trim();
             }
-            else if (!string.IsNullOrWhiteSpace(dto.Question) && dto.Question.Trim().Length <= 2000)
-                entity.QuestionText = dto.Question.Trim();
-            if (!string.IsNullOrWhiteSpace(dto.ExpectedAnswer) && dto.ExpectedAnswer.Trim().Length <= 10000)
-                entity.ExpectedAnswer = dto.ExpectedAnswer.Trim();
+            else if (!string.IsNullOrEmpty(question))
+                entity.QuestionText = question;
+            if (!string.IsNullOrEmpty(expectedAnswer))
+                entity.ExpectedAnswer = expectedAnswer;
 
             var check = await module3.ValidateRubricAsync(rubricObj, entity.AssessmentContext, HttpContext.RequestAborted);
             if (!check.Ok && check.StatusCode != 422) return AiError(check, "Không kiểm tra được rubric.");
@@ -176,6 +183,11 @@ namespace backend_api.Controllers
             await _db.SaveChangesAsync();
             return Ok(new { success = true, rubric = RubricView(entity), valid = check.Body?["valid"], violations = check.Body?["violations"] });
         }
+
+        // Source-compatible entry point only: approvals must not queue older submissions.
+        [NonAction]
+        public Task<IActionResult> ApproveAiRubric(int id, IModule3Client module3, HomeworkAiGradingQueue queue)
+            => ApproveAiRubric(id, module3);
 
         [HttpPost("ai-rubrics/{id}/approve")]
         public async Task<IActionResult> ApproveAiRubric(int id, [FromServices] IModule3Client module3)
@@ -252,6 +264,11 @@ namespace backend_api.Controllers
                 _ => StatusCode(503, new { success = false, code = "AI_FAILED", message = result.Message ?? "Dịch vụ AI không chấm được bài này." })
             };
         }
+
+        // Keep earlier direct C# callers on the current authorized, snapshot-bound confirmation path.
+        [NonAction]
+        public Task<IActionResult> ConfirmFlaggedHomeworkAi(int id, ConfirmHomeworkAiDto? dto)
+            => ConfirmHomeworkAi(id, dto);
 
         /// <summary>Lecturer reviewed an AI result and confirms the AI suggestion (or overrides it).</summary>
         [HttpPost("home-submissions/{id}/confirm-ai")]

@@ -99,6 +99,34 @@ internal static class ReportRegressionTests
             }
         }
         finally { CultureInfo.CurrentCulture = original; }
+        var textFields = Attempt("SAFE-TEXT", "Final", 7);
+        textFields.StudentName = "+ ghi chu";
+        textFields.LecturerFeedback = "  - y kien, \"A\"\r\nDong 2";
+        db.Add(textFields);
+        await db.SaveChangesAsync();
+        var textRow = Rows(await controller.ExportScores(1)).Single(r => r.Length == 12 && r[1] == "SAFE-TEXT");
+        Expect(textRow[2] == "'" + textFields.StudentName && textRow[11] == "'" + textFields.LecturerFeedback &&
+            textRow[7] == "8.5", "Graphify export: text is neutralized without changing numeric cells or CSV quoting");
+        // The older attempt would pull the canonical 6 below the CLO threshold if averaged in.
+        var replacement = Attempt(" b ", "Final", 6);
+        replacement.EndTime = DateTime.UtcNow.AddDays(-1);
+        db.Add(replacement);
+        await db.SaveChangesAsync();
+        var replaced = (await Report()).GetProperty("CLO1");
+        var replacedCsv = Rows(await controller.ExportCloReport(1)).Single(r => r[0] == "CLO1");
+        Expect(replaced.GetProperty("PassRate").GetDouble() == 100 && replaced.GetProperty("PassCount").GetInt32() == 4 &&
+            replaced.GetProperty("AverageScore").GetDouble() == 6.75 && replacedCsv[3] == "4" && replacedCsv[4] == "100%",
+            "Graphify CLO: only the highest session ID counts, even with whitespace/case differences and an older timestamp");
+
+        var reopened = Attempt(" safe-text ", "Final", 9);
+        reopened.Status = "Reopened";
+        db.AddRange(Attempt("c", "PendingReview", 10), reopened);
+        await db.SaveChangesAsync();
+        var pending = (await Report()).GetProperty("CLO1");
+        var pendingCsv = Rows(await controller.ExportCloReport(1)).Single(r => r[0] == "CLO1");
+        Expect(pending.GetProperty("PassCount").GetInt32() == 2 && pending.GetProperty("PassRate").GetDouble() == 100 &&
+            pending.GetProperty("AverageScore").GetDouble() == 5.5 && pendingCsv[3] == "2" && pendingCsv[4] == "100%",
+            "Graphify CLO: pending or reopened latest session does not resurrect a superseded official score");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join(", ", failures));
     }
 }

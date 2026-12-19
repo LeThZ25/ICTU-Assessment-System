@@ -24,6 +24,11 @@ static void Check(bool condition, string description)
 }
 
 await ReportRegressionTests.RunAsync(Check);
+if (args.SequenceEqual(new[] { "--report-rubric-regression" }))
+{
+    await RubricSnapshotTests.RunAsync(Check);
+    return;
+}
 
 static string SerializeOk(IActionResult result)
 {
