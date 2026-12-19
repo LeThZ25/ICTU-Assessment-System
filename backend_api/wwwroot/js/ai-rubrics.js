@@ -216,7 +216,7 @@ async function aiRubricOpen(id) {
 }
 
 async function aiRubricDelete(id) {
-  if (!confirm('Xóa rubric này? Bài đang dùng rubric đã duyệt sẽ quay về chấm tay.')) return;
+  if (!confirm('Xóa rubric này? Các lượt đã chốt rubric vẫn giữ bản chụp của mình.')) return;
   try {
     await lcmsJson(`/api/lecturer/ai-rubrics/${id}`, { method: 'DELETE' });
     if (aiRubricCurrent?.id === id) aiRubricCloseEditor();

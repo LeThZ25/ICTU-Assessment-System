@@ -177,8 +177,13 @@ public static class SqliteSchemaVersioning
         return repaired.Count;
     }
 
-    public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false)
+    public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false) =>
+        ApplyThrough(connection, CurrentVersion, seedDevelopment);
+
+    // The smoke suite exercises the same migration chain at each supported handover boundary.
+    internal static void ApplyThrough(SqliteConnection connection, int target, bool seedDevelopment = false)
     {
+        if (target is < 7 or > CurrentVersion) throw new ArgumentOutOfRangeException(nameof(target));
         // Acquire the write lock before inspecting the ledger so concurrent startups agree
         // on which migration runs and the schema/data changes commit with its version.
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -194,7 +199,7 @@ public static class SqliteSchemaVersioning
 
         using var read = CreateCommand(connection, transaction, "SELECT COALESCE(MAX(Version), 0) FROM SchemaMigrations");
         var version = Convert.ToInt32(read.ExecuteScalar());
-        if (version > CurrentVersion)
+        if (version > target)
             throw new InvalidOperationException("SQLite database schema is newer than this application version.");
 
         if (version < 2)
@@ -332,7 +337,7 @@ public static class SqliteSchemaVersioning
             record.ExecuteNonQuery();
         }
 
-        if (version < 8)
+        if (version < 8 && target >= 8)
         {
             if (!ColumnNames(connection, transaction, "AiRubrics").Contains("ExamQuestionSourceId"))
                 Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamQuestionSourceId\" INTEGER NULL;");
@@ -342,7 +347,7 @@ public static class SqliteSchemaVersioning
             record.ExecuteNonQuery();
         }
 
-        if (version < 9)
+        if (version < 9 && target >= 9)
         {
             foreach (var (table, column) in new[]
             {

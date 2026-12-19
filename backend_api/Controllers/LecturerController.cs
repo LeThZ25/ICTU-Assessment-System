@@ -1718,6 +1718,33 @@ namespace backend_api.Controllers
             return Ok(sessions);
         }
 
+        private sealed record CloStat(string CloCode, int QuestionCount, double? AverageScore, int PassCount, double? PassRate)
+        {
+            public bool? MeetsStandard => PassRate is double rate ? rate >= 70 : null;
+        }
+
+        private static Dictionary<string, CloStat> ComputeCloStats(IEnumerable<ExamQuestion> questions, IEnumerable<ExamSession> sessions)
+        {
+            var result = new Dictionary<string, CloStat>(StringComparer.OrdinalIgnoreCase);
+            var groups = questions.GroupBy(q => q.GetContent().CloCode?.Trim().ToUpperInvariant());
+            var students = sessions.Where(s => s.Status == "Submitted" && s.GradingStatus is "Final" or "AutoGraded")
+                .GroupBy(s => s.StudentCode.Trim(), StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var group in groups)
+            {
+                if (string.IsNullOrEmpty(group.Key)) continue;
+                var ids = group.Select(q => q.QuestionId).ToHashSet();
+                var averages = students.Select(student => student.SelectMany(s => s.Answers)
+                        .Where(a => ids.Contains(a.QuestionId))
+                        .Average(a => (double?)(a.LecturerScore ?? a.Score)))
+                    .OfType<double>().ToList();
+                var passed = averages.Count(score => score >= 5);
+                result[group.Key] = new CloStat(group.Key, ids.Count,
+                    averages.Count == 0 ? null : Math.Round(averages.Average(), 2), passed,
+                    averages.Count == 0 ? null : Math.Round(100.0 * passed / averages.Count, 1));
+            }
+            return result;
+        }
+
         [HttpGet("report/{examId}")]
         public async Task<IActionResult> GetExamReport(int examId)
         {
@@ -1751,53 +1778,7 @@ namespace backend_api.Controllers
             double? minScore = gradedSessions.Count > 0 ? gradedSessions.Min(s => s.Score) : null;
             var totalCheatingEvents = sessions.Sum(s => s.Violations.Count);
 
-            // Compute CLO achievement statistics
-            var cloStats = new Dictionary<string, object>();
-            var examQuestionContent = exam.ExamQuestions
-                .Where(eq => eq.Question != null)
-                .Select(eq => new { eq.QuestionId, Content = eq.GetContent() })
-                .ToList();
-            var cloGroups = examQuestionContent
-                .Where(eq => !string.IsNullOrEmpty(eq.Content.CloCode))
-                .GroupBy(eq => eq.Content.CloCode);
-
-            foreach (var group in cloGroups)
-            {
-                var qIds = group.Select(eq => eq.QuestionId).ToHashSet();
-                var answers = gradedSessions.SelectMany(s => s.Answers).Where(a => qIds.Contains(a.QuestionId)).ToList();
-                double? cloAvg = answers.Any() ? answers.Average(a => a.LecturerScore ?? a.Score) : null;
-                double? passRate = answers.Any() ? (double)answers.Count(a => (a.LecturerScore ?? a.Score) >= 5.0) / answers.Count * 100 : null;
-
-                cloStats[group.Key] = new
-                {
-                    CloCode = group.Key,
-                    AverageScore = cloAvg.HasValue ? Math.Round(cloAvg.Value, 2) : (double?)null,
-                    PassRate = passRate.HasValue ? Math.Round(passRate.Value, 1) : (double?)null,
-                    QuestionCount = group.Count()
-                };
-            }
-
-            // Vá M4: Không bịa số CLO — nếu chưa có bài nộp, trích xuất cấu trúc CLO thực tế từ đề thi
-            if (!cloStats.Any())
-            {
-                var distinctClos = examQuestionContent
-                    .Where(eq => !string.IsNullOrEmpty(eq.Content.CloCode))
-                    .Select(eq => eq.Content.CloCode)
-                    .Distinct();
-
-                foreach (var code in distinctClos)
-                {
-                    int qCount = examQuestionContent.Count(eq => eq.Content.CloCode == code);
-                    cloStats[code] = new
-                    {
-                        CloCode = code,
-                        AverageScore = 0.0,
-                        PassRate = 0.0,
-                        QuestionCount = qCount,
-                        Status = "Chưa có dữ liệu bài nộp"
-                    };
-                }
-            }
+            var cloStats = ComputeCloStats(exam.ExamQuestions, sessions);
 
             // Course class roster analysis if assigned
             object? classRosterInfo = null;
@@ -2111,6 +2092,16 @@ namespace backend_api.Controllers
             });
         }
 
+        private static void CsvRow(System.Text.StringBuilder output, params object?[] fields)
+        {
+            static string Encode(object? field)
+            {
+                var text = Convert.ToString(field, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                return text.IndexOfAny([',', '"', '\r', '\n']) < 0 ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
+            }
+            output.AppendJoin(',', fields.Select(Encode)).Append("\r\n");
+        }
+
         [HttpGet("export-scores/{examId}")]
         public async Task<IActionResult> ExportScores(int examId)
         {
@@ -2144,12 +2135,12 @@ namespace backend_api.Controllers
             var sb = new System.Text.StringBuilder();
             sb.Append('\uFEFF'); // UTF-8 BOM for Excel
 
-            sb.AppendLine("# BẢNG ĐIỂM TỔNG HỢP HỌC PHẦN - TRƯỜNG ĐẠI HỌC CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG (ICTU)");
-            sb.AppendLine($"# Học phần: {exam.Subject?.Name} ({exam.Subject?.Code})");
-            sb.AppendLine($"# Lớp học phần: {exam.CourseClass?.ClassCode} - {exam.CourseClass?.ClassName}");
-            sb.AppendLine($"# Ca thi: {exam.Title} | Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}");
-            sb.AppendLine();
-            sb.AppendLine("STT,Mã Sinh Viên,Họ và Tên,Lớp Hành Chính,Điểm Trắc Nghiệm,Điểm Tự Luận,Điểm Lập Trình,Điểm Tổng Kết (Thang 10),Điểm Thang 4,Điểm Chữ,Trạng Thái,Đánh Giá & Phúc Khảo Giảng Viên");
+            CsvRow(sb, "# BẢNG ĐIỂM TỔNG HỢP HỌC PHẦN - TRƯỜNG ĐẠI HỌC CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG (ICTU)");
+            CsvRow(sb, $"# Học phần: {exam.Subject?.Name} ({exam.Subject?.Code})");
+            CsvRow(sb, $"# Lớp học phần: {exam.CourseClass?.ClassCode} - {exam.CourseClass?.ClassName}");
+            CsvRow(sb, $"# Ca thi: {exam.Title} | Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}");
+            CsvRow(sb);
+            CsvRow(sb, "STT,Mã Sinh Viên,Họ và Tên,Lớp Hành Chính,Điểm Trắc Nghiệm,Điểm Tự Luận,Điểm Lập Trình,Điểm Tổng Kết (Thang 10),Điểm Thang 4,Điểm Chữ,Trạng Thái,Đánh Giá & Phúc Khảo Giảng Viên".Split(','));
 
             int stt = 1;
             var sessions = exam.Sessions.Where(s => s.Status == "Submitted")
@@ -2158,7 +2149,7 @@ namespace backend_api.Controllers
             foreach (var s in sessions)
             {
                 enrollments.TryGetValue(s.StudentCode.Trim(), out var en);
-                string adminClass = en?.AdministrativeClass ?? "K20-CNTT";
+                string adminClass = en?.AdministrativeClass ?? "";
 
                 double mcqScore = 0;
                 int mcqCount = 0;
@@ -2205,12 +2196,10 @@ namespace backend_api.Controllers
                 else { gpa4 = 0.0; letter = "F"; }
 
                 string note = s.LecturerFeedback ?? s.AiFeedback ?? "";
-                note = note.Replace(",", ";").Replace("\r", "").Replace("\n", " ");
-
-                sb.AppendLine($"{stt++},{s.StudentCode},\"{s.StudentName}\",{adminClass}," +
-                    $"{(isPending ? "" : avgMcq.ToString())},{(isPending ? "" : avgEssay.ToString())},{(isPending ? "" : avgCode.ToString())}," +
-                    $"{(isPending ? "" : total.ToString())},{(isPending ? "" : gpa4.ToString())},{(isPending ? "" : letter)}," +
-                    $"{(isPending ? "Chờ chấm" : s.GradingStatus)},\"{note}\"");
+                CsvRow(sb, stt++, s.StudentCode, s.StudentName, adminClass,
+                    isPending ? null : avgMcq, isPending ? null : avgEssay, isPending ? null : avgCode,
+                    isPending ? null : total, isPending ? null : gpa4, isPending ? null : letter,
+                    isPending ? "Chờ chấm" : s.GradingStatus, note);
             }
 
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
@@ -2240,39 +2229,38 @@ namespace backend_api.Controllers
             var sb = new System.Text.StringBuilder();
             sb.Append('\uFEFF');
 
-            sb.AppendLine("# BÁO CÁO ĐÁNH GIÁ MỨC ĐỘ ĐẠT CHUẨN ĐẦU RA (CLO) - HỌC PHẦN ICTU");
-            sb.AppendLine($"# Học phần: {exam.Subject?.Name} | Ca thi: {exam.Title}");
-            sb.AppendLine($"# Lớp học phần: {exam.CourseClass?.ClassCode} - {exam.CourseClass?.ClassName}");
-            sb.AppendLine($"# Ngày kết xuất: {DateTime.Now:dd/MM/yyyy HH:mm}");
-            sb.AppendLine();
+            CsvRow(sb, "# BÁO CÁO ĐÁNH GIÁ MỨC ĐỘ ĐẠT CHUẨN ĐẦU RA (CLO) - HỌC PHẦN ICTU");
+            CsvRow(sb, $"# Học phần: {exam.Subject?.Name} | Ca thi: {exam.Title}");
+            CsvRow(sb, $"# Lớp học phần: {exam.CourseClass?.ClassCode} - {exam.CourseClass?.ClassName}");
+            CsvRow(sb, $"# Ngày kết xuất: {DateTime.Now:dd/MM/yyyy HH:mm}");
+            CsvRow(sb);
 
             var clos = new[] { "CLO1", "CLO2", "CLO3", "CLO4" };
-            var questionCloCodes = exam.ExamQuestions
-                .Where(eq => eq.Question != null)
-                .ToDictionary(eq => eq.QuestionId, eq => eq.GetContent().CloCode);
-            sb.AppendLine("Chuẩn Đầu Ra (CLO),Mô Tả Năng Lực,Tổng Số Câu Hỏi,Số Thí Sinh Đạt (>=5.0),Tỷ Lệ Đạt (%),Đánh Giá Chuẩn");
+            var stats = ComputeCloStats(exam.ExamQuestions, exam.Sessions);
+            CsvRow(sb, "Chuẩn Đầu Ra (CLO),Mô Tả Năng Lực,Tổng Số Câu Hỏi,Số Thí Sinh Đạt (>=5.0),Tỷ Lệ Đạt (%),Đánh Giá Chuẩn".Split(','));
 
-            foreach (var clo in clos)
+            foreach (var clo in clos.Union(stats.Keys))
             {
-                int qCount = questionCloCodes.Values.Count(code => string.Equals(code, clo, StringComparison.OrdinalIgnoreCase));
-                var cloScores = exam.Sessions.Where(s => s.Status == "Submitted" && s.GradingStatus != "PendingReview").Select(s =>
+                var stat = stats.GetValueOrDefault(clo);
+                string status = stat?.MeetsStandard switch
                 {
-                    var ans = s.Answers.Where(a => questionCloCodes.TryGetValue(a.QuestionId, out var code) && string.Equals(code, clo, StringComparison.OrdinalIgnoreCase)).ToList();
-                    return ans.Any() ? ans.Average(a => a.LecturerScore ?? a.Score) : (double?)null;
-                }).Where(sc => sc.HasValue).Select(sc => sc!.Value).ToList();
-
-                int passCount = cloScores.Count(sc => sc >= 5.0);
-                double passRate = cloScores.Any() ? Math.Round((double)passCount / cloScores.Count * 100, 1) : 0;
-                string status = !cloScores.Any() ? "CHỜ CHẤM" : passRate >= 70 ? "ĐẠT CHUẨN" : "CẦN CẢI THIỆN";
+                    true => "ĐẠT CHUẨN",
+                    false => "CẦN CẢI THIỆN",
+                    null => "CHỜ CHẤM"
+                };
                 string desc = clo switch
                 {
                     "CLO1" => "Nắm vững kiến thức nền tảng và nguyên lý lý thuyết",
                     "CLO2" => "Phân tích, thiết kế và tối ưu mô hình dữ liệu/thuật toán",
                     "CLO3" => "Kỹ năng lập trình thực hành, viết mã nguồn và giải quyết bài toán",
-                    _ => "Kỹ năng tổng hợp và giải thích chuyên sâu"
+                    "CLO4" => "Kỹ năng tổng hợp và giải thích chuyên sâu",
+                    _ => ""
                 };
 
-                sb.AppendLine($"{clo},\"{desc}\",{qCount},{(cloScores.Any() ? passCount.ToString() : "")},{(cloScores.Any() ? $"{passRate}%" : "")},{status}");
+                CsvRow(sb, clo, desc, stat?.QuestionCount ?? 0,
+                    stat?.PassRate == null ? null : stat.PassCount,
+                    stat?.PassRate is double rate ? FormattableString.Invariant($"{rate}%") : null,
+                    status);
             }
 
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());

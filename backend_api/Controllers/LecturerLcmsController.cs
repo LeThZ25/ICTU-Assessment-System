@@ -206,6 +206,11 @@ namespace backend_api.Controllers
         public async Task<IActionResult> ListCodeSubmissions(int id)
         {
             if (!await CanManageExamRoomSession(id)) return Forbid();
+            var captured = await _db.ExamRoomSessions.Where(s => s.Id == id)
+                .Select(s => s.GradingSnapshotJson).FirstOrDefaultAsync();
+            var grading = CodeRoomGradingSnapshot.ReadValid(captured);
+            var hasApprovedRubric = grading?.AiRubric != null;
+            var gradingMode = grading == null ? "manual" : hasApprovedRubric ? "rubric" : "preliminary";
             var submissions = await _db.CodeSubmissions.AsNoTracking()
                 .Where(s => s.ExamRoomSessionId == id)
                 .OrderByDescending(s => s.Id)
@@ -213,11 +218,8 @@ namespace backend_api.Controllers
                 {
                     s.Id, s.ExamRoomSessionId, s.StudentCode, s.OriginalFileName,
                     s.Language, s.Status, s.AiSuggestedScore, s.AiFeedback,
-                    s.Score, s.FeedbackReport, s.GradedAtUtc, s.AiCriteriaJson, s.AiFlags
+                    s.Score, s.FeedbackReport, s.GradedAtUtc, s.AiCriteriaJson, s.AiFlags, gradingMode
                 }).ToListAsync();
-            var captured = await _db.ExamRoomSessions.Where(s => s.Id == id)
-                .Select(s => s.GradingSnapshotJson).FirstOrDefaultAsync();
-            var hasApprovedRubric = AiRubricSnapshot.Read<CodeRoomGradingSnapshot>(captured)?.AiRubric != null;
             return Ok(new { success = true, hasApprovedRubric, submissions });
         }
 
@@ -382,7 +384,7 @@ namespace backend_api.Controllers
                 });
             }
 
-            var grading = AiRubricSnapshot.Read<CodeRoomGradingSnapshot>(sub.ExamRoomSession?.GradingSnapshotJson);
+            var grading = CodeRoomGradingSnapshot.ReadValid(sub.ExamRoomSession?.GradingSnapshotJson);
             if (grading == null)
                 return StatusCode(409, new { success = false, code = "NO_FROZEN_GRADING_CONTEXT",
                     message = "Ca thi cũ không còn căn cứ chấm được cố định. Vui lòng chấm thủ công." });
@@ -721,10 +723,9 @@ namespace backend_api.Controllers
                 .Select(s => new { s.Id, s.StudentCode, s.AttemptNumber, s.AnswerText,
                     s.Result, s.RawPercent, s.FailReason, s.Status, s.SubmittedAtUtc, s.LecturerNote,
                     s.GradedBy, s.AiFeedback, s.AiCriteriaJson, s.AiError, s.AiSuggestedResult, s.AiFlags,
-                    hasFrozenRubric = s.AiRubricSnapshotJson != null })
+                    hasFrozenRubric = AiRubricSnapshot.CanGrade(s.AiRubricSnapshotJson) })
                 .ToListAsync();
-            var hasApprovedRubric = submissions.Any(s => s.hasFrozenRubric) ||
-                await _db.AiRubrics.AnyAsync(r => r.HomeAssignmentId == id && r.Status == "Approved");
+            var hasApprovedRubric = submissions.Any(s => s.hasFrozenRubric);
             return Ok(new { success = true, assignmentId = id, questions = questionDetails, hasApprovedRubric, submissions });
         }
 
@@ -746,9 +747,13 @@ namespace backend_api.Controllers
             var passed = dto.CorrectPercent.Value >= submission.HomeAssignment.PassThreshold;
             var percent = dto.CorrectPercent.Value;
             var note = dto.Note?.Trim();
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             var updated = await _db.HomeSubmissions
-                .Where(s => s.Id == id && s.Result == "Pending" && s.Status == "Submitted")
+                .Where(s => s.Id == id && s.Result == "Pending" && s.Status == "Submitted" &&
+                    s.AiSuggestedResult == submission.AiSuggestedResult)
                 .ExecuteUpdateAsync(setters => setters
+                    // Manual grading publishes the lecturer's percentage, not the prior suggestion kept in the audit.
+                    .SetProperty(s => s.AiSuggestedResult, (string?)null)
                     .SetProperty(s => s.RawPercent, percent)
                     .SetProperty(s => s.Result, passed ? "Pass" : "Fail")
                     .SetProperty(s => s.FailReason, passed ? null : "BelowThreshold")
@@ -756,6 +761,9 @@ namespace backend_api.Controllers
                     .SetProperty(s => s.GradedBy, "Lecturer"));
             if (updated == 0)
                 return StatusCode(409, new { success = false, code = "ALREADY_GRADED", message = "Bài này đã được chấm hoặc thay đổi trạng thái." });
+            AddHomeworkAudit(submission, passed ? "Pass" : "Fail", percent);
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
             await _db.Entry(submission).ReloadAsync();
 
             return Ok(new { success = true, submission.Id, submission.Result,

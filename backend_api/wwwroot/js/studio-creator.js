@@ -565,8 +565,9 @@
     function toggleStudioMatrixDrawer() {
       const drawer = document.getElementById('studioMatrixDrawer');
       if (!drawer) return;
-      drawer.classList.toggle('hidden');
-      if (!drawer.classList.contains('hidden')) return loadMatrixSourceDocuments();
+      const expanded = !drawer.classList.toggle('hidden');
+      document.getElementById('btnToggleMatrix')?.setAttribute('aria-expanded', String(expanded));
+      if (expanded) return loadMatrixSourceDocuments();
     }
 
     // Reference documents for AI question generation (none selected = course information only).

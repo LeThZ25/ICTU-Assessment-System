@@ -20,6 +20,24 @@ internal sealed record AiRubricSnapshot(
         catch (JsonException) { return null; }
     }
 
+    public static bool CanGrade(string? json) => Read<AiRubricSnapshot>(json)?.GradingRubric() != null;
+
+    public JsonObject? GradingRubric()
+    {
+        if (SourceId <= 0 || string.IsNullOrWhiteSpace(QuestionText)) return null;
+        var rubric = GetRubric();
+        if (rubric?["criteria"] is not JsonArray { Count: > 0 } criteria) return null;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in criteria)
+        {
+            if (item is not JsonObject criterion || Module3Payloads.Num(criterion["max_points"]) is not > 0)
+                return null;
+            var id = Module3Payloads.Str(criterion["criterion_id"])?.Trim();
+            if (string.IsNullOrEmpty(id) || !ids.Add(id)) return null;
+        }
+        return rubric;
+    }
+
     public JsonObject? GetRubric()
     {
         try
@@ -33,7 +51,17 @@ internal sealed record AiRubricSnapshot(
 }
 
 internal sealed record CodeRoomGradingSnapshot(
-    AiRubricSnapshot? AiRubric, string Title, string Guide, bool HasGuide);
+    AiRubricSnapshot? AiRubric, string Title, string Guide, bool HasGuide)
+{
+    public static CodeRoomGradingSnapshot? ReadValid(string? json)
+    {
+        var snapshot = AiRubricSnapshot.Read<CodeRoomGradingSnapshot>(json);
+        if (snapshot == null) return null;
+        if (snapshot.AiRubric != null) return snapshot.AiRubric.GradingRubric() != null ? snapshot : null;
+        return !snapshot.HasGuide || string.IsNullOrWhiteSpace(snapshot.Title) || string.IsNullOrWhiteSpace(snapshot.Guide)
+            ? null : snapshot;
+    }
+}
 
 internal static class AiRubricSnapshots
 {

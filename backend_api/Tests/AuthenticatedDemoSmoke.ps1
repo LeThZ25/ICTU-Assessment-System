@@ -54,7 +54,7 @@ function Invoke-Api {
             $actual = [int]$response.StatusCode
             $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($actual -ne $Expected) {
-                throw "FAIL: $Method $Path expected $Expected, got $actual. Body: $text"
+                throw "FAIL: $Method $Path expected $Expected, got $actual."
             }
             $script:passCount++
             [Console]::WriteLine("PASS: $Method $Path -> $Expected")
@@ -246,6 +246,33 @@ try {
     $classes = @(Invoke-Api $student 'GET' "/api/Student/my-classes/$($fixture.accounts.studentCode)" 200)
     Assert-Value (@($classes | Where-Object { $_.courseClassId -eq $fixture.courseClassId }).Count -eq 1) 'Student sees enrolled class'
 
+    Invoke-Api $anonymous 'GET' '/' 200 | Out-Null
+    Invoke-Api $anonymous 'GET' '/admin.html' 200 | Out-Null
+    Invoke-Api $anonymous 'GET' '/student_web.html' 200 | Out-Null
+    $csvExam = Invoke-Api $lecturer 'POST' '/api/Lecturer/create-exam' 200 @{
+        subjectId = $fixture.subjectId
+        courseClassId = $fixture.courseClassId
+        title = 'H01 CSV fixture'
+        examMode = 'monitoring'
+        durationMinutes = 15
+        newQuestions = @(@{ type = 'mcq'; cloCode = 'CLO1'; questionText = 'Which number is even?'
+            optionA = '2'; optionB = '1'; optionC = '3'; optionD = '5'; correctOption = 'A' })
+    }
+    $toggle = "/api/Lecturer/exams/$($csvExam.examId)/toggle-status"
+    $opened = Invoke-Api $lecturer 'POST' $toggle 200 @{}
+    $attempt = Invoke-Api $student 'POST' '/api/Student/start-exam' 200 @{
+        examId = $csvExam.examId; studentCode = $fixture.accounts.studentCode; accessCode = $opened.accessCode
+    }
+    $qid = $attempt.questions[0].id
+    Invoke-Api $student 'POST' '/api/Student/submit-exam' 200 @{
+        sessionId = $attempt.sessionId; answers = @(@{ questionId = $qid; selectedOption = 'A' })
+    } | Out-Null
+    Invoke-Api $lecturer 'POST' '/api/Lecturer/override-score' 200 @{
+        sessionId = $attempt.sessionId; newScore = 8.5; lecturerFeedback = "Review, `"OK`"`nLine two"
+        questionScores = @(@{ questionId = $qid; score = 8.5 })
+    } | Out-Null
+    Invoke-Api $lecturer 'POST' $toggle 200 @{} | Out-Null
+
     $demoExams = @($fixture.exams)
     $regularExamOtp = $null
     foreach ($demoExam in $demoExams) {
@@ -407,7 +434,7 @@ try {
         'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($chrome -and (Get-Command node -ErrorAction SilentlyContinue)) {
-        & node (Join-Path $PSScriptRoot 'BrowserDemoSmoke.mjs') $script:baseUrl $chrome $regularExamOtp
+        $regularExamOtp | & node (Join-Path $PSScriptRoot 'BrowserDemoSmoke.mjs') $script:baseUrl $chrome -
         if ($LASTEXITCODE -ne 0) { throw "Browser demo smoke failed with exit code $LASTEXITCODE" }
         $record = Invoke-Api $lecturer 'GET' "/api/Lecturer/home-assignments/$multiQuestionAssignmentId/submissions" 200
         $submittedText = [string]$record.submissions[0].answerText

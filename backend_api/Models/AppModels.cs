@@ -420,8 +420,7 @@ namespace backend_api.Models
         [System.Text.Json.Serialization.JsonIgnore]
         public string? AiRubricSnapshotJson { get; set; } // Server-only, fixed when the submission is accepted
 
-        // AI grading (Module 3). Homework is graded PASS/FAIL. A flagged result (suspected cheating, unreadable...)
-        // is NOT final: it stays Pending with the AI suggestion until the lecturer reviews it.
+        // Homework remains Pending until lecturer review. GradedBy = "AI" is historical only.
         public string? GradedBy { get; set; } // null (not graded), "Lecturer", "AI"
         public string? AiFeedback { get; set; }
         public string? AiCriteriaJson { get; set; } // per-criterion met / reason, for the lecturer
