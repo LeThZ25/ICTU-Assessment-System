@@ -1048,6 +1048,15 @@
       </div>
       <div id="loginStepStudentForm" class="mt-6 text-left space-y-4">
         <p class="text-sm text-zinc-300 leading-relaxed">Đăng nhập bằng tài khoản trường đã được cấp quyền LCMS.</p>
+        <form id="studentPasswordForm" method="post" action="/api/auth/password-login" class="space-y-3" aria-label="Đăng nhập sinh viên bằng mật khẩu">
+          <label class="block text-sm text-zinc-300">Email tài khoản
+            <input id="studentLoginEmail" name="email" type="email" autocomplete="username" required class="block w-full mt-1 rounded-lg bg-zinc-800 border border-zinc-600 p-3 text-white">
+          </label>
+          <label class="block text-sm text-zinc-300">Mật khẩu
+            <input id="studentLoginPassword" name="password" type="password" autocomplete="current-password" required class="block w-full mt-1 rounded-lg bg-zinc-800 border border-zinc-600 p-3 text-white">
+          </label>
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-xs">Đăng nhập bằng mật khẩu</button>
+        </form>
         <a id="studentGoogleSso" href="/api/auth/sso/google?portal=student" class="block text-center w-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-bold py-3 rounded-xl text-xs transition">Đăng nhập qua Google ICTU</a>
         <a href="/api/auth/sso/microsoft" class="block text-center w-full bg-[#27272a] hover:bg-[#3f3f46] text-white font-bold py-3 rounded-xl text-xs transition">Đăng nhập qua Microsoft ICTU</a>
         <div id="demoStudentLogins" class="hidden border-t border-zinc-700 pt-4 space-y-2">
@@ -2679,7 +2688,11 @@
               ${h.gradingStatus === 'PendingReview' || h.score == null ? 'Chờ chấm' : h.score + ' / 10'}
             </span>
           </td>
-          <td class="py-3.5 px-4 text-slate-700 leading-relaxed max-w-md">${escapeHtmlText(h.lecturerFeedback || h.aiFeedback || (h.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm.' : 'Đã hoàn tất chấm điểm.'))}</td>
+          <td class="py-3.5 px-4 text-slate-700 leading-relaxed max-w-md">${escapeHtmlText(h.gradingStatus === 'PendingReview' || h.score == null
+            ? h.aiFeedback || 'Đang chờ giảng viên chấm.'
+            : h.gradingStatus === 'Final'
+              ? h.lecturerFeedback || 'Đã hoàn tất chấm điểm.'
+              : h.aiFeedback || 'Đã hoàn tất chấm điểm.')}</td>
           <td class="py-3.5 px-4 text-center">
             <span class="px-2 py-0.5 rounded text-[11px] font-bold ${h.violationsCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}">
               ${h.violationsCount > 0 ? `${h.violationsCount} cảnh báo` : '0 vi phạm'}
@@ -3167,6 +3180,35 @@
         console.warn('Không thể tải tài khoản trải nghiệm:', error);
       }
     }
+
+    document.getElementById('studentPasswordForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = event.currentTarget.querySelector('button[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      const errorBox = document.getElementById('loginGateError');
+      errorBox.classList.add('hidden');
+      try {
+        const response = await fetch('/api/auth/password-login', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: document.getElementById('studentLoginEmail').value.trim(),
+            password: document.getElementById('studentLoginPassword').value, portal: 'Student' })
+        });
+        const result = await response.json();
+        if (response.status === 429) throw new Error('Đã thử đăng nhập nhiều lần. Vui lòng đợi một phút rồi thử lại.');
+        if (!response.ok || !result.success) throw new Error(result.message || 'Không thể đăng nhập.');
+        const session = await fetch('/api/auth/session', { credentials: 'same-origin' });
+        const identity = await session.json();
+        if (!session.ok || identity.user?.role !== 'Student' || !identity.user?.studentCode)
+          throw new Error('Không xác nhận được phiên sinh viên.');
+        document.getElementById('studentLoginPassword').value = '';
+        closeAccountModal();
+        window.location.reload();
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove('hidden');
+      } finally { button.disabled = false; }
+    });
 
     async function loginDemoStudent(email) {
       const errorBox = document.getElementById('loginGateError');

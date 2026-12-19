@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "response": "{\"requested_total\":1,\"generated_total\":1,\"complete\":true,\"items\":[{\"index\":0,\"question_type\":\"multiple_choice\",\"difficulty\":\"easy\",\"requested\":1,\"generated\":1,\"status\":\"ok\"}],\"questions\":[{\"question_id\":\"df7c6093-aad5-4c8d-ab8a-721dbe5da0e2\",\"question\":\"Trong ngôn ngữ C, vòng lặp nào sau đây kiểm tra điều kiện sau khi thực hiện thân vòng lặp nên luôn được chạy ít nhất một lần?\",\"expected_answer\":\"do while. Vòng lặp do while kiểm tra điều kiện sau thân vòng lặp nên luôn chạy ít nhất một lần.\",\"difficulty\":\"easy\",\"type\":\"multiple_choice\",\"source_chunks\":[],\"options\":[\"do while\",\"while\",\"for\",\"if\"],\"correct_answer\":\"do while\",\"grounded\":false,\"matrix_item\":0}]}"
+}

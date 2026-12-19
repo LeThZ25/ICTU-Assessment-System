@@ -176,10 +176,13 @@ async function loginAsLecturer(rawEmail) {
 }
 
 function closeLoginGate() {
-  document.getElementById('loginGateOverlay').classList.add('hidden');
+  const overlay = document.getElementById('loginGateOverlay');
+  overlay.hidden = true;
+  overlay.classList.add('hidden');
 }
 
 async function openLoginModal() {
+  document.getElementById('loginGateOverlay').hidden = false;
   document.getElementById('loginGateOverlay').classList.remove('hidden');
   document.getElementById('gateReturn').hidden = !lecturerSessionActive;
   document.getElementById('loginGateError').classList.add('hidden');
@@ -209,6 +212,7 @@ async function logoutLecturer() {
     clearLecturerTabSession();
     window.location.reload();
   } catch (error) {
+    document.getElementById('loginGateOverlay').hidden = false;
     document.getElementById('loginGateOverlay').classList.remove('hidden');
     document.getElementById('gateReturn').hidden = !lecturerSessionActive;
     showGateError('Đăng xuất thất bại', error.message, { focus: true });
@@ -225,13 +229,15 @@ function applyUserSession(user) {
   document.getElementById('settingLecturerEmail').value = user.email;
   if (user.title) document.getElementById('settingLecturerTitle').value = user.title;
 
-  loadNotifications();
-  initSignalR();
-  loadClasses();
-  loadSchedule();
-  loadGroupedQuestionBank();
-  loadExams();
-  setTimeout(initStudioQuestionsIfEmpty, 300);
+  // Optional dashboard features must not block an authenticated session.
+  for (const initialize of [loadNotifications, initSignalR, loadClasses,
+    loadSchedule, loadGroupedQuestionBank, loadExams]) {
+    Promise.resolve().then(initialize).catch(error => {
+      console.error('Không thể khởi tạo dữ liệu giảng viên:', error);
+    });
+  }
+  setTimeout(() => Promise.resolve().then(initStudioQuestionsIfEmpty)
+    .catch(error => console.error('Không thể khởi tạo trình soạn:', error)), 300);
 }
 
 async function checkAuthentication() {
@@ -258,8 +264,11 @@ async function checkAuthentication() {
       rememberLecturer(user);
       clearLecturerTabSession();
     }
-    if (!lecturerSessionActive) applyUserSession(user);
+    const initializeSession = !lecturerSessionActive;
     lecturerSessionActive = true;
+    // Release the gate before initializing dashboard features.
+    if (!authError) closeLoginGate();
+    if (initializeSession) applyUserSession(user);
     if (!authError) {
       closeLoginGate();
       return;
@@ -304,6 +313,7 @@ function initializeLecturerLogin() {
       rememberLecturer(user);
       document.getElementById('lecturerLoginPassword').value = '';
       clearLecturerTabSession();
+      closeLoginGate();
       window.location.reload();
     } catch (error) {
       showGateError('Đăng nhập thất bại', error.message, { focus: true });

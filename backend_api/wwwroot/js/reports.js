@@ -381,12 +381,55 @@
       }
     }
 
+    function csvExportFilename(header, fallback) {
+      const extended = /(?:^|;)\s*filename\*=UTF-8''([^;]+)/i.exec(header)?.[1];
+      const plain = /(?:^|;)\s*filename=(?:"([^"]+)"|([^;]+))/i.exec(header);
+      let filename = (plain?.[1] || plain?.[2] || fallback).trim();
+      if (extended) {
+        try { filename = decodeURIComponent(extended.trim()); }
+        catch { /* Keep the plain filename when filename* is malformed. */ }
+      }
+      const basename = filename.replace(/[\\/]/g, '_');
+      return /\.csv$/i.test(basename) ? basename : fallback;
+    }
+
+    async function downloadExamReport(examId, endpoint, filenamePrefix) {
+      const id = Number(examId);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        alert('Chọn ca thi trước khi xuất báo cáo.');
+        return;
+      }
+      try {
+        const response = await fetch(`/api/lecturer/${endpoint}/${id}`, {
+          credentials: 'same-origin', cache: 'no-store'
+        });
+        if (!response.ok) throw new Error(`Máy chủ trả lỗi HTTP ${response.status}.`);
+        if (!/^text\/csv\b/i.test(response.headers.get('Content-Type') || '')) {
+          throw new Error('Máy chủ không trả về tệp CSV.');
+        }
+
+        const csv = await response.blob();
+        const link = document.createElement('a');
+        link.download = csvExportFilename(response.headers.get('Content-Disposition') || '', `${filenamePrefix}_${id}.csv`);
+        const url = URL.createObjectURL(csv);
+        link.href = url;
+        try {
+          document.body.append(link);
+          link.click();
+        } finally {
+          link.remove();
+          // Allow the browser to begin reading the blob before releasing it.
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        }
+      } catch (error) {
+        alert('Không thể tải báo cáo: ' + error.message);
+      }
+    }
+
     function exportExcelScores(examId) {
-      if (!Number.isSafeInteger(Number(examId)) || Number(examId) <= 0) return alert('Chọn ca thi để xuất bảng điểm.');
-      window.open(`/api/lecturer/export-scores/${Number(examId)}`, '_blank');
+      return downloadExamReport(examId, 'export-scores', 'BangDiem');
     }
 
     function exportCloReport(examId) {
-      if (!Number.isSafeInteger(Number(examId)) || Number(examId) <= 0) return alert('Chọn ca thi để xuất báo cáo CLO.');
-      window.open(`/api/lecturer/export-clo-report/${Number(examId)}`, '_blank');
+      return downloadExamReport(examId, 'export-clo-report', 'BaoCao_CLO');
     }

@@ -1,4 +1,4 @@
-// Lecturer UI for AI rubrics (Module 3): generate -> edit -> validate -> approve.
+﻿// Lecturer UI for AI rubrics (Module 3): generate -> edit -> validate -> approve.
 // Depends on lcmsJson / lcmsEscape / lcmsFillSelect from lcms-flows.js.
 let aiRubricCurrent = null;
 
@@ -16,8 +16,9 @@ function aiRubricStatus(text, kind) {
 // Refresh the AI rubric card whenever the subject of the Documents tab changes.
 const aiRubricOriginalLoadDocuments = loadRubricDocuments;
 loadRubricDocuments = async function () {
+  const refresh = aiRubricOnSubjectChanged();
   await aiRubricOriginalLoadDocuments();
-  await aiRubricOnSubjectChanged();
+  await refresh;
 };
 
 async function aiRubricOnSubjectChanged() {
@@ -32,45 +33,111 @@ async function aiRubricLoadDocs() {
   if (!subjectId) { box.textContent = 'Chọn học phần.'; return; }
   try {
     const docs = await lcmsJson(`/api/lecturer/subjects/${subjectId}/documents`);
+    if (subjectId !== aiRubricSubjectId()) return;
     const usable = docs.filter(d => d.aiReady || d.aiUploadable);
     box.innerHTML = usable.length
       ? usable.map(d => `<label class="flex items-center gap-1"><input type="checkbox" class="ai-rubric-doc" value="${Number(d.id)}">
           ${lcmsEscape(d.filename)}${d.aiReady ? '' : ' <span class="text-slate-400">(sẽ tải lên AI khi dùng)</span>'}</label>`).join('')
       : '<span class="text-slate-500">Chưa có tài liệu PDF/DOCX. Không chọn tài liệu thì rubric được tạo từ đề bài, đáp án mẫu và thông tin học phần (gắn nhãn "không bám tài liệu").</span>';
   } catch (error) {
+    if (subjectId !== aiRubricSubjectId()) return;
     box.textContent = `Không tải được tài liệu: ${error.message}`;
   }
+}
+
+let aiRubricTargetLoadSeq = 0;
+let aiRubricListLoadSeq = 0;
+let aiRubricListScope = '';
+let aiRubricSelectionSeq = 0;
+let aiRubricGenerating = false;
+
+function aiRubricSyncGenerateButton() {
+  const button = document.getElementById('aiRubricGenerateBtn');
+  if (button) button.disabled = aiRubricGenerating || Boolean(document.getElementById('aiRubricTargetSelect')?.disabled);
+}
+
+function aiRubricOnTargetChanged() {
+  ++aiRubricSelectionSeq;
+  aiRubricStatus('');
+  return aiRubricLoadList();
+}
+
+function aiRubricScope() {
+  return `${aiRubricTargetLoadSeq}:${aiRubricSelectionSeq}:${aiRubricSubjectId()}:${document.getElementById('aiRubricTargetKind')?.value}:${document.getElementById('aiRubricTargetSelect')?.value}`;
 }
 
 async function aiRubricLoadTargets() {
   const subjectId = aiRubricSubjectId();
   const target = document.getElementById('aiRubricTargetSelect');
-  if (!subjectId || !target) return;
+  const list = document.getElementById('aiRubricList');
+  if (!target) return;
+
+  const kind = document.getElementById('aiRubricTargetKind')?.value;
+  const seq = ++aiRubricTargetLoadSeq;
+  const isCurrent = () => seq === aiRubricTargetLoadSeq && subjectId === aiRubricSubjectId() &&
+    kind === document.getElementById('aiRubricTargetKind')?.value;
+  aiRubricCloseEditor();
+  if (list) list.innerHTML = '';
+  aiRubricStatus('');
+  target.innerHTML = '<option value="">-- Đang tải bài đánh giá... --</option>';
+  target.disabled = true;
+  aiRubricSyncGenerateButton();
+
+  if (!subjectId) {
+    target.innerHTML = '<option value="">-- Chọn bài đánh giá --</option>';
+    target.disabled = false;
+    aiRubricSyncGenerateButton();
+    return;
+  }
+
   try {
     let items;
-    if (document.getElementById('aiRubricTargetKind').value === 'assessment') {
+    if (kind === 'assessment') {
       const data = await lcmsJson(`/api/lecturer/subjects/${subjectId}/in-class-assessments`);
-      items = data.assessments || [];
+      const examItems = (data.exams || []).map(e => ({
+        id: `exam:${e.id}`,
+        title: `[Đề kiểm tra] ${e.title}`
+      }));
+      const assessmentItems = (data.assessments || []).map(a => ({
+        id: `assessment:${a.id}`,
+        title: `[Đánh giá lớp] ${a.title}`
+      }));
+      items = [...examItems, ...assessmentItems];
     } else {
       const classes = await lcmsJson('/api/lecturer/classes');
       const matching = classes.filter(c => Number(c.subjectId) === subjectId);
       const grouped = await Promise.all(matching.map(async c => {
         const assignments = await lcmsJson(`/api/lecturer/classes/${c.id}/home-assignments`);
-        return assignments.map(a => ({ ...a, title: `${c.classCode} · ${a.title}` }));
+        return assignments.map(a => ({ id: `home:${a.id}`, title: `${c.classCode} · ${a.title}` }));
       }));
       items = grouped.flat();
     }
+    if (!isCurrent()) return;
     lcmsFillSelect(target, items, '-- Chọn bài đánh giá --', item => item.title);
-    await aiRubricLoadList();
+    target.value = '';
   } catch (error) {
+    if (!isCurrent()) return;
+    target.innerHTML = '<option value="">-- Chọn bài đánh giá --</option>';
     aiRubricStatus(`Không tải được bài đánh giá: ${error.message}`, 'error');
+  } finally {
+    if (isCurrent()) {
+      target.disabled = false;
+      aiRubricSyncGenerateButton();
+    }
   }
 }
 
 function aiRubricTargetQuery() {
-  const id = Number(document.getElementById('aiRubricTargetSelect')?.value) || 0;
+  const select = document.getElementById('aiRubricTargetSelect');
+  const raw = select?.disabled ? '' : String(select?.value || '');
+  const [type, idStr] = raw.includes(':') ? raw.split(':') : ['', raw];
+  const id = Number(idStr) || 0;
   const kind = document.getElementById('aiRubricTargetKind')?.value;
-  return { id, key: kind === 'assessment' ? 'inClassAssessmentId' : 'homeAssignmentId' };
+  let key;
+  if (type === 'exam') key = 'examId';
+  else if (type === 'home' || kind !== 'assessment') key = 'homeAssignmentId';
+  else key = 'inClassAssessmentId';
+  return { id, key };
 }
 
 async function aiRubricLoadList() {
@@ -78,9 +145,15 @@ async function aiRubricLoadList() {
   const subjectId = aiRubricSubjectId();
   const target = aiRubricTargetQuery();
   if (!list) return;
+  const scope = aiRubricScope();
+  const seq = ++aiRubricListLoadSeq;
+  if (aiRubricListScope !== scope) aiRubricCloseEditor();
+  aiRubricListScope = scope;
+  list.innerHTML = '';
   if (!subjectId || !target.id) { list.innerHTML = ''; return; }
   try {
     const data = await lcmsJson(`/api/lecturer/ai-rubrics?subjectId=${subjectId}&${target.key}=${target.id}`);
+    if (scope !== aiRubricScope() || seq !== aiRubricListLoadSeq) return;
     const rubrics = data.rubrics || [];
     list.innerHTML = rubrics.length ? rubrics.map(r => `
       <div class="flex flex-wrap items-center justify-between gap-2 p-2 border rounded-lg ${r.status === 'Approved' ? 'border-emerald-300 bg-emerald-50/40' : ''}">
@@ -96,42 +169,49 @@ async function aiRubricLoadList() {
         </div>
       </div>`).join('') : '<p class="text-slate-500">Bài đánh giá này chưa có rubric AI.</p>';
   } catch (error) {
+    if (scope !== aiRubricScope() || seq !== aiRubricListLoadSeq) return;
     list.textContent = `Không tải được rubric: ${error.message}`;
   }
 }
 
 async function aiRubricGenerate() {
+  if (aiRubricGenerating) return;
   const subjectId = aiRubricSubjectId();
   const target = aiRubricTargetQuery();
+  const scope = aiRubricScope();
   const question = document.getElementById('aiRubricQuestion').value.trim();
   const expectedAnswer = document.getElementById('aiRubricExpected').value.trim();
   const documentIds = Array.from(document.querySelectorAll('.ai-rubric-doc:checked')).map(el => Number(el.value)).slice(0, 5);
   if (!subjectId || !target.id) { aiRubricStatus('Chọn học phần và bài đánh giá.', 'error'); return; }
   if (question.length < 5 || expectedAnswer.length < 5) { aiRubricStatus('Nhập đề bài và đáp án mẫu (ít nhất 5 ký tự).', 'error'); return; }
-  const btn = document.getElementById('aiRubricGenerateBtn');
-  btn.disabled = true;
+  aiRubricGenerating = true;
+  aiRubricSyncGenerateButton();
   aiRubricStatus('AI đang sinh rubric, có thể mất 30–90 giây (máy chủ AI có thể đang khởi động)...');
   try {
     const body = { subjectId, question, expectedAnswer, documentIds, [target.key]: target.id };
     const data = await lcmsJson('/api/lecturer/ai-rubrics/generate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     });
+    if (scope !== aiRubricScope()) return;
     aiRubricStatus('Đã sinh rubric nháp. Kiểm tra từng tiêu chí rồi bấm "Duyệt".', 'ok');
     await aiRubricLoadList();
-    aiRubricShowEditor(data.rubric, data.reviewIssues);
+    if (scope === aiRubricScope()) aiRubricShowEditor(data.rubric, data.reviewIssues);
   } catch (error) {
+    if (scope !== aiRubricScope()) return;
     aiRubricStatus(`Không sinh được rubric: ${error.message}`, 'error');
   } finally {
-    btn.disabled = false;
+    aiRubricGenerating = false;
+    aiRubricSyncGenerateButton();
   }
 }
 
 async function aiRubricOpen(id) {
+  const scope = aiRubricScope();
   try {
     const data = await lcmsJson(`/api/lecturer/ai-rubrics/${id}`);
-    aiRubricShowEditor(data.rubric);
+    if (scope === aiRubricScope()) aiRubricShowEditor(data.rubric);
   } catch (error) {
-    aiRubricStatus(error.message, 'error');
+    if (scope === aiRubricScope()) aiRubricStatus(error.message, 'error');
   }
 }
 
@@ -294,6 +374,7 @@ function aiRubricRemoveLevel(i, j) {
 
 async function aiRubricSave(approve) {
   const status = document.getElementById('aiEdStatus');
+  const scope = aiRubricScope();
   const rubric = aiRubricCollect();
   const id = aiRubricCurrent.id;
   status.textContent = approve ? 'Đang lưu và duyệt...' : 'Đang lưu và kiểm tra...';
@@ -303,6 +384,7 @@ async function aiRubricSave(approve) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rubric, question: aiRubricCurrent.questionText, expectedAnswer: aiRubricCurrent.expectedAnswer })
     });
+    if (scope !== aiRubricScope() || aiRubricCurrent?.id !== id) return;
     aiRubricCurrent = { ...saved.rubric };
     const violations = saved.violations || [];
     if (!approve || violations.length) {
@@ -314,6 +396,7 @@ async function aiRubricSave(approve) {
       return;
     }
     const approved = await lcmsJson(`/api/lecturer/ai-rubrics/${id}/approve`, { method: 'POST' });
+    if (scope !== aiRubricScope() || aiRubricCurrent?.id !== id) return;
     aiRubricCurrent = { ...approved.rubric };
     aiRubricRenderEditor();
     const st = document.getElementById('aiEdStatus');
@@ -322,6 +405,7 @@ async function aiRubricSave(approve) {
     st.className = 'text-xs self-center text-emerald-700';
     await aiRubricLoadList();
   } catch (error) {
+    if (scope !== aiRubricScope() || aiRubricCurrent?.id !== id) return;
     const st = document.getElementById('aiEdStatus');
     if (st) { st.textContent = error.message; st.className = 'text-xs self-center text-rose-700'; }
   }

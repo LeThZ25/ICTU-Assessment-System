@@ -84,7 +84,8 @@ try:
         db.execute('ALTER TABLE Users DROP COLUMN PasswordVersion')
         db.execute('ALTER TABLE Users DROP COLUMN PasswordFailedAttempts')
         db.execute('ALTER TABLE Users DROP COLUMN PasswordLockedUntilUtc')
-        db.execute('DELETE FROM SchemaMigrations WHERE Version=4')
+        # The migrator reads MAX(Version); rewind the temporary fixture to v3.
+        db.execute('DELETE FROM SchemaMigrations WHERE Version >= 4')
         db.commit()
     admin = start('Development')
     expect(login(admin, email, password), 200)
@@ -121,6 +122,31 @@ try:
     audits = expect(admin.get('/api/admin/audit'), 200)
     assert password not in str(audits) and replacement not in str(audits)
     print('PASS password reset revokes old sessions, disabled account is rejected, audit contains no credentials', flush=True)
+
+    stop()
+    admin = start('Development')
+    expect(login(admin, email, password), 200)
+    student_code = 'DTC909090901'
+    student_email = student_code.lower() + '@ictu.edu.vn'
+    fixture_password = secrets.token_urlsafe(24)
+    student_dto = {
+        'email': student_email, 'fullName': 'Password fixture student', 'role': 'Student',
+        'studentCode': student_code, 'password': fixture_password, 'isActive': True,
+    }
+    student_id = expect(admin.post('/api/admin/users', json=student_dto), 200)['id']
+    student = httpx.Client(base_url=str(admin.base_url), timeout=15)
+    clients.append(student)
+    expect(login(student, student_email, fixture_password, 'Student'), 200)
+    identity = expect(student.get('/api/auth/session'), 200)['user']
+    assert (identity['role'], identity['studentCode'], identity['signInMethod']) == (
+        'Student', student_code, 'password')
+    assert isinstance(expect(student.get(f'/api/Student/my-classes/{student_code}'), 200), list)
+    student_reset = secrets.token_urlsafe(24)
+    expect(admin.put(f'/api/admin/users/{student_id}', json={**student_dto, 'password': student_reset}), 200)
+    expect(student.get('/api/auth/session'), 401)
+    expect(login(student, student_email, student_reset, 'Student'), 200)
+    assert expect(student.get('/api/auth/session'), 200)['user']['studentCode'] == student_code
+    print('PASS Student password sign-in, class list and Admin password reset', flush=True)
 
     stop()
     admin = start('Development')

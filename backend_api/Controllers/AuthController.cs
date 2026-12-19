@@ -97,7 +97,7 @@ namespace backend_api.Controllers
         {
             if (dto == null || string.IsNullOrWhiteSpace(dto.Email) || dto.Email.Length > 254 ||
                 string.IsNullOrEmpty(dto.Password) || dto.Password.Length > 128 ||
-                dto.Portal is not ("Lecturer" or "Admin"))
+                dto.Portal is not ("Lecturer" or "Admin" or "Student"))
                 return BadRequest(new { success = false, message = "Hãy nhập email, mật khẩu và chọn đúng cổng đăng nhập." });
 
             var origin = Request.Headers.Origin.ToString();
@@ -131,13 +131,23 @@ namespace backend_api.Controllers
             if (user.Role != dto.Portal)
                 return StatusCode(403, new { success = false, message = "Tài khoản không có quyền vào cổng đã chọn." });
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
                 new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Name, user.FullName),
                 new Claim(ClaimTypes.Role, user.Role), new Claim("AuthProvider", "password"),
                 new Claim("PasswordVersion", user.PasswordVersion!)
             };
+            if (user.Role == "Student")
+            {
+                var studentCode = user.StudentCode?.Trim().ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(studentCode) || !await _db.Students.AsNoTracking()
+                        .AnyAsync(s => s.StudentCode.Trim().ToUpper() == studentCode))
+                    return StatusCode(403, new { success = false, message = "Tài khoản chưa liên kết với hồ sơ sinh viên." });
+
+                claims.Add(new Claim("StudentCode", studentCode));
+            }
+
             await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
                 new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
                 new AuthenticationProperties { IsPersistent = false });

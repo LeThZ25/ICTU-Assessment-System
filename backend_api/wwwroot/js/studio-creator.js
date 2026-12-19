@@ -139,7 +139,12 @@
       const numCode = parseInt(document.getElementById('matrixNumCode').value) || 0;
       const difficulty = document.getElementById('matrixDifficulty').value;
       const topicFocus = document.getElementById('matrixTopicFocus').value.trim();
+      const assessmentTitle = document.getElementById('examTitle')?.value.trim() || '';
+      const assessmentDescription = document.getElementById('studioHomeDescription')?.value.trim() || '';
       const documentId = document.getElementById('studioDocumentSelect')?.value || '';
+      const checkedDocIds = Array.from(document.querySelectorAll('.matrix-doc:checked'))
+        .map(input => Number(input.value))
+        .filter(n => Number.isInteger(n) && n > 0);
 
       const clos = [];
       if (document.getElementById('clo1Check')?.checked) clos.push('CLO1');
@@ -148,8 +153,11 @@
       if (document.getElementById('clo4Check')?.checked) clos.push('CLO4');
 
       const btn = document.getElementById('btnGenAI');
+      if (btn.disabled) return;
       const status = document.getElementById('matrixGenerationStatus');
+      const sourceNote = document.getElementById('matrixSourceNote');
       status.textContent = '';
+      if (sourceNote) sourceNote.textContent = '';
       if (!subjectId || numMcq + numEssay + numCode === 0) {
         status.textContent = 'Hãy chọn học phần và nhập ít nhất một câu hỏi.';
         return;
@@ -163,52 +171,23 @@
         (document.getElementById('studioDocumentSelect')?.value || '') === documentId;
 
       try {
-        const documentIds = Array.from(document.querySelectorAll('.matrix-doc:checked')).map(el => Number(el.value)).slice(0, 5);
-        const payload = {
-          subjectId,
-          courseClassId,
-          numMcq,
-          numEssay,
-          numCode,
-          difficulty,
-          documentIds,
-          topicFocus: topicFocus || null,
-          cloDistribution: clos.length ? clos.join(', ') : 'CLO1, CLO2'
-        };
-
-        const res = await fetch("/api/lecturer/generate-questions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const text = await res.text();
-        let data;
-        try { data = JSON.parse(text); } catch(err) { throw new Error(text || "Máy chủ tạo câu hỏi chưa phản hồi."); }
-        if (data.success) {
-          tempGeneratedQuestions = data.questions || [];
-          renderGeneratedQuestions(tempGeneratedQuestions);
-          const note = document.getElementById('matrixSourceNote');
-          if (note) {
-            const labels = {
-              module3_documents: 'Câu hỏi do AI sinh, bám theo tài liệu đã chọn.',
-              module3_course: 'Câu hỏi do AI sinh từ thông tin học phần (không có tài liệu): kiểm tra kỹ nội dung trước khi lưu.',
-              legacy_ai: 'Câu hỏi do AI dự phòng sinh.',
-              template: data.aiWarning || 'Dịch vụ AI không phản hồi, đây là câu hỏi mẫu nội bộ.'
-            };
-            note.textContent = labels[data.source] || '';
-            note.className = `text-xs mt-1 ${data.source === 'template' || data.source === 'module3_course' ? 'text-amber-700' : 'text-emerald-700'}`;
-          }
-        } else {
-          alert("Lỗi tạo câu hỏi: " + (data.message || "Không xác định"));
-        }
-        status.textContent = 'Đang sinh câu hỏi…';
+        status.textContent = numEssay > 0
+          ? 'AI đang tạo câu hỏi và barem riêng cho từng câu tự luận (thang 10 điểm). Có thể cần thêm thời gian để kiểm tra barem…'
+          : 'Đang kết nối AI sinh câu hỏi theo yêu cầu…';
+        const selectedDocIds = [...new Set([
+          ...(Number.isInteger(Number(documentId)) && Number(documentId) > 0 ? [Number(documentId)] : []),
+          ...checkedDocIds
+        ])].slice(0, 5);
         const res = await fetch('/api/lecturer/generate-questions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             subjectId, courseClassId, numMcq, numEssay, numCode, difficulty,
             topicFocus: topicFocus || null,
-            cloDistribution: clos.join(', '), aiDocId
+            assessmentTitle: assessmentTitle || null,
+            assessmentDescription: assessmentDescription || null,
+            cloDistribution: clos.join(', '),
+            documentIds: selectedDocIds
           })
         });
         const data = await res.json().catch(() => null);
@@ -223,8 +202,19 @@
         const preview = count < data.requested
           ? `Đã thêm ${count}/${data.requested} câu theo ma trận. Có thể bổ sung câu còn thiếu từ ngân hàng.`
           : `Đã thêm ${count} câu vào bản nháp.`;
-        status.textContent = [preview, documentId ? 'Câu hỏi sinh từ tài liệu đã chọn.' : '',
+        const groundedMsg = data.source === 'module3_documents'
+          ? 'Câu hỏi được AI sinh bám sát tài liệu đã chọn.'
+          : data.source === 'module3_course'
+            ? 'Câu hỏi được AI sinh theo học phần, tiêu đề và chủ đề trọng tâm.'
+            : '';
+        if (sourceNote && data.aiWarning) {
+          sourceNote.className = 'text-xs mt-1 text-amber-700 font-medium';
+          sourceNote.textContent = data.aiWarning;
+        }
+        status.textContent = [preview, groundedMsg,
+          data.essayRubricsCreated ? `${data.essayRubricsCreated} câu tự luận có đáp án và rubric đã kiểm tra, mỗi câu thang 10 điểm.` : '',
           templateCount ? `${templateCount} câu dùng mẫu có sẵn.` : '',
+          data.aiWarning || '',
           'Kiểm tra đáp án và barem trước khi giao bài.'].filter(Boolean).join(' ');
       } catch (err) {
         if (isCurrentScope()) status.textContent = err.message;
@@ -576,7 +566,7 @@
       const drawer = document.getElementById('studioMatrixDrawer');
       if (!drawer) return;
       drawer.classList.toggle('hidden');
-      if (!drawer.classList.contains('hidden')) loadMatrixSourceDocuments();
+      if (!drawer.classList.contains('hidden')) return loadMatrixSourceDocuments();
     }
 
     // Reference documents for AI question generation (none selected = course information only).
@@ -584,22 +574,31 @@
       const box = document.getElementById('matrixDocBox');
       const subjectId = parseInt(document.getElementById('matrixSubjectSelect')?.value);
       if (!box) return;
+      box.dataset.subjectId = '';
       if (!subjectId) { box.textContent = 'Chọn học phần trước.'; return; }
       box.textContent = 'Đang tải tài liệu...';
       try {
         const res = await fetch(`/api/lecturer/subjects/${subjectId}/documents`);
         const docs = res.ok ? await res.json() : [];
-        const usable = (Array.isArray(docs) ? docs : []).filter(d => d.aiReady || d.aiUploadable);
+        if (Number(document.getElementById('matrixSubjectSelect')?.value) !== subjectId) return;
+        box.dataset.subjectId = String(subjectId);
+        const allDocs = Array.isArray(docs) ? docs : [];
         const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
-        box.innerHTML = usable.length
-          ? usable.map(d => `<label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="matrix-doc w-3.5 h-3.5" value="${Number(d.id)}"> ${esc(d.filename)}</label>`).join('')
-          : '<span class="text-slate-500">Học phần chưa có tài liệu PDF/DOCX (tải lên ở tab Tài liệu).</span>';
+        box.innerHTML = allDocs.length
+          ? allDocs.map(d => {
+              const ok = d.extractStatus === 'Extracted' || d.aiReady;
+              const warn = ok ? '' : (d.fileExists === false
+                ? ' <span class="text-rose-600 font-medium">(Tệp cũ đã mất trên máy chủ — vào Đề cương &amp; Bài giảng bấm Xóa rồi tải lại)</span>'
+                : ' <span class="text-amber-700 font-medium">(Không có lớp chữ / PDF ảnh scan)</span>');
+              return `<label class="flex flex-wrap items-center gap-1.5 ${ok || d.aiUploadable ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}"><input type="checkbox" class="matrix-doc w-3.5 h-3.5" value="${Number(d.id)}" ${ok || d.aiUploadable ? '' : 'disabled'}> <span>${esc(d.filename)}</span>${warn}</label>`;
+            }).join('')
+          : '<span class="text-slate-500">Học phần chưa có tài liệu PDF/DOCX (tải lên ở mục Đề cương &amp; Bài giảng).</span>';
       } catch (err) {
         box.textContent = 'Không tải được tài liệu: ' + err.message;
       }
     }
 
-    function onStudioSubjectChanged(subId) {
+    async function onStudioSubjectChanged(subId) {
       const subVal = Number(subId);
       if (studioDraftSubjectId && studioDraftSubjectId !== subVal && tempGeneratedQuestions.length) {
         tempGeneratedQuestions = [];
@@ -617,7 +616,8 @@
       }
       const mSub = document.getElementById('matrixSubjectSelect');
       if (mSub) mSub.value = subId;
-      if (!document.getElementById('studioMatrixDrawer')?.classList.contains('hidden')) loadMatrixSourceDocuments();
+      await loadStudioRubricDocuments();
+      if (!document.getElementById('studioMatrixDrawer')?.classList.contains('hidden')) await loadMatrixSourceDocuments();
     }
 
     function onStudioClassChanged(classId) {

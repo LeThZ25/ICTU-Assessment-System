@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị Hệ thống LCMS · ICTU</title>
   <link rel="stylesheet" href="/css/admin.css?v=2">
-  <script src="/js/admin.js?v=password-login-4" defer></script>
+  <script src="/js/admin.js?v=password-login-5" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -96,6 +96,12 @@
             <span>Thêm tài khoản</span>
           </button>
         </div>
+        <div id="userRoleTabs" class="role-tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <button type="button" class="role-tab active" data-role="ALL">Tất cả (<span data-count="ALL">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Admin">Quản trị viên (<span data-count="Admin">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Lecturer">Giảng viên (<span data-count="Lecturer">0</span>)</button>
+          <button type="button" class="role-tab" data-role="Student">Sinh viên (<span data-count="Student">0</span>)</button>
+        </div>
         <label class="search-label" for="userSearch">Tìm theo họ tên, email hoặc mã sinh viên</label>
         <input id="userSearch" type="search" placeholder="Nhập từ khóa tìm kiếm…">
         <div class="table-scroll">
@@ -119,7 +125,7 @@
             <label>Vai trò <select id="userRole"><option value="Student">Sinh viên</option><option value="Lecturer">Giảng viên</option><option value="Admin">Quản trị viên</option></select></label>
             <label id="studentCodeField">Mã sinh viên <input id="userStudentCode" maxlength="40"></label>
             <label id="userPasswordField">Mật khẩu mới <input id="userPassword" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="userPasswordHelp"></label>
-            <p id="userPasswordHelp" class="footnote">Từ 12 đến 128 ký tự. Để trống để giữ mật khẩu hiện tại hoặc chỉ dùng Google. Đặt lại mật khẩu sẽ kết thúc các phiên đăng nhập bằng mật khẩu cũ.</p>
+            <p id="userPasswordHelp" class="footnote">Từ 12 đến 128 ký tự. Khi cập nhật, để trống nếu không đổi mật khẩu. Có thể bỏ trống khi tạo tài khoản chỉ dùng đăng nhập liên kết. Đặt lại mật khẩu sẽ kết thúc các phiên đăng nhập bằng mật khẩu cũ.</p>
             <label>Đơn vị / Lớp <input id="userDepartment" maxlength="200"></label>
             <label>Học hàm / Chức danh <input id="userTitle" maxlength="100"></label>
           </div>

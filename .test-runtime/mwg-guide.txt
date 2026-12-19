@@ -1,0 +1,2 @@
+Output (12.1 KB, 224 lines) saved to C:\Users\Admin\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{baaf7d6d-9b80-491b-a26e-c5f7a168387c}\Temp\mwg-guide-30376-1795193699330.md to prevent CLI stdout truncation.
+Read C:\Users\Admin\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{baaf7d6d-9b80-491b-a26e-c5f7a168387c}\Temp\mwg-guide-30376-1795193699330.md in full using your file-reading tool (224 lines total)—do not use cat or head.

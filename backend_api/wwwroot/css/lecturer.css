@@ -1013,3 +1013,6 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+#loginGateOverlay[hidden] {
+  display: none !important;
+}

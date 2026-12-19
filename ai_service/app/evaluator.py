@@ -1,5 +1,6 @@
 import re
 import json
+import math
 from typing import Dict, Any
 from .llm_client import query_llm
 
@@ -14,6 +15,7 @@ class SubmissionEvaluator:
         if not student_answer or len(student_answer.strip()) < 5:
             return {
                 "score": 0.0,
+                "source": "heuristic",
                 "ai_feedback": "Thí sinh chưa nhập câu trả lời hoặc câu trả lời quá ngắn.",
                 "analysis": "Không có nội dung để đánh giá."
             }
@@ -42,12 +44,14 @@ class SubmissionEvaluator:
                     clean_json = clean_json.split("```")[1].split("```")[0].strip()
                 
                 data = json.loads(clean_json)
-                if "score" in data and "ai_feedback" in data:
-                    rubric = data.get("rubric", {"concepts": 4.0, "logic": 2.0, "examples": 1.5})
+                score = data.get("score")
+                feedback = data.get("ai_feedback")
+                if (type(score) in (int, float) and math.isfinite(score) and 0 <= score <= 10 and
+                        isinstance(feedback, str) and feedback.strip()):
                     return {
-                        "score": round(float(data["score"]), 1),
-                        "rubric": rubric,
-                        "ai_feedback": data["ai_feedback"],
+                        "score": round(score, 1),
+                        "source": "ai",
+                        "ai_feedback": feedback,
                         "analysis": "Động cơ Khảo thí AI đánh giá tự động dựa trên chuẩn rubric và từ khóa trọng tâm."
                     }
             except Exception:
@@ -76,6 +80,7 @@ class SubmissionEvaluator:
 
         return {
             "score": score,
+            "source": "heuristic",
             "ai_feedback": feedback,
             "analysis": f"Khớp từ khóa: {int(match_ratio*100)}% | Độ dài: {words} từ."
         }

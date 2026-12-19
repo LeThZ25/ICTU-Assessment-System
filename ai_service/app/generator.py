@@ -11,7 +11,9 @@ class QuestionGenerator:
         subject: str, 
         num_mcq: int = 5, 
         num_essay: int = 1,
-        difficulty: str = "Medium"
+        difficulty: str = "Medium",
+        topic_focus: str = "",
+        clo_distribution: str = ""
     ) -> List[Dict[str, Any]]:
         # Retrieve context from doc
         doc = doc_store.documents.get(doc_id)
@@ -35,7 +37,9 @@ class QuestionGenerator:
         )
 
         user_prompt = f"""
-Môn: {subject}. Thang Bloom: {bloom_level}. Chuẩn đầu ra: {default_clo}.
+Môn: {subject}. Thang Bloom: {bloom_level}. Chuẩn đầu ra: {clo_distribution or default_clo}.
+Chủ đề trọng tâm: {topic_focus or subject}.
+Mỗi câu dùng một mã CLO trong danh sách và phân bố đều các CLO được yêu cầu.
 Tài liệu tham khảo: "{text_sample}"
 
 Hãy tạo đúng {num_mcq} câu trắc nghiệm (mcq) và {num_essay} câu tự luận (essay) theo mẫu JSON:
@@ -67,21 +71,20 @@ Hãy tạo đúng {num_mcq} câu trắc nghiệm (mcq) và {num_essay} câu tự
 """
         # Sufficient tokens budget to prevent truncation
         raw_response = await query_llm(user_prompt, system_prompt=system_prompt, max_tokens=2500)
-        if raw_response:
-            parsed = self._safe_parse_json(raw_response, difficulty, bloom_level, default_clo)
-            if parsed and len(parsed) >= (num_mcq + num_essay):
-                return self._normalize_questions(parsed[:num_mcq + num_essay])
-            elif parsed and len(parsed) > 0:
-                # Fill remaining with heuristic
-                remaining_mcq = max(0, num_mcq - len([q for q in parsed if q.get("type") == "mcq"]))
-                remaining_essay = max(0, num_essay - len([q for q in parsed if q.get("type") == "essay"]))
-                fallback = self._generate_heuristic_questions(chunks, subject, remaining_mcq, remaining_essay, difficulty)
-                return self._normalize_questions(parsed + fallback)
+        parsed = self._safe_parse_json(raw_response) if raw_response else []
+        valid = self._normalize_questions(parsed)
+        requested_clos = {clo.strip().upper() for clo in clo_distribution.split(",") if clo.strip()}
+        if requested_clos:
+            valid = [q for q in valid if q["clo_code"] in requested_clos]
+        mcq = [q for q in valid if q["type"] == "mcq"][:num_mcq]
+        essays = [q for q in valid if q["type"] == "essay"][:num_essay]
+        if doc_id:
+            return mcq + essays
+        fallback = self._generate_heuristic_questions(
+            chunks, subject, num_mcq - len(mcq), num_essay - len(essays), difficulty)
+        return mcq + essays + self._normalize_questions(fallback, source="bank")
 
-        # Fallback Heuristic Generator
-        return self._normalize_questions(self._generate_heuristic_questions(chunks, subject, num_mcq, num_essay, difficulty))
-
-    def _safe_parse_json(self, raw: str, difficulty: str, bloom_level: str, clo_code: str) -> List[Dict[str, Any]]:
+    def _safe_parse_json(self, raw: str) -> List[Dict[str, Any]]:
         clean = raw.strip()
         if "```json" in clean:
             clean = clean.split("```json")[1].split("```")[0].strip()
@@ -108,39 +111,42 @@ Hãy tạo đúng {num_mcq} câu trắc nghiệm (mcq) và {num_essay} câu tự
 
         return extracted
 
-    def _normalize_questions(self, questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Normalize keys to support both camelCase and snake_case for C# and Frontend."""
-        normalized = []
-        for q in questions:
-            q_type = q.get("type", "mcq")
-            opt_a = q.get("option_a") or q.get("option_A") or q.get("OptionA") or ""
-            opt_b = q.get("option_b") or q.get("option_B") or q.get("OptionB") or ""
-            opt_c = q.get("option_c") or q.get("option_C") or q.get("OptionC") or ""
-            opt_d = q.get("option_d") or q.get("option_D") or q.get("OptionD") or ""
-            correct = q.get("correct_option") or q.get("correct_Option") or q.get("CorrectOption") or "A"
+    def _normalize_questions(self, questions: List[Dict[str, Any]], source: str = "ai") -> List[Dict[str, Any]]:
+        def text(row: Dict[str, Any], *keys: str) -> str:
+            return next((row[k].strip() for k in keys if isinstance(row.get(k), str) and row[k].strip()), "")
 
-            item = {
-                "type": q_type,
-                "question": q.get("question") or q.get("QuestionText") or "",
-                "option_a": opt_a,
-                "option_b": opt_b,
-                "option_c": opt_c,
-                "option_d": opt_d,
-                # camelCase keys for C# DTO compatibility
-                "OptionA": opt_a,
-                "OptionB": opt_b,
-                "OptionC": opt_c,
-                "OptionD": opt_d,
-                "correct_option": correct.upper(),
-                "CorrectOption": correct.upper(),
-                "explanation": q.get("explanation") or q.get("Explanation") or "",
-                "key_points": q.get("key_points") or q.get("KeyPoints") or "",
-                "difficulty": q.get("difficulty") or "Medium",
-                "bloom_level": q.get("bloom_level") or "Vận dụng",
-                "clo_code": q.get("clo_code") or "CLO2",
-                "source": q.get("source", "ai")
-            }
-            normalized.append(item)
+        normalized = []
+        seen = set()
+        for row in questions:
+            if not isinstance(row, dict):
+                continue
+            kind = text(row, "type").lower()
+            question = text(row, "question", "QuestionText")
+            if kind not in ("mcq", "essay") or not question or len(question) > 10000 or question.casefold() in seen:
+                continue
+            options = [text(row, f"option_{letter.lower()}", f"option_{letter}", f"Option{letter}")
+                       for letter in "ABCD"]
+            correct = text(row, "correct_option", "correct_Option", "CorrectOption").upper()
+            key_points = text(row, "key_points", "KeyPoints")
+            if kind == "mcq" and (not all(0 < len(option) <= 2000 for option in options) or
+                                  len({option.casefold() for option in options}) != 4 or
+                                  correct not in ("A", "B", "C", "D")):
+                continue
+            if kind == "essay" and not key_points:
+                continue
+            seen.add(question.casefold())
+            normalized.append({
+                "type": kind,
+                "question": question,
+                **{f"option_{letter}": option for letter, option in zip("abcd", options)},
+                "correct_option": correct,
+                "explanation": text(row, "explanation", "Explanation"),
+                "key_points": key_points,
+                "difficulty": text(row, "difficulty") or "Medium",
+                "bloom_level": text(row, "bloom_level") or "Vận dụng",
+                "clo_code": text(row, "clo_code").upper(),
+                "source": source
+            })
         return normalized
 
     def _generate_heuristic_questions(
@@ -211,7 +217,7 @@ Hãy tạo đúng {num_mcq} câu trắc nghiệm (mcq) và {num_essay} câu tự
         ]
 
         idx = 0
-        while len(results) < num_mcq:
+        while len(results) < num_mcq and idx < len(bank_mcq):
             item = bank_mcq[idx % len(bank_mcq)]
             results.append({
                 "type": "mcq",
@@ -229,7 +235,7 @@ Hãy tạo đúng {num_mcq} câu trắc nghiệm (mcq) và {num_essay} câu tự
             })
             idx += 1
 
-        for i in range(num_essay):
+        if num_essay > 0:
             results.append({
                 "type": "essay",
                 "question": f"Phân tích vai trò của Transaction và thuộc tính ACID trong các hệ quản trị cơ sở dữ liệu quan hệ môn {subject}.",

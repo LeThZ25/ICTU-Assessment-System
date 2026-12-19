@@ -712,6 +712,15 @@ namespace student_desktop_app
 
             if (_useLegacy)
             {
+                if (!await _api.LoginStudentAsync(studentCode, studentName))
+                {
+                    lblError.ForeColor = Color.FromArgb(248, 113, 113);
+                    lblError.Text = "Không thể xác thực sinh viên với máy chủ.";
+                    btnLogin.Enabled = true;
+                    _loginBtnText = "Đăng nhập hệ thống";
+                    btnLogin.Invalidate();
+                    return;
+                }
                 var startRes = await _api.StartExamAsync(1, studentCode, studentName, "ICTU2026");
                 if (startRes != null && startRes.Success)
                 {
@@ -731,13 +740,11 @@ namespace student_desktop_app
                 return;
             }
 
-            await _api.LoginStudentAsync(studentCode, studentName);
-
             string separator = _serverUrl.Contains("?") ? "&" : "?";
-            string portalUrl = $"{_serverUrl}{separator}studentCode={Uri.EscapeDataString(studentCode)}&studentName={Uri.EscapeDataString(studentName)}&studentEmail={Uri.EscapeDataString(studentEmail)}&syncPwd={Uri.EscapeDataString(expectedPassword)}&loggedIn=1&_t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            string portalUrl = $"{_serverUrl}{separator}studentCode={Uri.EscapeDataString(studentCode)}&studentName={Uri.EscapeDataString(studentName)}&studentEmail={Uri.EscapeDataString(studentEmail)}&loggedIn=1&_t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
 
             this.Hide();
-            var kioskForm = new ExamKioskForm(portalUrl, studentCode, studentName);
+            var kioskForm = new ExamKioskForm(portalUrl);
             kioskForm.FormClosed += (s, args) => this.Close();
             kioskForm.Show();
         }

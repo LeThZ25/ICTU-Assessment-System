@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS "RubricDrafts" (
     "SubjectId" INTEGER NOT NULL,
     "InClassAssessmentId" INTEGER NULL,
     "HomeAssignmentId" INTEGER NULL,
+    "ExamId" INTEGER NULL,
     "CriteriaJson" TEXT NOT NULL,
     "QuestionsJson" TEXT NOT NULL,
     "CreatedAtUtc" TEXT NOT NULL,
@@ -305,6 +306,12 @@ CREATE TABLE IF NOT EXISTS "HomeSubmissions" (
     "Status" TEXT NOT NULL,
     "SubmittedAtUtc" TEXT NOT NULL,
     "LecturerNote" TEXT NULL,
+    "GradedBy" TEXT NULL,
+    "AiFeedback" TEXT NULL,
+    "AiCriteriaJson" TEXT NULL,
+    "AiError" TEXT NULL,
+    "AiSuggestedResult" TEXT NULL,
+    "AiFlags" TEXT NULL,
     CONSTRAINT "FK_HomeSubmissions_HomeAssignments_HomeAssignmentId" FOREIGN KEY ("HomeAssignmentId") REFERENCES "HomeAssignments" ("Id") ON DELETE CASCADE
 );
 
@@ -318,6 +325,27 @@ CREATE TABLE IF NOT EXISTS "RubricCriteria" (
     "SortOrder" INTEGER NOT NULL,
     CONSTRAINT "FK_RubricCriteria_HomeAssignments_HomeAssignmentId" FOREIGN KEY ("HomeAssignmentId") REFERENCES "HomeAssignments" ("Id"),
     CONSTRAINT "FK_RubricCriteria_InClassAssessments_InClassAssessmentId" FOREIGN KEY ("InClassAssessmentId") REFERENCES "InClassAssessments" ("Id")
+);
+
+
+CREATE TABLE IF NOT EXISTS "AiRubrics" (
+    "Id" INTEGER NOT NULL CONSTRAINT "PK_AiRubrics" PRIMARY KEY AUTOINCREMENT,
+    "SubjectId" INTEGER NOT NULL,
+    "InClassAssessmentId" INTEGER NULL,
+    "HomeAssignmentId" INTEGER NULL,
+    "ExamId" INTEGER NULL,
+    "AssessmentContext" TEXT NOT NULL,
+    "QuestionText" TEXT NOT NULL,
+    "ExpectedAnswer" TEXT NOT NULL,
+    "RubricJson" TEXT NOT NULL,
+    "Status" TEXT NOT NULL,
+    "Grounded" INTEGER NOT NULL,
+    "DocumentIdsJson" TEXT NULL,
+    "CreatedByEmail" TEXT NOT NULL,
+    "CreatedAtUtc" TEXT NOT NULL,
+    "ApprovedByEmail" TEXT NULL,
+    "ApprovedAtUtc" TEXT NULL,
+    "UpdatedAtUtc" TEXT NOT NULL
 );
 
 
