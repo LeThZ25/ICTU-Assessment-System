@@ -163,17 +163,24 @@ async function loadHomeSubmissions(assignmentId) {
            <span>AI chỉ gợi ý Đạt/Không đạt. Giảng viên duyệt từng kết quả.</span>
            <button type="button" data-home-ai-all class="px-2 py-1 bg-indigo-600 text-white rounded">Lấy gợi ý cho các lượt đủ điều kiện chưa có gợi ý</button>
          </div>` : '';
-    if (!submissions.length) { panel.innerHTML = aiBar + '<p>Chưa có sinh viên nộp bài.</p>'; bindHomeAiAll(panel, assignmentId); return; }
-    panel.innerHTML = aiBar + submissions.map(s => `
+    const rubricStatus = data.hasApprovedRubric === true
+      ? '<p>Bài tập có rubric đã duyệt. Mỗi lượt nộp vẫn dùng snapshot riêng.</p>'
+      : data.hasApprovedRubric === false ? '<p>Bài tập hiện không có rubric đã duyệt. Snapshot của lượt cũ, nếu có, vẫn được giữ nguyên.</p>' : '';
+    const historicalSuggestion = id => data.previousAiSuggestions?.[id];
+    if (!submissions.length) { panel.innerHTML = rubricStatus + '<p>Chưa có sinh viên nộp bài.</p>'; return; }
+    panel.innerHTML = rubricStatus + aiBar + submissions.map(s => `
       <div class="p-3 bg-slate-50 border rounded-lg space-y-2">
         <p class="font-semibold">${escapeScheduleHtml(s.studentCode)} · Lần ${Number(s.attemptNumber)} · ${escapeScheduleHtml(s.result)} · ${escapeScheduleHtml(s.status)}
           ${s.gradedBy === 'AI' ? '<span class="ml-1 px-1.5 py-0.5 bg-indigo-100 text-indigo-800 rounded text-[10px]">AI chấm</span>' : ''}
           ${s.gradedBy === 'Lecturer' ? '<span class="ml-1 px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px]">GV chấm</span>' : ''}</p>
         <p class="whitespace-pre-wrap max-h-36 overflow-y-auto">${escapeScheduleHtml(s.answerText || 'Không có nội dung bài làm.')}</p>
         ${s.aiError && s.result === 'Pending' ? `<p class="text-rose-700">AI chưa chấm được: ${escapeScheduleHtml(s.aiError)}</p>` : ''}
-        ${pending(s) && s.hasFrozenRubric && s.aiSuggestedResult ? `
+        ${pending(s) && s.aiFlags ? `<p class="text-amber-900"><b>Cờ cần xem lại:</b> ${escapeScheduleHtml(homeAiFlagLabels(s.aiFlags))}</p>` : ''}
+        ${historicalSuggestion(s.id) === 'Pass' || historicalSuggestion(s.id) === 'Fail'
+          ? `<p class="text-indigo-900"><b>AI từng đề xuất:</b> ${historicalSuggestion(s.id) === 'Pass' ? 'Đạt' : 'Không đạt'} (không phải kết quả chính thức).</p>` : ''}
+        ${pending(s) && s.hasFrozenRubric && ['Pass', 'Fail'].includes(s.aiSuggestedResult) ? `
           <div class="p-2 bg-amber-50 border border-amber-300 rounded space-y-1">
-            <p class="text-amber-900"><i class="fa-solid fa-flag mr-1"></i><b>Cần xem lại:</b> AI đề xuất <b>${s.aiSuggestedResult === 'Pass' ? 'Đạt' : 'Không đạt'}</b>${s.aiFlags ? ' · Cờ cần xem lại — ' + escapeScheduleHtml(homeAiFlagLabels(s.aiFlags)) : ''}</p>
+            <p class="text-amber-900"><i class="fa-solid fa-flag mr-1"></i><b>Cần xem lại:</b> AI đề xuất <b>${s.aiSuggestedResult === 'Pass' ? 'Đạt' : 'Không đạt'}</b></p>
             <div class="flex flex-wrap gap-2">
               <button type="button" data-home-confirm-ai="${Number(s.id)}" data-result="${escapeScheduleHtml(s.aiSuggestedResult || '')}" class="px-2 py-1 bg-amber-600 text-white rounded">Chốt theo AI (${s.aiSuggestedResult === 'Pass' ? 'Đạt' : 'Không đạt'})</button>
               <button type="button" data-home-confirm-ai="${Number(s.id)}" data-result="${s.aiSuggestedResult === 'Pass' ? 'Fail' : 'Pass'}" class="px-2 py-1 bg-white border rounded">Đổi thành ${s.aiSuggestedResult === 'Pass' ? 'Không đạt' : 'Đạt'}</button>

@@ -1727,13 +1727,17 @@ namespace backend_api.Controllers
         {
             var result = new Dictionary<string, CloStat>(StringComparer.OrdinalIgnoreCase);
             var groups = questions.GroupBy(q => q.GetContent().CloCode?.Trim().ToUpperInvariant());
-            var students = sessions.Where(s => s.Status == "Submitted" && s.GradingStatus is "Final" or "AutoGraded")
-                .GroupBy(s => s.StudentCode.Trim(), StringComparer.OrdinalIgnoreCase).ToList();
+            // Match StartExam: the highest session ID for this exam/student is authoritative.
+            // Select it before checking grading status; a superseded score must not reappear while grading is pending.
+            var officialSessions = sessions.GroupBy(s => s.StudentCode.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.MaxBy(s => s.Id)!)
+                .Where(s => s.Status == "Submitted" && s.GradingStatus is "Final" or "AutoGraded")
+                .ToList();
             foreach (var group in groups)
             {
                 if (string.IsNullOrEmpty(group.Key)) continue;
                 var ids = group.Select(q => q.QuestionId).ToHashSet();
-                var averages = students.Select(student => student.SelectMany(s => s.Answers)
+                var averages = officialSessions.Select(session => session.Answers
                         .Where(a => ids.Contains(a.QuestionId))
                         .Average(a => (double?)(a.LecturerScore ?? a.Score)))
                     .OfType<double>().ToList();
@@ -1762,15 +1766,17 @@ namespace backend_api.Controllers
             if (exam == null) 
                 return NotFound(new { success = false, message = "Đề thi không tồn tại." });
 
-            var sessions = await _db.ExamSessions
+            var examSessions = await _db.ExamSessions
                 .AsNoTracking()
                 .AsSplitQuery()
-                .Where(s => s.ExamId == examId && s.Status == "Submitted")
+                .Where(s => s.ExamId == examId)
                 .Include(s => s.Violations)
                 .Include(s => s.Answers)
                 .ThenInclude(a => a.Question)
                 .ToListAsync();
 
+            // Other dashboard metrics retain their existing submitted-session scope.
+            var sessions = examSessions.Where(s => s.Status == "Submitted").ToList();
             var totalStudents = sessions.Count;
             var gradedSessions = sessions.Where(s => s.GradingStatus != "PendingReview").ToList();
             double? avgScore = gradedSessions.Count > 0 ? gradedSessions.Average(s => s.Score) : null;
@@ -1778,7 +1784,7 @@ namespace backend_api.Controllers
             double? minScore = gradedSessions.Count > 0 ? gradedSessions.Min(s => s.Score) : null;
             var totalCheatingEvents = sessions.Sum(s => s.Violations.Count);
 
-            var cloStats = ComputeCloStats(exam.ExamQuestions, sessions);
+            var cloStats = ComputeCloStats(exam.ExamQuestions, examSessions);
 
             // Course class roster analysis if assigned
             object? classRosterInfo = null;
@@ -2097,7 +2103,24 @@ namespace backend_api.Controllers
             static string Encode(object? field)
             {
                 var text = Convert.ToString(field, System.Globalization.CultureInfo.InvariantCulture) ?? "";
-                return text.IndexOfAny([',', '"', '\r', '\n']) < 0 ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
+                var neutralized = false;
+                if (field is string && text.Length > 0)
+                {
+                    var start = 0;
+                    while (start < text.Length && (char.IsWhiteSpace(text[start]) ||
+                        char.IsControl(text[start]) || char.GetUnicodeCategory(text[start]) == System.Globalization.UnicodeCategory.Format))
+                        start++;
+
+                    // Spreadsheet text and numeric report cells have different export rules.
+                    if (text[0] is '\t' or '\r' or '\n' ||
+                        (start < text.Length && text[start] is '=' or '+' or '-' or '@' or '＝' or '＋' or '－' or '＠'))
+                    {
+                        text = "'" + text;
+                        neutralized = true;
+                    }
+                }
+                return !neutralized && text.IndexOfAny([',', '"', '\r', '\n']) < 0
+                    ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
             }
             output.AppendJoin(',', fields.Select(Encode)).Append("\r\n");
         }

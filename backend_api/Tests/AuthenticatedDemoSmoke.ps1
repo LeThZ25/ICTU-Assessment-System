@@ -165,6 +165,11 @@ try {
     $studentSession = Invoke-Api $student 'GET' '/api/Auth/session' 200
     Assert-Value ($studentSession.user.studentCode -eq $fixture.accounts.studentCode) 'Student cookie binds student identity'
 
+    # The retained C# signatures must not add or shadow MVC actions.
+    $missingRubric = Invoke-Api $lecturer 'POST' '/api/Lecturer/ai-rubrics/2147483647/approve' 404 @{}
+    $missingAttempt = Invoke-Api $lecturer 'POST' '/api/Lecturer/home-submissions/2147483647/confirm-ai' 404 @{ result = 'Pass' }
+    Assert-Value ($missingRubric.code -eq 'NOT_FOUND' -and $missingAttempt.code -eq 'NOT_FOUND') 'Rubric and confirmation routes reach the original authorized actions'
+
     # T03: exercise all three roles, wrong-role login, revocation and session renewal.
     Invoke-Api $anonymous 'GET' '/api/admin/users' 401 | Out-Null
     Invoke-Api $lecturer 'GET' '/api/admin/users' 403 | Out-Null
@@ -609,9 +614,15 @@ finally {
     $env:LOCALAPPDATA = $previousLocalAppData
     $env:ICTU_HTTP_SMOKE = $previousSmokeMode
     $env:Database__Path = $previousDbPath
-    if (Test-Path $runtime) {
+    if (Test-Path -LiteralPath $runtime) {
+        $resolvedRuntime = (Resolve-Path -LiteralPath $runtime).Path
+        $scriptRoot = (Resolve-Path -LiteralPath $PSScriptRoot).Path
+        if (-not [string]::Equals((Split-Path -Parent $resolvedRuntime), $scriptRoot, [StringComparison]::OrdinalIgnoreCase) -or
+            (Split-Path -Leaf $resolvedRuntime) -notmatch '^\.authenticated-smoke-[0-9a-f]{32}$') {
+            throw 'Refusing to remove a directory outside the temporary smoke-test scope.'
+        }
         for ($retry = 0; $retry -lt 5; $retry++) {
-            try { Remove-Item -LiteralPath $runtime -Recurse -Force -ErrorAction Stop; break }
+            try { Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force -ErrorAction Stop; break }
             catch {
                 if ($retry -eq 4) { Write-Warning "Temporary test directory remains at $runtime" }
                 else { Start-Sleep -Milliseconds 300 }

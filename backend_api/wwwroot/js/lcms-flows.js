@@ -545,12 +545,18 @@ async function loadLcmsCodeSubmissions() {
     const data = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/code-submissions`);
     if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
     const submissions = data.submissions || [];
-    if (!submissions.length) { list.textContent = 'Ca thi này chưa có bài lập trình được nộp.'; return; }
+    const roomRubric = {
+      rubric: 'Phòng dùng rubric AI đã duyệt và được cố định khi phát hành.',
+      preliminary: 'Phòng không có rubric AI trong snapshot; AI chỉ hỗ trợ nhận xét sơ bộ.',
+      manual: 'Phòng không có căn cứ chấm AI hợp lệ; cần chấm thủ công.'
+    };
+    const roomStatus = roomRubric[data.gradingMode] || '';
+    if (!submissions.length) { list.textContent = [roomStatus, 'Ca thi này chưa có bài lập trình được nộp.'].filter(Boolean).join(' '); return; }
     const guidance = {
       rubric: 'Gợi ý theo rubric đã chốt khi phát hành phòng. Giảng viên duyệt điểm.',
       preliminary: 'Nhận xét sơ bộ theo yêu cầu đã lưu của phòng. Giảng viên duyệt điểm.'
     };
-    list.innerHTML = submissions.map(s => `
+    list.innerHTML = (roomStatus ? `<p class="text-slate-700">${roomStatus}</p>` : '') + submissions.map(s => `
       <div class="p-3 border rounded-lg space-y-2" data-code-submission="${Number(s.id)}">
         <div class="font-semibold text-slate-800">${lcmsEscape(s.studentCode)} · ${lcmsEscape(s.originalFileName)} · ${lcmsEscape(s.language)}</div>
         <div>Trạng thái: ${lcmsEscape(s.status)} · Điểm giảng viên: ${s.score == null ? 'Chờ chấm' : `${Number(s.score)}/10`}</div>
