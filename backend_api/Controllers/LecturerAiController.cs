@@ -217,15 +217,8 @@ namespace backend_api.Controllers
             entity.UpdatedAtUtc = now;
             await _db.SaveChangesAsync();
 
-            var queued = 0;
-            if (entity.HomeAssignmentId.HasValue)
-            {
-                var pending = await _db.HomeSubmissions.AsNoTracking()
-                    .Where(s => s.HomeAssignmentId == entity.HomeAssignmentId && s.Result == "Pending" && s.Status == "Submitted")
-                    .Select(s => s.Id).ToListAsync();
-                queued = pending.Count(queue.Enqueue);
-            }
-            return Ok(new { success = true, message = "Đã duyệt rubric.", rubric = RubricView(entity), queuedSubmissions = queued });
+            // New approvals only affect future attempts; never apply a new rubric to an existing submission.
+            return Ok(new { success = true, message = "Đã duyệt rubric.", rubric = RubricView(entity), queuedSubmissions = 0 });
         }
 
         [HttpDelete("ai-rubrics/{id}")]
@@ -255,7 +248,7 @@ namespace backend_api.Controllers
             {
                 HomeworkAiOutcome.Graded => Ok(new { success = true, result = result.Result, gradedBy = "AI" }),
                 HomeworkAiOutcome.NeedsReview => Ok(new { success = true, result = "Pending", aiSuggestedResult = result.Result, flags = result.Message, message = "AI đã chấm nhưng bài bị gắn cờ, cần giảng viên xem lại." }),
-                HomeworkAiOutcome.NoApprovedRubric => StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Bài tập chưa có rubric AI đã duyệt." }),
+                HomeworkAiOutcome.NoApprovedRubric => StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Lượt nộp này không có rubric AI được cố định. Vui lòng chấm thủ công." }),
                 HomeworkAiOutcome.NotPending => StatusCode(409, new { success = false, code = "ALREADY_GRADED", message = "Bài này không ở trạng thái chờ chấm." }),
                 HomeworkAiOutcome.NotFound => NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy bài nộp." }),
                 _ => StatusCode(503, new { success = false, code = "AI_FAILED", message = result.Message ?? "Dịch vụ AI không chấm được bài này." })
@@ -295,12 +288,12 @@ namespace backend_api.Controllers
             var assignment = await _db.HomeAssignments.FindAsync(id);
             if (assignment == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy bài tập." });
             if (!await CanManageClass(assignment.CourseClassId)) return Forbid();
-            if (await HomeworkAiGrader.ApprovedRubricForAssignmentAsync(_db, id) == null)
-                return StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Bài tập chưa có rubric AI đã duyệt." });
-
             var ids = await _db.HomeSubmissions.AsNoTracking()
-                .Where(s => s.HomeAssignmentId == id && s.Result == "Pending" && s.Status == "Submitted")
+                .Where(s => s.HomeAssignmentId == id && s.Result == "Pending" && s.Status == "Submitted" &&
+                    s.AiRubricSnapshotJson != null)
                 .Select(s => s.Id).ToListAsync();
+            if (ids.Count == 0)
+                return StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Không có lượt chờ chấm nào đã được cố định rubric AI." });
             // Clear old failures so the background worker retries them.
             await _db.HomeSubmissions.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(set => set.SetProperty(s => s.AiError, (string?)null));
             var queued = ids.Count(queue.Enqueue);
@@ -309,19 +302,13 @@ namespace backend_api.Controllers
 
         // ------------------------------------------------------------------ in-class (code) AI grading with rubric
 
-        /// <summary>
-        /// Rubric-based suggestion for an in-class code submission. Returns null when the assessment has no approved
-        /// AI rubric (the caller then uses the legacy evaluation path).
-        /// </summary>
-        private async Task<IActionResult?> TryGradeCodeWithAiRubricAsync(CodeSubmission sub, InClassAssessment? assessment,
+        /// <summary>Use the rubric version frozen at room publication, never the live assessment rubric.</summary>
+        private async Task<IActionResult> GradeCodeWithAiRubricAsync(CodeSubmission sub, AiRubricSnapshot rubric,
             string studentSource, IModule3Client module3)
         {
-            if (assessment == null) return null;
-            var rubric = await _db.AiRubrics.AsNoTracking()
-                .Where(r => r.InClassAssessmentId == assessment.Id && r.Status == "Approved")
-                .OrderByDescending(r => r.ApprovedAtUtc).FirstOrDefaultAsync();
-            if (rubric == null || JsonNode.Parse(rubric.RubricJson) is not JsonObject rubricObj) return null;
-            rubricObj["status"] = "approved";
+            if (rubric.GetRubric() is not { } rubricObj)
+                return StatusCode(409, new { success = false, code = "NO_FROZEN_GRADING_CONTEXT",
+                    message = "Bản rubric của ca thi không hợp lệ. Vui lòng chấm thủ công." });
 
             var source = studentSource.Length > HomeworkAiGrader.MaxAnswerChars
                 ? studentSource[..HomeworkAiGrader.MaxAnswerChars] : studentSource;

@@ -140,8 +140,6 @@ namespace backend_api.Controllers
                 .ThenInclude(c => c!.Enrollments)
                 .Include(e => e.CourseClass)
                 .ThenInclude(c => c!.Subject)
-                .Include(e => e.ExamQuestions)
-                .ThenInclude(eq => eq.Question)
                 .FirstOrDefaultAsync(e => e.Id == dto.ExamId);
 
             if (exam == null)
@@ -256,6 +254,8 @@ namespace backend_api.Controllers
                 DateTime.UtcNow > session.StartTime.AddMinutes(exam.DurationMinutes).AddSeconds(60))
                 return StatusCode(409, new { success = false, code = "SESSION_EXPIRED", message = "Phiên thi đã hết hạn." });
 
+            var assignedQuestions = await _db.ExamQuestions.AsNoTracking().Include(eq => eq.Question)
+                .Where(eq => eq.ExamId == exam.Id).OrderBy(eq => eq.Id).ToListAsync();
             if (session == null)
             {
                 session = new ExamSession
@@ -264,7 +264,8 @@ namespace backend_api.Controllers
                     StudentCode = dto.StudentCode,
                     StudentName = User.FindFirstValue(ClaimTypes.Name) ?? dto.StudentCode,
                     StartTime = DateTime.UtcNow,
-                    Status = "InExam"
+                    Status = "InExam",
+                    AiRubricSnapshotJson = await AiRubricSnapshots.CaptureExamAsync(_db, exam, assignedQuestions)
                 };
                 _db.ExamSessions.Add(session);
                 await _db.SaveChangesAsync();
@@ -273,7 +274,7 @@ namespace backend_api.Controllers
             await startTransaction.CommitAsync();
 
             // Return question list without correct answers
-            var questions = exam.ExamQuestions.OrderBy(eq => eq.Id).Select(eq =>
+            var questions = assignedQuestions.Select(eq =>
             {
                 var q = eq.GetContent();
                 return new
@@ -387,14 +388,10 @@ namespace backend_api.Controllers
             var suppliedAnswers = answersList.ToDictionary(a => a.QuestionId);
             var gradedAnswers = new List<ExamAnswer>();
             bool needsReview = false;
-            var rootExamId = session.Exam?.ParentExamId ?? session.ExamId;
-            var approvedRubrics = module3 == null ? new List<AiRubric>() : await _db.AiRubrics.AsNoTracking()
-                .Where(r => (r.ExamId == rootExamId || r.ExamId == session.ExamId) &&
-                    r.ExamQuestionSourceId.HasValue && permittedQuestionIds.Contains(r.ExamQuestionSourceId.Value) &&
-                    r.Status == "Approved")
-                .OrderByDescending(r => r.ExamId == session.ExamId).ThenByDescending(r => r.ApprovedAtUtc)
-                .ThenByDescending(r => r.Id).ToListAsync();
-            var rubricsByQuestion = approvedRubrics.ToLookup(r => r.ExamQuestionSourceId!.Value);
+            // Never reselect a live rubric at submission time; the join transaction fixed the grading input.
+            var pinnedRubrics = AiRubricSnapshot.Read<List<AiRubricSnapshot>>(session.AiRubricSnapshotJson) ?? [];
+            var rubricsByQuestion = pinnedRubrics.Where(r => r?.QuestionId.HasValue == true)
+                .ToLookup(r => r.QuestionId!.Value);
 
             double totalMcqScore = 0;
             int totalMcqQuestions = 0;
@@ -405,7 +402,9 @@ namespace backend_api.Controllers
             {
                 if (!questions.TryGetValue(questionId, out var q))
                     continue;
-                var approvedQuestionRubric = rubricsByQuestion[questionId].FirstOrDefault(r =>
+                var questionRubrics = rubricsByQuestion[questionId];
+                var approvedQuestionRubric = questionRubrics.FirstOrDefault(r =>
+                    !string.IsNullOrWhiteSpace(r.QuestionText) &&
                     r.QuestionText.ReplaceLineEndings("\n").Trim() == q.QuestionText.ReplaceLineEndings("\n").Trim());
                 if (!suppliedAnswers.TryGetValue(questionId, out var ans))
                     ans = new AnswerSubmissionDto { QuestionId = questionId };
@@ -469,6 +468,11 @@ namespace backend_api.Controllers
                         {
                             examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
                             examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
+                        }
+                        else if (questionRubrics.Any())
+                        {
+                            // Never replace a frozen analytic rubric with a different grading guide on provider failure.
+                            examAnswer.AiFeedback = "AI chưa chấm được theo rubric đã cố định; chờ giảng viên chấm.";
                         }
                         else
                         {
@@ -667,13 +671,11 @@ namespace backend_api.Controllers
         }
 
         private async Task<(double Score, string Feedback)?> TrySuggestExamScoreWithAiRubricAsync(
-            AiRubric rubric, Question question, string answerText, int sessionId, IModule3Client module3)
+            AiRubricSnapshot rubric, Question question, string answerText, int sessionId, IModule3Client module3)
         {
             try
             {
-                if (System.Text.Json.Nodes.JsonNode.Parse(rubric.RubricJson) is not System.Text.Json.Nodes.JsonObject rubricObj)
-                    return null;
-                rubricObj["status"] = "approved";
+                if (rubric.GetRubric() is not { } rubricObj) return null;
                 var trimmedAnswer = answerText.Length > HomeworkAiGrader.MaxAnswerChars
                     ? answerText[..HomeworkAiGrader.MaxAnswerChars]
                     : answerText;

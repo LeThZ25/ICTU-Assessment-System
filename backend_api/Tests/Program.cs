@@ -265,7 +265,8 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     db.ExamRoomSessions.Add(new ExamRoomSession
     {
         Id = 1701, CourseClassId = 101, InClassAssessmentId = 1601,
-        SessionOtp = "123456", OtpExpiresAtUtc = DateTime.UtcNow.AddHours(1), Status = "Closed"
+        SessionOtp = "123456", OtpExpiresAtUtc = DateTime.UtcNow.AddHours(1), Status = "Closed",
+        GradingSnapshotJson = JsonSerializer.Serialize(new { Title = "Coding exercise", Guide = "Explain the solution.", HasGuide = true })
     });
     db.CodeSubmissions.Add(new CodeSubmission
     {
@@ -1744,15 +1745,6 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     Check(await db.AiRubrics.CountAsync(r => r.ExamId == exam.Id && r.Status == "Approved" &&
         r.ExamQuestionSourceId.HasValue) == 2, "Graphify: approving a rubric does not unapprove a different question's rubric");
     db.Students.Add(new Student { StudentCode = "DTC500", FullName = "Nguyen V5" });
-    var examSession = new ExamSession
-    {
-        ExamId = exam.Id,
-        StudentCode = "DTC500",
-        StudentName = "Nguyen V5",
-        StartTime = DateTime.UtcNow.AddMinutes(-5),
-        Status = "InExam"
-    };
-    db.ExamSessions.Add(examSession);
     await db.SaveChangesAsync();
 
     var stuCtrl = new StudentController(db, null!, null!)
@@ -1766,6 +1758,34 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
             }
         }
     };
+    var startDto = new StartExamDto { ExamId = exam.Id, StudentCode = "DTC500", AccessCode = exam.AccessCode };
+    var started = SerializeOk(await stuCtrl.StartExam(startDto));
+    var examSession = await db.ExamSessions.SingleAsync(s => s.ExamId == exam.Id && s.StudentCode == "DTC500");
+    var pinnedJson = examSession.AiRubricSnapshotJson;
+    var originalEssayKey = savedAiRubric.ExpectedAnswer;
+    using (var lateDraft = JsonDocument.Parse(SerializeOk(await lcms.GenerateRubricQuestions(new GenerateRubricDto
+    {
+        SubjectId = subj.Id, ExamId = exam.Id, DocumentId = rubricDoc.Id,
+        Criteria = [new RubricCriterionInputDto { Title = "Late criterion", Points = 10 }]
+    }, rubricCache))))
+    {
+        var lateId = lateDraft.RootElement.GetProperty("draftId").GetString()!;
+        var countBeforeApprove = await db.ExamQuestions.CountAsync(x => x.ExamId == exam.Id);
+        Check(HasStatus(await lcms.ApproveRubricDraft(new ApproveRubricDraftDto { DraftId = lateId }, rubricCache), 409) &&
+              await db.ExamQuestions.CountAsync(x => x.ExamId == exam.Id) == countBeforeApprove &&
+              !await db.RubricDrafts.AnyAsync(x => x.Id == lateId && x.ConsumedAtUtc.HasValue),
+            "H01: cannot add draft questions to an exam with an existing attempt");
+    }
+    Check(pinnedJson != null && JsonDocument.Parse(pinnedJson).RootElement.EnumerateArray().Any(r =>
+        r.GetProperty("ExpectedAnswer").GetString() == originalEssayKey) &&
+        !started.Contains("ExpectedAnswer") && !started.Contains("RubricJson"),
+        "H01: exam join pins rubric without sending its payload to the student");
+    var codeLiveRubric = await db.AiRubrics.SingleAsync(r => r.ExamQuestionSourceId == codeQuestion.Id && r.Status == "Approved");
+    savedAiRubric.ExpectedAnswer = "NEW LIVE ANSWER MUST NOT AFFECT EXISTING SESSION";
+    db.AiRubrics.Remove(codeLiveRubric);
+    await db.SaveChangesAsync();
+    SerializeOk(await stuCtrl.StartExam(startDto));
+    Check(examSession.AiRubricSnapshotJson == pinnedJson, "H01: resume retains the original rubric after update or deletion");
     SerializeOk(await stuCtrl.SubmitExam(new SubmitExamDto
     {
         SessionId = examSession.Id,
@@ -1781,7 +1801,7 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         gradedSessionAnswers.Single(a => a.QuestionId == essayQuestion.Id).AiSuggestedScore == 8.5 &&
         gradedSessionAnswers.Single(a => a.QuestionId == codeQuestion.Id).AiSuggestedScore == 6 &&
         gradedSessionAnswers.Single(a => a.QuestionId != essayQuestion.Id && a.QuestionId != codeQuestion.Id).AiSuggestedScore == null &&
-        gradeCalls.Count == 2 && gradeCalls.Contains((essayQuestion.QuestionText, savedAiRubric.ExpectedAnswer, "typed")) &&
+        gradeCalls.Count == 2 && gradeCalls.Contains((essayQuestion.QuestionText, originalEssayKey, "typed")) &&
         gradeCalls.Contains((codeQuestion.QuestionText, "Return the collection count.", "code")) && examSession.Score == 0,
         "Graphify: essay/code send their own frozen prompts and rubric, without leaking suggested points into totals");
 
@@ -1813,6 +1833,23 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
             item.GetProperty("LecturerFeedback").GetString() == "Official lecturer feedback fixture",
             "UAT-GRD-03: Student history returns the published score and official lecturer feedback");
     }
+    SerializeOk(await lcms.ReopenSession(examSession.Id));
+    SerializeOk(await stuCtrl.StartExam(startDto));
+    Check(examSession.AiRubricSnapshotJson == pinnedJson, "H01: lecturer reopen retains the original rubric version");
+    m3Stub.GradeRespond = _ => Module3Result.Fail(503, "AI_UNAVAILABLE", "Synthetic rubric service outage");
+    var differentGuideClient = new StudentController(db, new ExamTestAiClient(), null!)
+    {
+        ControllerContext = stuCtrl.ControllerContext
+    };
+    SerializeOk(await differentGuideClient.SubmitExam(new SubmitExamDto
+    {
+        SessionId = examSession.Id,
+        Answers = [new AnswerSubmissionDto { QuestionId = essayQuestion.Id, EssayAnswer = "Fixture during rubric outage" }]
+    }, m3Stub));
+    var outageAnswer = await db.ExamAnswers.AsNoTracking().SingleAsync(a =>
+        a.ExamSessionId == examSession.Id && a.QuestionId == essayQuestion.Id);
+    Check(outageAnswer.AiSuggestedScore == null && outageAnswer.GradingStatus == "PendingReview",
+        "H01: rubric service outage never switches a pinned essay to a different scoring guide");
 }
 
 // Exercise the exact v7 -> v8 upgrade on a disposable SQLite snapshot, retaining an old approved rubric.
@@ -1826,7 +1863,7 @@ using (var upgraded = new SqliteConnection("Data Source=:memory:"))
     {
         cmd.CommandText = """
             ALTER TABLE AiRubrics DROP COLUMN ExamQuestionSourceId;
-            DELETE FROM SchemaMigrations WHERE Version = 8;
+            DELETE FROM SchemaMigrations WHERE Version >= 8;
             INSERT INTO AiRubrics (SubjectId, ExamId, AssessmentContext, QuestionText, ExpectedAnswer,
                 RubricJson, Status, Grounded, CreatedByEmail, CreatedAtUtc, UpdatedAtUtc)
             VALUES (1, 7, 'in_class', 'Legacy synthetic prompt', 'Legacy key',
@@ -1843,11 +1880,12 @@ using (var upgraded = new SqliteConnection("Data Source=:memory:"))
         FROM AiRubrics WHERE QuestionText = 'Legacy synthetic prompt';
         """;
     using var data = read.ExecuteReader();
-    Check(data.Read() && data.GetInt32(0) == 8 && data.GetInt32(1) == 7 &&
+    Check(data.Read() && data.GetInt32(0) == SqliteSchemaVersioning.CurrentVersion && data.GetInt32(1) == 7 &&
           data.GetString(2) == "Legacy synthetic prompt" && data.GetString(3) == "Approved" && data.IsDBNull(4) &&
           !data.Read(), "Graphify: upgrade of a v7 SQLite backup preserves legacy rubric and never guesses its question binding");
 }
 
+await RubricSnapshotTests.RunAsync(Check);
 Console.WriteLine("All stage 6 index checks and stage 7 LCMS flow checks passed.");
 
 sealed class SmokeEnvironment(string name) : IWebHostEnvironment

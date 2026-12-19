@@ -596,7 +596,8 @@ namespace backend_api.Controllers
                 RawPercent = 0,
                 AnswerText = answerText,
                 Status = "Submitted",
-                SubmittedAtUtc = now
+                SubmittedAtUtc = now,
+                AiRubricSnapshotJson = await AiRubricSnapshots.CaptureHomeworkAsync(_db, id)
             };
 
             _db.HomeSubmissions.Add(newSub);
@@ -611,8 +612,7 @@ namespace backend_api.Controllers
             }
 
             // Homework with an approved AI rubric is graded automatically (PASS/FAIL) in the background.
-            var aiGrading = await _db.AiRubrics.AnyAsync(r => r.HomeAssignmentId == id && r.Status == "Approved") &&
-                            aiQueue.Enqueue(newSub.Id);
+            var aiGrading = newSub.AiRubricSnapshotJson != null && aiQueue.Enqueue(newSub.Id);
 
             return Ok(new
             {

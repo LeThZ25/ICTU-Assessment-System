@@ -6,7 +6,7 @@ namespace backend_api.Data;
 
 public static class SqliteSchemaVersioning
 {
-    public const int CurrentVersion = 8;
+    public const int CurrentVersion = 9;
 
     // Defaults match the legacy upgrader so existing attempts and admission rules are unchanged.
     private static readonly (string Table, string Column, string Definition)[] LegacyColumns =
@@ -338,6 +338,27 @@ public static class SqliteSchemaVersioning
                 Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamQuestionSourceId\" INTEGER NULL;");
             using var record = CreateCommand(connection, transaction,
                 "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (8, 'Bind exam AI rubrics to assigned questions', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 9)
+        {
+            foreach (var (table, column) in new[]
+            {
+                ("ExamSessions", "AiRubricSnapshotJson"),
+                ("HomeSubmissions", "AiRubricSnapshotJson"),
+                ("ExamRoomSessions", "GradingSnapshotJson"),
+                // The code grading model already expects these columns. Older SQLite upgrades did not create them.
+                ("CodeSubmissions", "AiCriteriaJson"),
+                ("CodeSubmissions", "AiFlags")
+            })
+            {
+                if (!ColumnNames(connection, transaction, table).Contains(column))
+                    Execute(connection, transaction, $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL;");
+            }
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (9, 'Freeze rubric payloads and align code grading columns', $at)");
             record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
             record.ExecuteNonQuery();
         }
