@@ -1,250 +1,84 @@
 # ICTU Assessment System
 
-Hệ thống quản lý học phần, đánh giá sinh viên và hỗ trợ AI dành cho Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU).
+Hệ thống quản lý học phần và đánh giá sinh viên của Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU). Nhánh `backend-api` phụ trách **LCMS, dữ liệu và quy trình chấm điểm**; ứng dụng thi Windows và dịch vụ AI là các thành phần tích hợp.
 
-Repository tích hợp portal giảng viên/quản trị, ứng dụng thi sinh viên, ASP.NET Core API, SQLite và dịch vụ AI FastAPI.
+**Backend:** ASP.NET Core · .NET 10 · SQLite v9 · SignalR
 
-## Tổng quan
+**Tích hợp:** WinForms/WebView2 · Module 3 (FastAPI) · hợp đồng `v1.0-rc`
 
-Hệ thống hỗ trợ quy trình đánh giá học phần theo mô hình LCMS:
+## Ba cổng sử dụng
 
-- Quản trị tài khoản, phân quyền và gán giảng viên cho lớp học phần.
-- Quản lý học phần, lớp học, tài liệu và phiên bản bài giảng.
-- Tạo bài trắc nghiệm và bài tập/tự luận với câu hỏi, rubric và snapshot đề đã phát hành.
-- Tổ chức bài kiểm tra trên lớp bằng OTP, deadline và phiên làm bài.
-- Sinh viên truy cập tài liệu, làm bài, nộp bài và xem kết quả.
-- Giảng viên chấm bài, duyệt điểm, xem báo cáo và lịch sử điều chỉnh.
-- AI hỗ trợ sinh câu hỏi, đề xuất rubric, chấm bài và tương tác vấn đáp.
-- SignalR hỗ trợ cập nhật giám sát theo thời gian thực.
+| Vai trò | Azure App Service | Chức năng chính |
+| --- | --- | --- |
+| Giảng viên | [Cổng giảng viên](https://ictu-lcms-cjbbhyeuhrhsguf3.japaneast-01.azurewebsites.net/) | Công bố học liệu, tạo đề và rubric, mở phiên thi, duyệt điểm và xuất CSV/CLO |
+| Quản trị viên | [Cổng quản trị](https://ictu-lcms-cjbbhyeuhrhsguf3.japaneast-01.azurewebsites.net/admin.html) | Quản lý tài khoản, vai trò và phân công giảng viên |
+| Sinh viên | [Cổng sinh viên web](https://ictu-lcms-cjbbhyeuhrhsguf3.japaneast-01.azurewebsites.net/student_web.html) | Xem học liệu, làm và nộp bài, xem điểm và phản hồi đã công bố |
 
-> AI được sử dụng như nguồn bản nháp và hỗ trợ quyết định. Điểm chính thức phải được kiểm tra hoặc duyệt theo quy trình của giảng viên.
+**Luồng điển hình:** Admin cấp quyền → Giảng viên công bố bài đánh giá → Sinh viên làm bài (thi trên lớp có phiên và OTP) → Backend lưu bài → Giảng viên xác nhận điểm cần duyệt → Sinh viên xem kết quả.
 
 ## Kiến trúc
 
 ```mermaid
 flowchart LR
-    Lecturer[Giảng viên] -->|Browser| Web[Portal Web]
-    Admin[Quản trị viên] -->|Browser| Web
-    Student[Sinh viên] -->|Browser / WinForms| Client[Cổng thi sinh viên]
-
-    Web --> API[ASP.NET Core API]
-    Client --> API
-
-    API --> DB[(SQLite)]
-    API --> SignalR[SignalR Hub]
-    API --> AIClient[AI Service Client]
-
-    AIClient -->|Primary / fallback| AI[Module 3 AI Agent]
-
-    subgraph Module 1
-        Web
-    end
-
-    subgraph Module 2
-        Client
-    end
-
-    subgraph Backend
-        API
-        DB
-        SignalR
-    end
-
-    subgraph Module 3
-        AI
-    end
+    W["Cổng web · Giảng viên / Admin / Sinh viên"] --> B["LCMS · ASP.NET Core"]
+    D["Student Desktop · WinForms / WebView2"] --> B
+    B --> S[("SQLite v9 · dữ liệu và snapshot")]
+    B --> H["SignalR · sự kiện giám sát"]
+    B --> M["Module 3 · AI chính trên Render"]
+    B -. "Khi có cấu hình fallback" .-> F["ai_service · AI dự phòng / local"]
 ```
 
-### Các thành phần chính
-
-| Thành phần | Công nghệ | Vai trò |
-| --- | --- | --- |
-| `backend_api/` | .NET 10, ASP.NET Core, SQLite, SignalR | API, xác thực, phân quyền, dữ liệu và nghiệp vụ LCMS |
-| `backend_api/wwwroot/` | HTML, CSS, JavaScript | Portal giảng viên, quản trị và cổng thi web |
-| `student_desktop_app/` | C# .NET, WinForms | Ứng dụng thi sinh viên trên desktop Windows |
-| `module3-ai-agent/` | Python, FastAPI | Module AI chính, hỗ trợ sinh câu hỏi, chấm bài và RAG |
-| `ai_service/` | Python, FastAPI | Implementation AI dự phòng cho môi trường/luồng fallback |
-| `tests/` | Python | Kiểm thử khám phá và kiểm tra động |
-| `backend_api/Tests/` | C#, PowerShell | Smoke test, HTTP test và kiểm thử browser |
-
-## Cấu trúc repository
-
-```text
-.
-├── backend_api/             # ASP.NET Core API và portal web
-├── student_desktop_app/     # Ứng dụng thi WinForms
-├── module3-ai-agent/        # AI Agent chính
-├── ai_service/              # AI fallback/local
-├── tests/                   # Bộ kiểm thử động cấp repository
-├── backend_api/Tests/       # Smoke test và HTTP test cho backend
-├── start_all_system.bat     # Khởi động demo trên Windows
-├── render.yaml              # Cấu hình triển khai AI module trên Render
-└── README.md
-```
-
-## Yêu cầu môi trường
-
-### Chạy demo backend và portal
-
-- Windows hoặc môi trường hỗ trợ PowerShell.
-- .NET 10 SDK.
-- Trình duyệt hiện đại.
-- Python 3.10+ nếu chạy dịch vụ AI fallback/local.
-
-### Chạy ứng dụng desktop
-
-- Windows.
-- .NET 10 SDK.
-- Kết nối tới backend tại `http://localhost:5000`.
-
-## Chạy demo nhanh trên Windows
-
-Tại thư mục gốc repository, nhấp đúp:
-
-```text
-start_all_system.bat
-```
-
-Script sẽ khởi động các dịch vụ rồi mở portal giảng viên. Các endpoint mặc định:
-
-| Giao diện | Địa chỉ |
+| Thư mục | Trách nhiệm |
 | --- | --- |
-| Giảng viên | `http://localhost:5000/index.html` |
-| Quản trị viên | `http://localhost:5000/admin.html` |
-| Sinh viên web | `http://localhost:5000/student_web.html` |
-| Backend API | `http://localhost:5000` |
-| AI fallback/local | `http://localhost:8000` |
+| [`backend_api/`](backend_api/) | Xác thực, phân quyền, học phần, phiên làm bài, nộp bài, chấm điểm và dữ liệu |
+| [`backend_api/wwwroot/`](backend_api/wwwroot/) | Ba cổng web dùng HTML, CSS và JavaScript |
+| [`student_desktop_app/`](student_desktop_app/) | Ứng dụng thi Windows tích hợp cổng sinh viên bằng WebView2 |
+| [`module3-ai-agent/`](module3-ai-agent/) | AI chính: hỗ trợ soạn câu hỏi, rubric, gợi ý chấm và tra cứu tài liệu |
+| [`ai_service/`](ai_service/) | AI dự phòng hoặc chạy local, không phải Module 3 chính |
+| [`backend_api/Tests/`](backend_api/Tests/) | Smoke test .NET, SQLite, HTTP và hồi quy giao diện |
 
-Để chỉ khởi động từng thành phần:
+### Snapshot và điểm chính thức
 
-```text
-start_backend_api.bat
-start_ai_service.bat
-start_student_app.bat
-```
+- **Cố định căn cứ chấm theo câu hỏi:** Backend lưu căn cứ chấm AI đã duyệt tại mốc tương ứng: nhận bài tập ở nhà, bắt đầu lượt thi hoặc phát hành phòng nộp code. Thay hoặc xóa rubric nguồn sau đó không đổi bản chụp đã lưu.
+- **AI chỉ đề xuất:** Điểm AI cho bài tự luận/code chưa được cộng vào điểm chính thức khi còn chờ giảng viên duyệt. Nếu AI lỗi hoặc dữ liệu cũ không có căn cứ chấm đáng tin cậy, bài giữ trạng thái chờ xử lý thủ công.
+- **Backend quyết định quyền và hạn:** Các cổng dùng phiên xác thực do server cấp. Backend kiểm tra vai trò, ghi danh, phiên làm bài và hạn nộp.
 
-## Chạy backend bằng dòng lệnh
+## Chạy nhanh trên máy phát triển
+
+Cần **.NET 10 SDK** và trình duyệt. Student Desktop cần **Windows + WebView2 Runtime**. Chỉ cần Python nếu chạy AI local.
 
 ```powershell
 dotnet restore backend_api/backend_api.csproj
 dotnet run --project backend_api/backend_api.csproj --launch-profile http
 ```
 
-Mở:
+Local: [Giảng viên](http://localhost:5000/) · [Quản trị viên](http://localhost:5000/admin.html) · [Sinh viên](http://localhost:5000/student_web.html).
 
-- `http://localhost:5000/index.html` — giảng viên
-- `http://localhost:5000/admin.html` — quản trị viên
-- `http://localhost:5000/student_web.html` — sinh viên
+- **Demo Windows:** `start_all_system.bat` mở backend và AI local rồi mở portal. Chạy `start_student_app.bat` riêng nếu cần desktop.
+- **Desktop bằng CLI:** `dotnet run --project student_desktop_app/student_desktop_app.csproj`. Mặc định kết nối local; để dùng môi trường khác, truyền URL cổng sinh viên qua đối số sau `--`.
+- **AI local:** Trong `ai_service/`, tạo môi trường ảo Python và cài `requirements.txt`, sau đó chạy `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. Tài liệu API ở [`/docs`](http://localhost:8000/docs). Module 3 chính được cấu hình riêng trong [`render.yaml`](render.yaml).
 
-Trong môi trường Development, ứng dụng có thể tạo dữ liệu demo và tài khoản mẫu. Đây là dữ liệu mô phỏng, không đại diện cho tài khoản SSO thật của nhà trường.
-
-## Chạy AI fallback/local
+## Build, kiểm thử và triển khai
 
 ```powershell
-cd ai_service
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Kiểm tra dịch vụ:
-
-```text
-http://localhost:8000/docs
-```
-
-Cấu hình khóa/model AI thông qua biến môi trường hoặc file cấu hình phù hợp của từng implementation. Không commit API key hoặc thông tin đăng nhập vào repository.
-
-## Chạy ứng dụng desktop
-
-```powershell
-cd student_desktop_app
-dotnet run
-```
-
-Ứng dụng dùng WinForms và giao tiếp với backend bằng HTTP cookie. Cơ chế chống gian lận của desktop chỉ là biện pháp hỗ trợ trong môi trường demo/phòng máy; không thay thế quy trình giám sát và kiểm tra độc lập.
-
-## Kiểm thử
-
-Chạy build backend:
-
-```powershell
-dotnet build backend_api/backend_api.csproj --no-restore
-```
-
-Chạy smoke test .NET:
-
-```powershell
-dotnet run --project backend_api/Tests/BackendApiSmokeTests.csproj --no-restore
-```
-
-Chạy HTTP smoke test:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File backend_api/Tests/HttpSmoke.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File backend_api/Tests/AuthenticatedDemoSmoke.ps1
-```
-
-Kiểm tra cú pháp JavaScript:
-
-```powershell
-Get-ChildItem backend_api/wwwroot/js -Filter '*.js' -File | ForEach-Object { node --check $_.FullName }
-```
-
-Chi tiết kịch bản và bằng chứng kiểm thử:
-
-- `backend_api/Tests/README.md`
-- `backend_api/TEST_EVIDENCE.md`
-- `TEST_REPORT_ICTU.md`
-
-## Publish backend
-
-```powershell
+dotnet build backend_api/backend_api.csproj -c Release
+dotnet run --project backend_api/Tests/BackendApiSmokeTests.csproj
 dotnet publish backend_api/backend_api.csproj -c Release -o C:\ictu-lcms-release
 ```
 
-Chạy bản Release với SQLite riêng:
+Lệnh `publish` chỉ tạo gói **cục bộ**, không triển khai lên Azure. Khi vận hành, cấu hình `Database__Path` trỏ tới SQLite trên vùng lưu trữ bền vững và quản lý khóa AI/SSO ngoài repository. Trước khi nâng schema, sao lưu **đúng DB đang được ứng dụng sử dụng** và kiểm tra restore trên bản sao. Không commit khóa, cookie, DB thật hoặc tài liệu chứa dữ liệu sinh viên.
 
-```powershell
-$release = 'C:\ictu-lcms-release'
-$dataDir = 'C:\ictu-lcms-data'
-New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+| Bằng chứng | Phạm vi |
+| --- | --- |
+| **20/20 UAT LCMS** | Kết quả lũy kế trên bản Azure trước v9; không phải toàn bộ ma trận được chạy lại trên v9 |
+| **8/8 hồi quy Graphify** | Azure cho luồng nghiệp vụ trực tuyến; SQLite cách ly cho ca phục hồi dữ liệu |
+| **Tích hợp v9** | Desktop Debug ở chế độ Monitoring → Azure → Module 3 → giảng viên chốt điểm → sinh viên đọc kết quả |
+| **Chưa chốt bàn giao** | Cần xác nhận đúng gói `.exe` Release, Kiosk thủ công và tương thích giữa các module trước khi chốt `v1.0` |
 
-$env:ASPNETCORE_ENVIRONMENT = 'Production'
-$env:ASPNETCORE_URLS = 'http://127.0.0.1:5000'
-$env:Database__Path = Join-Path $dataDir 'ictu_exam.db'
+## Tài liệu trong repo
 
-Set-Location $release
-dotnet .\backend_api.dll
-```
+- [Nghiệp vụ và thiết kế](backend_api/BUSINESS_AND_DESIGN.md) · [Thuật ngữ](backend_api/GLOSSARY.md) · [Hướng dẫn người dùng](backend_api/USER_GUIDE.md)
+- [Cách chạy kiểm thử](backend_api/Tests/README.md) · [Bằng chứng kiểm thử](backend_api/TEST_EVIDENCE.md) · [Đối chiếu Proposal H01](backend_api/PROPOSAL_ALIGNMENT.md)
+- [Tham chiếu API](backend_api/INTEGRATION_CONTRACT.md) · [Module 3](module3-ai-agent/README.md) · [Quy ước repository](AGENTS.md)
 
-Cấu hình Production cần thiết lập HTTPS, callback SSO, cookie bảo mật, `Database__Path`, tài khoản Admin bootstrap và các endpoint AI ngoài repository.
-
-Với môi trường Azure/hosting, xem hướng dẫn vận hành đầy đủ tại `backend_api/DEMO_OPERATIONS.md`.
-
-## Cấu hình dữ liệu và tích hợp
-
-- SQLite được dùng làm cơ sở dữ liệu demo và vận hành hiện tại.
-- `Database__Path` xác định đường dẫn file SQLite.
-- Các tệp học liệu có thể được lưu trong thư mục `storage` tương ứng với bản phát hành.
-- Google/Microsoft SSO cần cấu hình riêng trong môi trường thật.
-- Module AI chính là `module3-ai-agent`; `ai_service` là implementation fallback/local.
-- Giá trị triển khai và tài liệu contract nằm trong `backend_api/INTEGRATION_CONTRACT.md` và `backend_api/BUSINESS_AND_DESIGN.md`.
-
-## Tài liệu kỹ thuật
-
-- `AGENTS.md` — nguồn sự thật và quy ước làm việc trong repository.
-- `backend_api/GLOSSARY.md` — thuật ngữ và mô hình miền.
-- `backend_api/BUSINESS_AND_DESIGN.md` — nghiệp vụ và thiết kế.
-- `backend_api/INTEGRATION_CONTRACT.md` — contract tích hợp.
-- `backend_api/DEMO_OPERATIONS.md` — chạy demo, publish, backup và restore.
-- `backend_api/PROPOSAL_ALIGNMENT.md` — phạm vi proposal và giới hạn nghiệm thu.
-
-## Lưu ý an toàn
-
-- Không commit database thật, cookie, client secret, API key hoặc log chứa dữ liệu sinh viên.
-- Tạo backup SQLite trước migration hoặc publish.
-- Production không nên dùng dữ liệu và tài khoản demo.
-- Không quy đổi kết quả AI thành điểm chính thức khi chưa có quy trình duyệt.
-- SSO ICTU, hosting TLS và AI chính cần được kiểm chứng end-to-end trước nghiệm thu thực tế.
+Một số tài liệu trong repo mô tả các mốc trước v9. Trạng thái bàn giao hiện hành là **`v1.0-rc`**, chưa phải hợp đồng đã được các module xác nhận.
