@@ -195,6 +195,12 @@
       border-color: #475569 !important;
     }
   </style>
+  <script>
+    // Presentation only. Portal access and exam state are independent of this class.
+    if (window.chrome?.webview) document.documentElement.classList.add('ictu-desktop');
+  </script>
+  <link rel="stylesheet" href="/css/student-desktop.css">
+  <script defer src="/js/student-workspace.js"></script>
 </head>
 <body class="text-slate-800 h-screen flex overflow-hidden bg-white">
 
@@ -391,6 +397,7 @@
 
         <!-- Centered Week Heading -->
         <div class="py-4 text-center border-b border-slate-300 bg-white">
+          <button hidden type="button" class="desktop-room-link" onclick="switchLmsSection('classroom-test')">Vào phòng kiểm tra →</button>
           <h3 id="lblScheduleWeekTitle" class="text-[15px] font-bold text-slate-900">
             Tuần bắt đầu từ 30/03/2026 đến 05/04/2026
           </h3>
@@ -502,7 +509,7 @@
         <div id="stepLogin" class="bg-white p-7 rounded-xl shadow-xs border border-slate-200 max-w-lg mx-auto w-full my-2">
           <div class="text-center mb-5 pb-4 border-b border-slate-100">
             <img src="/images/ictu_logo.png" alt="ICTU Logo" class="w-14 h-14 object-contain mx-auto mb-2.5">
-            <h3 class="text-lg font-bold text-slate-800 uppercase tracking-tight">Xác Thực Vào Phòng Thi An Toàn</h3>
+            <h3 class="text-lg font-bold text-slate-800 uppercase tracking-tight"><span class="desktop-original">Xác Thực Vào Phòng Thi An Toàn</span><span class="desktop-label" hidden>Vào phòng thi</span></h3>
             <p class="text-xs text-slate-500 mt-1">Sử dụng tài khoản sinh viên và Mã phòng thi do Cán bộ coi thi cung cấp</p>
           </div>
 
@@ -522,11 +529,12 @@
               </select>
               <p id="lblPreExamTitle" class="text-xs text-slate-500 mt-1">Danh sách được tải theo các lớp học phần đã ghi danh.</p>
               <p id="lblPreExamMode" class="text-xs font-medium text-ictu mt-1" aria-live="polite"></p>
+              <p id="preAppPolicy" class="text-sm break-words" aria-live="polite"></p>
               <button type="button" id="btnExamPreflight" onclick="runExamPreflight()" class="mt-2 rounded border px-2 py-1 text-xs">Kiểm tra sẵn sàng</button>
               <p id="examPreflightStatus" role="status" class="mt-1 text-xs text-slate-600"></p>
             </div>
             <div>
-              <label for="inpAccessCode" class="block text-xs font-semibold text-slate-700 mb-1">Mã Mở Khóa Phòng Thi (Access Code)</label>
+              <label for="inpAccessCode" class="block text-xs font-semibold text-slate-700 mb-1"><span class="desktop-original">Mã Mở Khóa Phòng Thi (Access Code)</span><span class="desktop-label" hidden>Mã vào phòng (OTP)</span></label>
               <input type="text" id="inpAccessCode" required value="" placeholder="Nhập mã mở khóa phòng thi" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-ictu font-mono font-bold text-ictu bg-slate-50">
             </div>
 
@@ -539,6 +547,8 @@
         <!-- STEP 2: EXAM WORKSPACE (LOCKED KIOSK MODE) -->
         <div id="stepExam" class="hidden space-y-4">
           <p id="submitRetryStatus" role="status" class="text-sm text-amber-700"></p>
+          <p id="monitoringAppNote" role="status" class="text-sm text-slate-700"></p>
+          <p id="monitoringLatestWarning" role="status" class="text-sm font-semibold text-red-800"></p>
           <details class="border rounded-lg px-3 py-2 text-xs">
             <summary class="font-semibold">Sự kiện giám sát đã được ghi nhận trong ca này</summary>
             <ol id="monitoringEventSummary" class="ml-4 list-decimal mt-1 space-y-1"></ol>
@@ -654,7 +664,7 @@
             <i class="fa-solid fa-check"></i>
           </div>
           <div>
-            <h3 class="text-xl font-bold text-slate-800">Đã Ghi Nhận Bài Nộp!</h3>
+            <h3 class="text-xl font-bold text-slate-800"><span class="desktop-original">Đã Ghi Nhận Bài Nộp!</span><span class="desktop-label" hidden>Máy chủ đã nhận bài</span></h3>
             <p class="text-xs text-slate-500 mt-1">Điểm chính thức được cập nhật sau khi hoàn tất chấm bài và xác nhận của giảng viên (nếu cần).</p>
           </div>
 
@@ -887,7 +897,21 @@
   <!-- ===================================================================== -->
   <div id="accountSwitchModal" class="hidden fixed inset-0 bg-[#18181b] z-50 flex items-center justify-center p-4 select-none">
     <div class="bg-[#121214] rounded-2xl border border-[#27272a] shadow-2xl max-w-[460px] w-full px-8 py-9 relative text-center">
-      <div class="flex flex-col items-center">
+      <div class="desktop-welcome" hidden>
+        <div><img src="/images/ictu_logo.png" alt="" width="54" height="54"> ICTU</div>
+        <h1>Cổng sinh viên</h1>
+        <p>Trường Đại học Công nghệ Thông tin<br>và Truyền thông</p>
+        <svg viewBox="0 0 400 228" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="285" cy="87" r="68" fill="#90dcff" opacity=".17" stroke="none"/>
+          <path d="M0 205h400M0 213h400M42 205V99h82m152 0h82v106M33 99V88h91m152 0h91v11h-91M124 205V72h152v133M110 72h180L200 28zM142 61h116L200 36zM115 82h170M115 188h170v8H115zM105 205v-9h190v9"/>
+          <path d="M137 88h14v94h-14zM169 88h14v94h-14zM217 88h14v94h-14zM249 88h14v94h-14z"/>
+          <g id="desktopWindows"><path d="M53 110h13v20H53zM78 110h13v20H78zM103 110h13v20h-13z"/></g>
+          <use href="#desktopWindows" y="33"/><use href="#desktopWindows" y="66"/>
+          <use href="#desktopWindows" x="231"/><use href="#desktopWindows" x="231" y="33"/><use href="#desktopWindows" x="231" y="66"/>
+          <path d="M25 205v-55m350 55v-55M10 162q15-72 30 0q7 30-15 30T10 162M360 162q15-72 30 0q7 30-15 30t-15-30M200 28V4l34 7-34 8"/>
+        </svg>
+      </div>
+      <div class="flex flex-col items-center desktop-login-heading">
         <img src="/images/ictu_logo.png" alt="ICTU Logo" class="w-12 h-12 object-contain mb-3">
         <h2 class="text-[26px] font-bold text-white tracking-tight">Đăng nhập hệ thống</h2>
       </div>
@@ -1060,6 +1084,7 @@
     let currentStudentEmail = "";
     let currentExamId = 0;
     let currentExamMode = null;
+    let currentMonitoringPolicy = null;
     let isExamInProgress = false;
     let isExamSecurityActive = false;
     let antiCheatInitialized = false;
@@ -1070,6 +1095,8 @@
     let codeRoomDeadlineMs = null;
     let codeRoomCountdownTimer = null;
     let codeRoomActiveNativeId = 0;
+    let codeRoomActiveAttempt = 0;
+    let codeRoomStatusRequest = 0;
     let codeRoomServerAtSyncMs = 0;
     let codeRoomMonotonicAtSyncMs = 0;
     let codeRoomListRequestId = 0;
@@ -1087,7 +1114,9 @@
 
       if (modeBanner) modeBanner.textContent = isKiosk
         ? 'Kiosk: Đang giám sát và khóa màn hình theo cấu hình giảng viên'
-        : 'Monitoring: Đang giám sát hoạt động theo cấu hình giảng viên';
+        : (window.chrome?.webview && currentMonitoringPolicy
+            ? 'Monitoring: Đang chờ Desktop xác nhận chính sách của ca thi'
+            : 'Monitoring: Không có giám sát theo danh sách ứng dụng trong phiên này');
 
       if (isExamSecurityActive) {
         if (badge) {
@@ -1096,7 +1125,9 @@
         }
         if (statusText) statusText.textContent = isKiosk
           ? 'Kiosk: Đang giám sát và khóa màn hình'
-          : 'Monitoring: Đang ghi nhận hoạt động';
+          : (window.chrome?.webview && currentMonitoringPolicy
+              ? 'Monitoring: Chính sách ứng dụng của ca thi'
+              : 'Monitoring: Không bật nhận diện ứng dụng');
         if (btnProctor) {
           btnProctor.classList.toggle('hidden', !isKiosk);
         }
@@ -1242,6 +1273,7 @@
         renderSystemSection(sectionKey);
         document.getElementById('sec-system-info').classList.remove('hidden');
       }
+      window.studentWorkspace?.show(sectionKey);
     }
 
     // -----------------------------------------------------------------------
@@ -2079,14 +2111,16 @@
 
     function notifyCodeRoomNative(action, id) {
       if (window.chrome?.webview) {
-        window.chrome.webview.postMessage(JSON.stringify({ action, roomSessionId: id, examMode: 'monitoring' }));
+        window.chrome.webview.postMessage(JSON.stringify({ action, roomSessionId: id, roomAttempt: codeRoomActiveAttempt, examMode: 'monitoring' }));
       }
     }
 
-    function startCodeRoomNative() {
-      if (!selectedCodeRoomId || codeRoomActiveNativeId === selectedCodeRoomId) return;
-      if (codeRoomActiveNativeId) notifyCodeRoomNative('examRoomEnded', codeRoomActiveNativeId);
+    function startCodeRoomNative(attempt = 1) {
+      if (!selectedCodeRoomId || !Number.isSafeInteger(attempt) || attempt < 1) return;
+      if (codeRoomActiveNativeId === selectedCodeRoomId && attempt <= codeRoomActiveAttempt) return;
+      endCodeRoomNative();
       codeRoomActiveNativeId = selectedCodeRoomId;
+      codeRoomActiveAttempt = attempt;
       notifyCodeRoomNative('examRoomStarted', codeRoomActiveNativeId);
     }
 
@@ -2094,6 +2128,7 @@
       if (!codeRoomActiveNativeId) return;
       notifyCodeRoomNative('examRoomEnded', codeRoomActiveNativeId);
       codeRoomActiveNativeId = 0;
+      codeRoomActiveAttempt = 0;
     }
 
     function updateCodeRoomCountdown() {
@@ -2137,6 +2172,7 @@
 
     async function selectStudentCodeRoom(id) {
       if (!Number.isSafeInteger(id) || id <= 0 || (codeRoomActiveNativeId && codeRoomActiveNativeId !== id)) return;
+      const request = ++codeRoomStatusRequest;
       selectedCodeRoomId = id;
       localStorage.setItem(codeRoomStorageKey(), String(id));
       const workspace = document.getElementById('codeRoomWorkspace');
@@ -2145,7 +2181,7 @@
       document.getElementById('codeRoomStatus').textContent = 'Đang xác minh lượt tham gia...';
       try {
         const data = await codeRoomJson(`/api/student/exam-room-sessions/${id}/status`);
-        if (selectedCodeRoomId !== id) return;
+        if (request !== codeRoomStatusRequest || selectedCodeRoomId !== id) return;
         codeRoomJoined = Boolean(data.joined);
         codeRoomSyncTime(data);
         clearInterval(codeRoomCountdownTimer);
@@ -2160,8 +2196,9 @@
           : canSubmit ? 'Đã vào phòng. Chọn tệp mã nguồn để nộp một lần.'
             : codeRoomJoined ? 'Lượt tham gia đã được ghi nhận. Phòng hiện không nhận bài.'
               : 'Nhập OTP từ giảng viên để vào phòng.';
-        if (canSubmit) startCodeRoomNative(); else endCodeRoomNative();
+        if (canSubmit) startCodeRoomNative(data.roomAttempt); else endCodeRoomNative();
       } catch (error) {
+        if (request !== codeRoomStatusRequest || selectedCodeRoomId !== id) return;
         document.getElementById('codeRoomStatus').textContent = `Không xác minh được phòng thi: ${error.message}`;
         document.getElementById('codeRoomJoinForm').classList.add('hidden');
         document.getElementById('codeRoomUploadForm').classList.add('hidden');
@@ -2199,6 +2236,8 @@
       if (codeRoomRemainingMs() <= 0) { updateCodeRoomCountdown(); return; }
       if (!confirm(`Xác nhận nộp ${file.name}? Mỗi ca chỉ nhận một bài.`)) return;
       codeRoomSubmitting = true;
+      if (document.documentElement.classList.contains('ictu-desktop'))
+        document.getElementById('codeRoomStatus').textContent = 'Đang nộp tệp… Vui lòng chờ máy chủ xác nhận.';
       const button = document.getElementById('codeRoomSubmitButton');
       button.disabled = true;
       let submitted = false;
@@ -2839,6 +2878,7 @@
         const modeLabel = exam.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk';
         const option = new Option(`${exam.title} ${exam.courseClassCode ? `(Lớp: ${exam.courseClassCode})` : ''} - ${exam.durationMinutes} phút - ${modeLabel}`, String(exam.id));
         option.dataset.isFinalExam = String(Boolean(exam.isFinalExam));
+        option.dataset.appPolicy = JSON.stringify(exam.monitoringPolicy || null);
         option.dataset.examMode = exam.examMode === 'monitoring' ? 'monitoring' : 'kiosk';
         option.dataset.canResume = String(Boolean(exam.canResume));
         select.add(option);
@@ -2889,12 +2929,23 @@
       if (summary) summary.textContent = hasExam
         ? (selected.dataset.isFinalExam === 'true' ? 'Thi kết thúc học phần' : 'Kiểm tra học phần') + ' • ' + selected.textContent
         : 'Hiện không có ca kiểm tra để bắt đầu.';
+      const policy = hasExam && JSON.parse(selected.dataset.appPolicy || 'null');
+      const listApps = apps => apps.map(id => ({ code: 'VS Code', devenv: 'Visual Studio', calculator: 'Calculator' })[id] || id).join(', ') || 'Không có';
+      document.getElementById('preAppPolicy').textContent = policy
+        ? [window.chrome?.webview ? 'Desktop theo dõi ứng dụng đang ở tiền cảnh trong giờ thi.' : 'Trình duyệt không nhận diện ứng dụng Windows.',
+           'Được phép: ' + listApps(policy.allowedApps) + '.', 'Bị cấm: ' + listApps(policy.blockedApps) + '.',
+           'App chưa xác định trên Desktop: ' + (policy.remindUnknownApps ? 'ghi nhận và nhắc sau khoảng 3 giây liên tục.' : 'chỉ ghi nhận cho giảng viên.'),
+           'Ghi nhận này không phải vi phạm.'].join(' ')
+        : hasExam && selected.dataset.examMode === 'monitoring'
+          ? 'Không có chính sách ứng dụng đã xác minh. Không bật nhận diện ứng dụng.' : '';
       const modeSummary = document.getElementById('lblPreExamMode');
       document.getElementById('examPreflightStatus').textContent = '';
       if (modeSummary) modeSummary.textContent = hasExam
         ? selected.dataset.examMode === 'monitoring'
           ? 'Chế độ Monitoring: Giám sát hoạt động, cho phép chuyển cửa sổ.'
-          : 'Chế độ Kiosk: Khóa màn hình trong thời gian thi.'
+          : document.documentElement.classList.contains('ictu-desktop')
+            ? 'Kiosk · Khi vào thi, ứng dụng sẽ mở toàn màn hình và hạn chế chuyển cửa sổ. Bạn có thể rời phòng sau khi máy chủ xác nhận nộp hoặc giám thị thu bài.'
+            : 'Chế độ Kiosk: Khóa màn hình trong thời gian thi.'
         : '';
       const start = document.getElementById('btnStart');
       const accessCode = document.getElementById('inpAccessCode');
@@ -2919,12 +2970,13 @@
 
       window.addEventListener('blur', () => {
         if ((isExamSecurityActive || isExamInProgress) && currentSessionId > 0) {
+          if (currentExamMode === "monitoring") return;
           logViolation("WindowBlur / Alt+Tab", "Thí sinh rời khỏi cửa sổ làm bài hoặc bấm phím chuyển đổi ứng dụng");
         }
       });
 
       document.addEventListener('contextmenu', (e) => {
-        if (isExamSecurityActive || isExamInProgress) {
+        if (currentExamMode === 'kiosk' && (isExamSecurityActive || isExamInProgress)) {
           if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("RightClickForbidden", "Cố ý mở chuột phải trong phòng thi");
@@ -2933,7 +2985,7 @@
       });
 
       document.addEventListener('copy', (e) => {
-        if (isExamSecurityActive || isExamInProgress) {
+        if (currentExamMode === 'kiosk' && (isExamSecurityActive || isExamInProgress)) {
           if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardCopy", "Cố ý sao chép nội dung đề thi");
@@ -2942,7 +2994,7 @@
       });
 
       document.addEventListener('cut', (e) => {
-        if (isExamSecurityActive || isExamInProgress) {
+        if (currentExamMode === 'kiosk' && (isExamSecurityActive || isExamInProgress)) {
           if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardCut", "Cố ý cắt văn bản đề thi");
@@ -2951,7 +3003,7 @@
       });
 
       document.addEventListener('paste', (e) => {
-        if (isExamSecurityActive || isExamInProgress) {
+        if (currentExamMode === 'kiosk' && (isExamSecurityActive || isExamInProgress)) {
           if (currentExamMode === 'kiosk') e.preventDefault();
           if (isExamInProgress) {
             logViolation("ClipboardPaste", "Cố ý dán văn bản từ bên ngoài vào bài thi");
@@ -2970,8 +3022,9 @@
       });
     }
 
-    async function logViolation(type, details) {
-      violationCount++;
+    async function logViolation(type, details, monitoringApp = null) {
+      const observed = type === 'MonitoringUnknownApp';
+      if (!observed) violationCount++;
       const badge = document.getElementById('antiCheatWarnCount');
       if (badge) badge.innerText = `${violationCount} Lần Cảnh Báo`;
 
@@ -2985,10 +3038,12 @@
             studentCode: currentStudentCode,
             studentName: currentStudentName,
             violationType: type,
+            monitoringApp,
             details: details
           })
         });
-        if (response.ok && isExamInProgress && currentSessionId === session) {
+        const acknowledged = response.ok ? await response.json() : null;
+        if (!observed && acknowledged && !acknowledged.ignored && isExamInProgress && currentSessionId === session) {
           const list = document.getElementById('monitoringEventSummary');
           const item = document.createElement('li');
           item.textContent = new Date().toLocaleTimeString('vi-VN') + ' • ' + details;
@@ -3035,6 +3090,7 @@
           if (data.examMode !== 'monitoring' && data.examMode !== 'kiosk')
             throw new Error('Máy chủ chưa xác nhận chế độ của ca thi. Hãy liên hệ giám thị.');
           currentExamMode = data.examMode;
+          currentMonitoringPolicy = data.monitoringPolicy || null;
           questionsList = data.questions || [];
           // Anchor the countdown to the server's original exam start, including resumes.
           // performance.now() prevents client clock changes and delayed interval ticks adding time.
@@ -3050,6 +3106,8 @@
 
           document.getElementById('submitRetryStatus').textContent = '';
           document.getElementById('monitoringEventSummary').replaceChildren();
+          document.getElementById('monitoringAppNote').textContent = '';
+          document.getElementById('monitoringLatestWarning').textContent = '';
           restoreDraftFromLocal(currentSessionId);
           startSubmissionStatePolling();
 
@@ -3068,7 +3126,9 @@
               sessionId: currentSessionId,
               studentCode: currentStudentCode,
               studentName: currentStudentName,
-              examMode: currentExamMode
+              examMode: currentExamMode,
+              monitoringPolicy: currentMonitoringPolicy,
+              monitoringRemainingMs: Math.max(0, Math.ceil(remainingMs))
             }));
           }
 
@@ -3410,6 +3470,8 @@
       saveCurrentAnswer();
       if (!autoSubmit && !confirm("Bạn có chắc chắn muốn nộp bài thi kết thúc học phần?")) return;
       submitInFlight = true;
+      if (document.documentElement.classList.contains('ictu-desktop'))
+        document.getElementById('submitRetryStatus').textContent = 'Đang nộp bài… Vui lòng chờ máy chủ xác nhận.';
       clearInterval(timerInterval);
 
       const answersPayload = questionsList.map(q => ({
@@ -3438,7 +3500,11 @@
         await showAcceptedSubmission(data, true);
       } catch (err) {
         document.getElementById('submitRetryStatus').textContent =
-          'Chưa xác nhận được bài nộp. Bản nháp không bị xóa. ' + err.message;
+          'Chưa xác nhận được bài nộp. Bản nháp không bị xóa. ' +
+          (document.documentElement.classList.contains('ictu-desktop')
+            ? (err.message === 'Failed to fetch' ? 'Không kết nối được với máy chủ.' : err.message) +
+              ' Kiểm tra mạng và trạng thái bài rồi thử nộp lại nếu chưa được ghi nhận.'
+            : err.message);
         // Keep the countdown running if a voluntary submission failed before time expired.
         // For expired attempts, leave the submit button available for a manual retry.
         if (isExamInProgress && performance.now() < timerDeadlineMonotonicMs) startTimer();
@@ -3468,7 +3534,9 @@
           document.getElementById('examTimerBox').classList.add('hidden');
           document.getElementById('stepResult').classList.remove('hidden');
           const isPendingReview = data.gradingStatus === 'PendingReview' || data.score == null;
-          document.getElementById('resScore').innerText = isPendingReview ? 'Chờ chấm' : data.score;
+          document.getElementById('resScore').innerText = isPendingReview
+            ? (document.documentElement.classList.contains('ictu-desktop') ? 'Chờ giảng viên chấm' : 'Chờ chấm')
+            : data.score;
           document.getElementById('resFeedback').innerText = isPendingReview
             ? 'Bài làm đã được ghi nhận. Phần tự luận/lập trình cần giảng viên xác nhận trước khi công bố điểm chính thức.'
             : (data.aiFeedback || 'Đã hoàn tất chấm điểm.');
@@ -3814,6 +3882,7 @@
           `;
         }
       }).join("");
+      window.studentWorkspace?.formatHistory(box);
       box.scrollTop = box.scrollHeight;
     }
 
@@ -3892,7 +3961,7 @@
         return `
           <div onclick="selectAiChatSession('${s.id}')"
             class="p-3.5 hover:bg-blue-50/60 transition cursor-pointer flex items-start justify-between gap-2.5 ${isActive ? 'bg-blue-50/70 border-l-4 border-l-ictu' : ''}">
-            <div class="min-w-0 flex-1 space-y-1">
+            <div class="min-w-0 flex-1 space-y-1" ${window.studentWorkspace ? 'role="button" tabindex="0"' : ''}>
               <div class="flex items-center flex-wrap gap-1.5">
                 <span class="px-2 py-0.5 rounded bg-blue-100 text-ictu text-[10px] font-bold">${escapeHtmlText(s.category || 'Chuyên đề')}</span>
                 ${isActive ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold">● Đang mở</span>' : ''}
@@ -3915,6 +3984,7 @@
       renderCurrentAiChatSession();
       renderAiHistoryDropdownList();
       closeAiHistoryDropdown();
+      if (window.studentWorkspace) document.getElementById('qaForumInput').focus();
     }
 
     function startNewAiChatSession() {
@@ -4033,6 +4103,7 @@
 
       const targetSpan = document.getElementById(replyId);
       const metaSpan = document.getElementById(metaId);
+      window.studentWorkspace?.formatReply(metaSpan, 'loading');
       studyAiInFlight = true;
       if (sendBtn) sendBtn.disabled = true;
 
@@ -4086,7 +4157,13 @@
           targetSpan.classList.add('text-amber-700');
         }
 
-        await typewriterRenderText(targetSpan, replyText);
+        if (window.studentWorkspace) {
+          targetSpan.textContent = replyText;
+          targetSpan.classList.remove('typing-cursor');
+          window.studentWorkspace.formatReply(metaSpan, isError ? 'error' : 'complete');
+        } else {
+          await typewriterRenderText(targetSpan, replyText);
+        }
         box.scrollTop = box.scrollHeight;
 
         if (!isError && replyText) {
@@ -4141,6 +4218,32 @@
         window.chrome.webview.addEventListener('message', event => {
           try {
             const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+            if (msg?.eventType === 'monitoringPolicyState' && isExamInProgress &&
+                currentExamMode === 'monitoring' && msg.sessionId === currentSessionId) {
+              const status = document.getElementById('activeExamModeBannerText');
+              if (status) status.textContent = msg.active
+                ? 'Monitoring: Desktop đang theo dõi ứng dụng đang sử dụng trong ca thi'
+                : 'Monitoring: Đã dừng theo dõi ứng dụng';
+              return;
+            }
+            if (currentMonitoringPolicy && isExamInProgress && currentExamMode === 'monitoring' &&
+                msg?.sessionId === currentSessionId) {
+              if (msg.eventType === 'monitoringAppObservation') {
+                logViolation('MonitoringUnknownApp', '', msg.app);
+                return;
+              }
+              if (msg.eventType === 'monitoringAppReminder' && currentMonitoringPolicy.remindUnknownApps) {
+                document.getElementById('monitoringAppNote').textContent = 'App chưa xác định: ' + msg.app + '. Hãy kiểm tra quy định của đề.';
+                return;
+              }
+            }
+            if (msg?.eventType === 'monitoringAppWarning' && isExamInProgress &&
+                currentExamMode === 'monitoring' && msg.sessionId === currentSessionId) {
+              const warning = 'Ứng dụng không được phép trong ca thi: ' + msg.app;
+              document.getElementById('monitoringLatestWarning').textContent = warning + '. Hãy quay lại bài thi hoặc dùng ứng dụng được phép.';
+              logViolation('MonitoringBlockedApp', warning, msg.app);
+              return;
+            }
             if (msg && msg.eventType === 'nativeViolation') {
               if (currentSessionId > 0 && (isExamSecurityActive || isExamInProgress)) {
                 logViolation(msg.type || 'NativeViolation', msg.details || 'Vi phạm trong ứng dụng thi');

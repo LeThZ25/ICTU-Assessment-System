@@ -1,5 +1,5 @@
-# Authenticated, disposable Development HTTP smoke checks for the demo workflow.
-# Run: powershell -ExecutionPolicy Bypass -File backend_api/Tests/AuthenticatedDemoSmoke.ps1
+# Run from the checkout root with pwsh. Supply -DesktopExe to test an extracted Release.
+param([string]$DesktopExe = 'student_desktop_app/bin/Release/net10.0-windows/student_desktop_app.exe', [switch]$ForegroundQA)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 
@@ -159,13 +159,32 @@ try {
     Invoke-Api $lecturer POST "/api/Lecturer/lessons/$($lesson.lessonId)/publish" 200 @{revisionId=$lesson.revisionId}|Out-Null
     function New-ModeExam($mode, $purpose = 'quiz') {
         $q = if ($purpose -eq 'code') {
-            @{type='code';cloCode='CLO1';questionText='Write a query producing the number two.';programmingLanguage='sql'}
+            if ($ForegroundQA) {
+                @{type='code';cloCode='CLO1';questionText='Print the number two.';programmingLanguage='csharp'}
+            } else {
+                @{type='code';cloCode='CLO1';questionText='Write a query producing the number two.';programmingLanguage='sql'}
+            }
         } else {
             @{type='mcq';cloCode='CLO1';questionText='Which number is even?';optionA='2';optionB='1';optionC='3';optionD='5';correctOption='A'}
         }
-        $exam=Invoke-Api $lecturer POST '/api/Lecturer/create-exam' 200 @{
+        $body=@{
             subjectId=$fixture.subjectId;courseClassId=$fixture.courseClassId;title="Module 2 $mode $purpose";examMode=$mode;durationMinutes=15
             newQuestions=@($q)
+        }
+        if($mode -eq 'monitoring' -and $purpose -eq 'quiz'){
+            $body.monitoringAllowedApps=@('notepad.exe')
+            $body.monitoringBlockedApps=@('mspaint','calc.exe')
+        } elseif ($mode -eq 'monitoring') {
+            $body.monitoringAllowedApps=@('code','devenv')
+            $body.monitoringRemindUnknownApps=($purpose -eq 'proctor')
+        }
+        if ($purpose -eq 'policy-probe') {
+            $body.Remove('newQuestions')
+            $body.questions=@(@{type='mcq';question='Which number is even?';option_a='2';option_b='1';option_c='3';option_d='5';correct_option='A'})
+            $body.monitoringRemindUnknownApps=$true
+            $exam=Invoke-Api $lecturer POST '/api/Lecturer/create-exam-from-matrix' 200 $body
+        } else {
+            $exam=Invoke-Api $lecturer POST '/api/Lecturer/create-exam' 200 $body
         }
         $room=Invoke-Api $lecturer POST "/api/Lecturer/exams/$($exam.examId)/toggle-status" 200 @{}
         return @{id=$exam.examId;otp=$room.accessCode}
@@ -174,19 +193,46 @@ try {
     $kiosk=New-ModeExam 'kiosk'
     $codeExam=New-ModeExam 'monitoring' 'code'
     $force=New-ModeExam 'monitoring' 'proctor'
-    $codePath=Join-Path $runtime 'answer.sql'
-    [IO.File]::WriteAllText($codePath, "SELECT 2;")
+    $codePath=Join-Path $runtime $(if($ForegroundQA){'answer.cs'}else{'answer.sql'})
+    [IO.File]::WriteAllText($codePath, $(if($ForegroundQA){''}else{'SELECT 2; -- thử nghiệm'}))
     $downloads=Join-Path $runtime 'downloads'
     New-Item -ItemType Directory -Path $downloads | Out-Null
     $ka=Invoke-Api $student POST '/api/Student/start-exam' 200 @{examId=$kiosk.id;studentCode=$u.studentCode;accessCode=$kiosk.otp}
     Assert-Value ($ka.examMode -eq 'kiosk' -and $ka.sessionId -gt 0) 'Kiosk API returns the configured mode only after valid join'
     $ks=Invoke-Api $student POST '/api/Student/submit-exam' 200 @{sessionId=$ka.sessionId;answers=@(@{questionId=$ka.questions[0].id;selectedOption='A'})}
     Assert-Value ($ks.score -eq 10) 'Kiosk API saves answers and calculates 10/10 (native lock not invoked)'
-    $exe=(Resolve-Path -LiteralPath 'student_desktop_app/bin/Release/net10.0-windows/student_desktop_app.exe').Path
+    $probeExam=New-ModeExam 'monitoring' 'policy-probe'
+    $probeSession=Invoke-Api $student POST '/api/Student/start-exam' 200 @{examId=$probeExam.id;studentCode=$u.studentCode;accessCode=$probeExam.otp}
+    Assert-Value ($probeSession.monitoringPolicy.remindUnknownApps -and ($probeSession.monitoringPolicy.allowedApps -join ',') -eq 'code,devenv') 'Matrix C# policy survives save and OTP'
+    $event=@{sessionId=$probeSession.sessionId;studentCode=$u.studentCode;violationType='MonitoringUnknownApp';monitoringApp='Code.exe';details='discard-me'}
+    $route='/api/AntiCheat/log-violation'
+    Invoke-Api $student POST $route 400 $event | Out-Null
+    $event.monitoringApp='searchhost'
+    Invoke-Api $student POST $route 400 $event | Out-Null
+    $event.monitoringApp='calc'
+    $event.violationType='MonitoringBlockedApp'
+    Invoke-Api $student POST $route 400 $event | Out-Null
+    $event.violationType='MonitoringUnknownApp'
+    $event.studentCode='WRONG'
+    Invoke-Api $student POST $route 403 $event | Out-Null
+    $event.studentCode=$u.studentCode
+    $first=Invoke-Api $student POST $route 200 $event
+    $event.monitoringApp='CalculatorApp.exe'
+    $dup=Invoke-Api $student POST $route 200 $event
+    Assert-Value ($first.observed -and $dup.ignored) 'Canonical duplicate ignored by server'
+    foreach ($i in 1..12) {
+        $event.monitoringApp="fixture-$i"
+        $last=Invoke-Api $student POST $route 200 $event
+    }
+    $auditRows=@(Invoke-Api $lecturer GET "/api/Lecturer/sessions/$($event.sessionId)/history?observationsOnly=true" 200)
+    Assert-Value ($last.ignored -and $auditRows.Count -eq 12 -and !($auditRows | Where-Object afterJson -match 'discard-me')) '12 per minute, no caller details in audit'
+    Invoke-Api $student POST '/api/Student/submit-exam' 200 @{sessionId=$event.sessionId;answers=@(@{questionId=$probeSession.questions[0].id;selectedOption='A'})} | Out-Null
+    Invoke-Api $student POST $route 409 $event | Out-Null
+    $exe=(Resolve-Path -LiteralPath $DesktopExe).Path
     $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $runtime 'WebviewProfile'
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
-    $app=Start-Process -FilePath $exe -ArgumentList @('--local-qa',$script:baseUrl) -WindowStyle Hidden -WorkingDirectory $runtime -PassThru
-    $test=@{debugPort=$debugPort;code=$u.studentCode;email=$u.email;password=$pass;exam=$monitor.id;otp=$monitor.otp;phase='join';codeExam=$codeExam;force=$force;codePath=$codePath;downloads=$downloads;lessonId=$lesson.lessonId}
+    $app=Start-Process -FilePath $exe -ArgumentList @('--local-qa',$script:baseUrl) -WindowStyle $(if($ForegroundQA){'Normal'}else{'Hidden'}) -WorkingDirectory $runtime -PassThru
+    $test=@{foreground=[bool]$ForegroundQA;debugPort=$debugPort;code=$u.studentCode;email=$u.email;password=$pass;exam=$monitor.id;otp=$monitor.otp;phase='join';codeExam=$codeExam;force=$force;codePath=$codePath;downloads=$downloads;lessonId=$lesson.lessonId}
     $env:ICTU_TEST_DESKTOP=$test|ConvertTo-Json -Compress
     node backend_api/Tests/LocalNativeModule2.mjs
     if($LASTEXITCODE){throw 'WebView2 join failed'}
@@ -194,8 +240,11 @@ try {
     Assert-Value ($app.MainWindowTitle -match 'Monitoring') 'Native app entered Monitoring on the same WebView2 window'
     $monitorRows=@(Invoke-Api $lecturer GET "/api/Lecturer/monitoring/$($monitor.id)" 200)
     $match=@($monitorRows | Where-Object studentCode -eq $u.studentCode)
-    if($match.Count -eq 1 -and $match[0].violationsCount -gt 0){ Write-Output 'PASS: Lecturer sees a Monitoring signal triggered by a simulated window-blur event' }
-    else { Write-Output 'WARN: lecturer signal was not independently established' }
+    Assert-Value ($match.Count -eq 1 -and $match[0].violationsCount -eq 0) 'Lecturer does not see synthetic blur as a Monitoring violation'
+    if ($ForegroundQA) {
+        . (Join-Path $PSScriptRoot 'MonitoringForeground.ps1')
+        Test-BlockedCalculator
+    }
     $second = @(Invoke-Api $admin GET '/api/admin/users' 200 | Where-Object email -eq $fixture.accounts.studentOther)
     if($second.Count -ne 1 -or $second[0].studentCode -eq $u.studentCode){throw 'Expected a distinct second fixture student'}
     $u2=$second[0]; $p2='LocalQA-'+[Guid]::NewGuid().ToString('N').Substring(0,16)+'!'
@@ -206,6 +255,7 @@ try {
     $env:ICTU_TEST_DESKTOP=$test|ConvertTo-Json -Compress
     node backend_api/Tests/LocalNativeModule2.mjs
     if($LASTEXITCODE){throw 'WebView2 submission, receipt or file import failed'}
+    if ($ForegroundQA) { Test-CodeAndReminder }
     $codeRows=@(Invoke-Api $lecturer GET "/api/Lecturer/monitoring/$($codeExam.id)" 200)
     Assert-Value (@($codeRows | Where-Object { $_.studentCode -eq $u.studentCode -and $_.status -eq 'Submitted' }).Count -eq 1) 'Code imported from disk was submitted to the authenticated backend'
     $forceRows=@(Invoke-Api $lecturer GET "/api/Lecturer/monitoring/$($force.id)" 200)
@@ -218,15 +268,25 @@ try {
     Assert-Value ($after.submitted -and $after.receiptId -and $after.submittedAtUtc) 'Authorized proctor submission is confirmed by the backend'
     $audits=@(Invoke-Api $lecturer GET "/api/Lecturer/sessions/$fid/history" 200)
     Assert-Value (@($audits | Where-Object action -eq 'ForceSubmitSession').Count -eq 1) 'Force submit has one lecturer audit record'
+    $observation=@{studentCode=$u.studentCode;sessionId=$fid;violationType='MonitoringUnknownApp';monitoringApp='calc'}
+    Invoke-Api $student POST '/api/AntiCheat/log-violation' 409 $observation | Out-Null
+    $test.proctorSession=$fid
+    $test.proctorReceipt=$after.receiptId
     $test.phase='after-proctor'
     $env:ICTU_TEST_DESKTOP=$test|ConvertTo-Json -Compress
     node backend_api/Tests/LocalNativeModule2.mjs
     if($LASTEXITCODE){throw 'WebView2 did not recover from remote proctor submission or logout failed'}
     $app.Refresh()
     Assert-Value ($app.MainWindowTitle -notmatch 'Monitoring') 'Native window returns to neutral mode after submission'
+    if ($ForegroundQA) {
+        Test-StoppedMonitoring
+        Invoke-Phase logout
+    }
     Write-Output 'NATIVE_MODULE2_INTEGRATION_PASS'
 }
 finally {
+    if ($ForegroundQA -and $calc -and !$calc.HasExited) { $calc.CloseMainWindow() | Out-Null }
+    if ($ForegroundQA -and $editor -and !$editor.HasExited) { $editor.CloseMainWindow() | Out-Null }
     if($app){try{if(!$app.HasExited){$app.CloseMainWindow()|Out-Null;if(!$app.WaitForExit(3000)){Stop-Process -Id $app.Id -Force}}}catch{};$app.Dispose()}
     $env:ICTU_TEST_DESKTOP=$null
     foreach($c in $clients){$c.Dispose()}

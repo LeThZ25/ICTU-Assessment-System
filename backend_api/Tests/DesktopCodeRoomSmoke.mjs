@@ -63,13 +63,14 @@ const roomReady = `selectedCodeRoomId === ${test.roomId} &&
   document.getElementById('codeRoomStatus').textContent !== 'Đang xác minh lượt tham gia...'`;
 
 try {
-  if (test.phase === 'join') {
+  if (test.phase === 'join' || test.phase === 'rejoin') {
     await waitFor('document.readyState === "complete" && typeof loginDemoStudent === "function" && !!window.chrome?.webview');
-    await evaluate(`loginDemoStudent(${JSON.stringify(test.email)})`);
+    if (test.phase === 'join') await evaluate(`loginDemoStudent(${JSON.stringify(test.email)})`);
     await waitFor(dashboardReady);
 
+    await evaluate("switchLmsSection('classroom-test')");
+    await waitFor(`!!document.querySelector('button[onclick="selectStudentCodeRoom(${test.roomId})"]')`);
     const result = await evaluate(`(async () => {
-      switchLmsSection('classroom-test');
       await selectStudentCodeRoom(${test.roomId});
       const before = Date.parse(${JSON.stringify(test.deadline)});
       if (codeRoomJoined || !document.getElementById('codeRoomUploadForm').classList.contains('hidden') ||
@@ -89,12 +90,15 @@ try {
       throw new Error(`Desktop room join/OTP failed: ${JSON.stringify(result)}`);
     }
     console.log('PASS T07/T08 WinForms WebView2 login, revoked/current OTP, native monitoring and server deadline');
-  } else if (test.phase === 'submit') {
+  } else if (test.phase === 'refresh') {
     await command('Page.reload');
     await waitFor(dashboardReady);
     await evaluate(`switchLmsSection('classroom-test')`);
     await waitFor(roomReady + ' && codeRoomJoined && codeRoomActiveNativeId === ' + test.roomId);
 
+    if (!await evaluate(`codeRoomActiveAttempt === ${test.attempt} && codeRoomDeadlineMs === Date.parse(${JSON.stringify(test.deadline)})`))
+      throw new Error('Deadline changed after reload');
+  } else if (test.phase === 'submit') {
     const result = await evaluate(`(async () => {
       if (codeRoomDeadlineMs !== Date.parse(${JSON.stringify(test.deadline)}) ||
           document.getElementById('codeRoomUploadForm').classList.contains('hidden'))
@@ -117,14 +121,31 @@ try {
     await command('Page.reload');
     await waitFor(dashboardReady);
     await evaluate(`switchLmsSection('classroom-test')`);
-    await waitFor(roomReady + ` && document.getElementById('codeRoomStatus').textContent.includes('8.5/10')`);
+    await waitFor(roomReady + ` && document.getElementById('codeRoomStatus').textContent.includes('${test.score}/10')`);
     const result = await evaluate(`({status: document.getElementById('codeRoomStatus').textContent,
       uploadHidden: document.getElementById('codeRoomUploadForm').classList.contains('hidden'),
       nativeId: codeRoomActiveNativeId})`);
     if (!result.uploadHidden || result.nativeId !== 0) {
       throw new Error(`WebView2 graded result failed: ${JSON.stringify(result)}`);
     }
-    console.log('PASS T09 lecturer-confirmed 8.5/10 appears after desktop reload; upload remains locked');
+    console.log(`PASS T09 lecturer-confirmed ${test.score}/10 after reload; upload locked`);
+    if (!result.status.includes(test.feedback)) throw new Error('Missing feedback');
+  } else if (test.phase === 'still-closed' || test.phase === 'reopened') {
+    await evaluate(`selectStudentCodeRoom(${test.roomId})`);
+    const open = test.phase === 'reopened';
+    await waitFor(`codeRoomActiveNativeId === ${open ? test.roomId : 0} &&
+      document.getElementById('codeRoomUploadForm').classList.contains('hidden') === ${!open}`);
+    if (open) {
+      await evaluate(`window.chrome.webview.postMessage(JSON.stringify({
+        action:'examRoomEnded', roomSessionId:${test.roomId}, roomAttempt:1, examMode:'monitoring'
+      }))`);
+    }
+    console.log('PASS same WebView2 room upload enabled=' + open);
+  } else if (test.phase === 'closed') {
+    await evaluate(`selectStudentCodeRoom(${test.roomId})`);
+    await waitFor(`codeRoomActiveNativeId === 0 && document.getElementById('codeRoomUploadForm').classList.contains('hidden')
+      && document.getElementById('codeRoomStatus').textContent.includes('không nhận bài')`);
+  } else if (test.phase === 'exit') {
     await evaluate('setTimeout(exitDesktopApp, 100)');
   } else {
     throw new Error(`Unknown desktop phase: ${test.phase}`);

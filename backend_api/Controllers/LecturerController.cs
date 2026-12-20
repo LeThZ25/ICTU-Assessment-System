@@ -615,6 +615,9 @@ namespace backend_api.Controllers
                 DurationMinutes = dto.DurationMinutes,
                 AccessCode = dto.AccessCode,
                 ExamMode = dto.ExamMode,
+                MonitoringAllowedApps = dto.MonitoringAllowedApps,
+                MonitoringBlockedApps = dto.MonitoringBlockedApps,
+                MonitoringRemindUnknownApps = dto.MonitoringRemindUnknownApps,
                 IsFinalExam = dto.IsFinalExam,
                 QuestionIds = new List<int>(),
                 NewQuestions = dto.Questions.Select(ToStudioQuestion).ToList()
@@ -710,6 +713,7 @@ namespace backend_api.Controllers
                     AccessCode = string.Empty,
                     RequiresOtp = true,
                     ExamMode = sourceExam.ExamMode,
+                    MonitoringPolicyJson = sourceExam.MonitoringPolicyJson,
                     IsFinalExam = sourceExam.IsFinalExam,
                     IsActive = false,
                     CreatedAt = DateTime.UtcNow
@@ -1036,6 +1040,9 @@ namespace backend_api.Controllers
             }
             if (dto.ExamMode != "kiosk" && dto.ExamMode != "monitoring")
                 return BadRequest(new { success = false, message = "Chế độ thi không hợp lệ." });
+            if (!backend_api.Models.MonitoringAppPolicy.TryCreate(dto.MonitoringAllowedApps, dto.MonitoringBlockedApps, out var monitoringPolicy, dto.MonitoringRemindUnknownApps) ||
+                (monitoringPolicy != null && dto.ExamMode != "monitoring"))
+                return BadRequest(new { success = false, code = "MONITORING_POLICY_INVALID", message = "Mỗi danh sách tối đa 25 tên tiến trình (chỉ chữ, số, dấu chấm, gạch dưới hoặc gạch ngang); hai danh sách không được trùng và chỉ dùng cho Monitoring." });
             if (!dto.CourseClassId.HasValue || !await CanManageClass(dto.CourseClassId.Value))
                 return Forbid();
 
@@ -1074,6 +1081,7 @@ namespace backend_api.Controllers
                 AccessCode = string.Empty,
                 RequiresOtp = true,
                 ExamMode = dto.ExamMode,
+                MonitoringPolicyJson = monitoringPolicy?.ToJson(),
                 IsFinalExam = dto.IsFinalExam,
                 IsActive = false,
                 CreatedAt = DateTime.UtcNow
@@ -2655,7 +2663,7 @@ namespace backend_api.Controllers
         }
 
         [HttpGet("sessions/{id}/history")]
-        public async Task<IActionResult> GetSessionHistory(int id)
+        public async Task<IActionResult> GetSessionHistory(int id, [FromQuery] bool observationsOnly = false)
         {
             var examId = await _db.ExamSessions.Where(s => s.Id == id)
                 .Select(s => (int?)s.ExamId).FirstOrDefaultAsync();
@@ -2663,7 +2671,8 @@ namespace backend_api.Controllers
             if (!await CanManageExam(examId.Value)) return Forbid();
 
             var history = await _db.ExamSessionAudits.AsNoTracking()
-                .Where(a => a.ExamSessionId == id)
+                .Where(a => a.ExamSessionId == id && (observationsOnly
+                    ? a.Action == "MonitoringUnknownApp" : a.Action != "MonitoringUnknownApp"))
                 .OrderByDescending(a => a.ChangedAtUtc).ThenByDescending(a => a.Id)
                 .Select(a => new { a.Id, a.Action, a.ActorEmail, a.ChangedAtUtc, a.BeforeJson, a.AfterJson })
                 .ToListAsync();
@@ -2767,6 +2776,9 @@ namespace backend_api.Controllers
         public int DurationMinutes { get; set; } = 30;
         public string AccessCode { get; set; } = string.Empty;
         public string ExamMode { get; set; } = "kiosk";
+        public string[]? MonitoringAllowedApps { get; set; }
+        public bool MonitoringRemindUnknownApps { get; set; }
+        public string[]? MonitoringBlockedApps { get; set; }
         public bool IsFinalExam { get; set; }
         public List<AiGeneratedQuestion> Questions { get; set; } = new();
     }
@@ -2784,6 +2796,9 @@ namespace backend_api.Controllers
         public int DurationMinutes { get; set; } = 30;
         public string AccessCode { get; set; } = string.Empty;
         public string ExamMode { get; set; } = "kiosk";
+        public string[]? MonitoringAllowedApps { get; set; }
+        public bool MonitoringRemindUnknownApps { get; set; }
+        public string[]? MonitoringBlockedApps { get; set; }
         public bool IsFinalExam { get; set; }
         public List<int>? QuestionIds { get; set; }
         public List<CreateManualQuestionDto>? NewQuestions { get; set; }

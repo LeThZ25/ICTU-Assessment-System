@@ -39,21 +39,22 @@
             <td class="text-slate-500 font-mono text-xs">${escapeNotificationHtml(data.timestamp || new Date().toLocaleTimeString('vi-VN'))}</td>
             <td class="font-mono font-bold text-ictu">${escapeNotificationHtml(data.studentCode)}</td>
             <td class="text-slate-900">${escapeNotificationHtml(data.studentName || 'Sinh viên')}</td>
-            <td class="text-rose-700 font-semibold"><span class="inline-flex items-center gap-1.5">${uiIcon('alert-triangle', 'ui-icon-xs text-rose-600')} ${escapeNotificationHtml(data.violationType)}</span></td>
+            <td class="text-rose-700 font-semibold"><span class="inline-flex items-center gap-1.5">${uiIcon('alert-triangle', 'ui-icon-xs text-rose-600')} ${escapeNotificationHtml(data.violationType === 'MonitoringBlockedApp' ? 'App bị cấm · ' + data.details : data.violationType)}</span></td>
             <td><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Cảnh báo</span></td>
           `;
           tableBody.insertBefore(tr, tableBody.firstChild);
         }
 
+        const blocked = data.violationType === 'MonitoringBlockedApp';
         addExamNotification({
           type: 'violation',
-          badgeText: 'Cảnh báo Kiosk',
+          badgeText: data.violationType === 'MonitoringBlockedApp' ? 'App bị cấm' : 'Cảnh báo Kiosk',
           badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200',
-          title: `Cảnh báo vi phạm (${data.violationType || 'Rời màn hình'})`,
-          message: `Thí sinh ${data.studentCode} (${data.studentName || 'Sinh viên'}) vi phạm quy chế thi.`,
+          title: blocked ? 'App bị cấm' : `Cảnh báo vi phạm (${data.violationType || 'Rời màn hình'})`,
+          message: blocked ? `${data.studentCode} · ${data.details}. Cần đối chiếu tín hiệu Desktop.` : `Thí sinh ${data.studentCode} (${data.studentName || 'Sinh viên'}) vi phạm quy chế thi.`,
           timestamp: Date.now()
         });
-        showFloatingToast(`Cảnh báo: Thí sinh ${data.studentCode} — ${data.violationType}`, 'danger');
+        showFloatingToast(`Cảnh báo: Thí sinh ${data.studentCode} — ${blocked ? data.details : data.violationType}`, 'danger');
       });
 
       connection.on("OnStudentSubmitted", function (data) {
@@ -108,12 +109,25 @@
       document.getElementById('modal-violations-timeline').classList.remove('hidden');
       document.getElementById('timelineStudentTitle').innerText = `Thí sinh: ${studentName || 'Mã phiên #' + sessionId}`;
 
+      const history = document.getElementById('unknownAppHistory');
+      history.textContent = 'Đang tải…';
+      fetch('/api/lecturer/sessions/' + sessionId + '/history?observationsOnly=true')
+        .then(response => response.json())
+        .then(rows => {
+          if (currentTimelineSessionId !== sessionId) return;
+          history.textContent = rows.filter(row => row.action === 'MonitoringUnknownApp')
+            .map(row => new Date(row.changedAtUtc).toLocaleString('vi-VN') + ' · ' + JSON.parse(row.afterJson).app)
+            .join('\n') || 'Chưa ghi nhận ứng dụng nào.';
+        }).catch(() => {
+          if (currentTimelineSessionId === sessionId) history.textContent = 'Không tải được nhật ký ứng dụng.';
+        });
       const tbody = document.getElementById('timelineTableBody');
       tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400">Đang tải nhật ký giám sát...</td></tr>`;
 
       try {
         const res = await fetch(`/api/lecturer/violations/${sessionId}/timeline`);
         const logs = await res.json();
+        if (currentTimelineSessionId !== sessionId) return;
         if (logs.length === 0) {
           tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-emerald-700 font-medium">Không có vi phạm quy chế nào trong suốt phiên thi.</td></tr>`;
           return;
@@ -122,7 +136,7 @@
         tbody.innerHTML = logs.map(l => `
           <tr>
             <td class="font-mono text-slate-500 text-xs">${escapeNotificationHtml(l.timestamp || (l.exactTime ? new Date(l.exactTime).toLocaleTimeString('vi-VN') : '--:--'))}</td>
-            <td class="font-semibold text-rose-700">${escapeNotificationHtml(l.violationType)}</td>
+            <td class="font-semibold text-rose-700">${escapeNotificationHtml(l.violationType === 'MonitoringBlockedApp' ? 'App bị cấm' : l.violationType)}</td>
             <td>
               <span class="px-2 py-0.5 rounded text-[11px] font-semibold ${l.severity === 'Critical' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
                 ${escapeNotificationHtml(l.severity || 'Cảnh báo')}
@@ -132,6 +146,7 @@
           </tr>
         `).join("");
       } catch (err) {
+        if (currentTimelineSessionId !== sessionId) return;
         tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-600">Lỗi: ${escapeNotificationHtml(err.message)}</td></tr>`;
       }
     }

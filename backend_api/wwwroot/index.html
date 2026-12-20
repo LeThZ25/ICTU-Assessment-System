@@ -686,8 +686,19 @@
                 <label for="examExecutionMode" class="block text-xs font-semibold text-slate-700 mb-1.5">Chế độ bảo mật phòng thi</label>
                 <select id="examExecutionMode" class="w-full font-medium">
                   <option value="kiosk">Kiosk — Khóa toàn màn hình trên ứng dụng Desktop</option>
-                  <option value="monitoring">Monitoring — Giám sát chuyển tab trên Web/Desktop</option>
+                  <option value="monitoring">Monitoring — Giám sát ứng dụng trên Desktop</option>
                 </select>
+                <fieldset class="mt-2 space-y-2" id="studioMonitoringPolicy" hidden>
+                  <legend class="font-semibold">Ứng dụng trong ca Monitoring</legend>
+                  <p id="studioMonitoringHelp" class="text-xs">Nhập tên tiến trình Windows, mỗi tên một dòng, tối đa 25 tên mỗi danh sách. Ứng dụng không có trong danh sách không tự bị quy là vi phạm. Chỉ Desktop nhận diện ứng dụng, chỉ trong giờ thi.</p>
+                  <button type="button" id="studioMonitoringCSharp" class="ui-btn-sm ui-btn-primary">Lập trình C# · Thêm VS Code và Visual Studio</button>
+                  <p class="text-xs">Khi có danh sách, app chưa xác định chỉ được ghi nhận trong nhật ký phiên. Bỏ trống cả hai để tắt theo dõi app.</p>
+                  <label class="block text-sm"><input type="checkbox" id="studioMonitoringRemind"> Nhắc sinh viên khi dùng app chưa xác định liên tục khoảng 3 giây</label>
+                  <label for="studioMonitoringAllowed" class="block text-xs">Ứng dụng được phép</label>
+                  <textarea id="studioMonitoringAllowed" class="w-full" rows="2" maxlength="1725" aria-describedby="studioMonitoringHelp"></textarea>
+                  <label for="studioMonitoringBlocked" class="block text-xs">Ứng dụng bị cấm</label>
+                  <textarea id="studioMonitoringBlocked" class="w-full" rows="2" maxlength="1725" aria-describedby="studioMonitoringHelp"></textarea>
+                </fieldset>
               </div>
             </div>
 
@@ -1916,6 +1927,10 @@ CLO: CLO1</pre>
         <div>
           <h3 class="text-sm font-bold text-slate-900">Nhật ký Giám sát &amp; Điều khiển Phiên thi</h3>
           <p class="text-xs text-slate-500 mt-0.5" id="timelineStudentTitle">Thí sinh: --</p>
+          <p class="text-xs text-slate-600">Tín hiệu Desktop cần đối chiếu trước khi kết luận.</p>
+          <details class="text-sm"><summary>App chưa xác định · Chỉ ghi nhận</summary>
+            <div id="unknownAppHistory" class="max-h-32 overflow-auto whitespace-pre-line"></div>
+          </details>
         </div>
         <button type="button" onclick="closeViolationsTimeline()" aria-label="Đóng" class="ui-btn-icon !w-8 !h-8">
           <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
@@ -1998,8 +2013,19 @@ CLO: CLO1</pre>
           <label for="pkgExamMode" class="block text-xs font-semibold text-slate-700 mb-1">Chế độ thực hiện</label>
           <select id="pkgExamMode" class="w-full">
             <option value="kiosk">Kiosk — Khóa toàn màn hình trên ứng dụng Desktop</option>
-            <option value="monitoring">Monitoring — Giám sát chuyển cửa sổ</option>
+            <option value="monitoring">Monitoring — Giám sát ứng dụng trên Desktop</option>
           </select>
+                <fieldset class="mt-2 space-y-2" id="packageMonitoringPolicy" hidden>
+                  <legend class="font-semibold">Ứng dụng trong ca Monitoring</legend>
+                  <p id="packageMonitoringHelp" class="text-xs">Nhập tên tiến trình Windows, mỗi tên một dòng, tối đa 25 tên mỗi danh sách. Ứng dụng không có trong danh sách không tự bị quy là vi phạm. Chỉ Desktop nhận diện ứng dụng, chỉ trong giờ thi.</p>
+                  <button type="button" id="packageMonitoringCSharp" class="ui-btn-sm ui-btn-primary">Lập trình C# · Thêm VS Code và Visual Studio</button>
+                  <p class="text-xs">Khi có danh sách, app chưa xác định chỉ được ghi nhận trong nhật ký phiên. Bỏ trống cả hai để tắt theo dõi app.</p>
+                  <label class="block text-sm"><input type="checkbox" id="packageMonitoringRemind"> Nhắc sinh viên khi dùng app chưa xác định liên tục khoảng 3 giây</label>
+                  <label for="packageMonitoringAllowed" class="block text-xs">Ứng dụng được phép</label>
+                  <textarea id="packageMonitoringAllowed" class="w-full" rows="2" maxlength="1725" aria-describedby="packageMonitoringHelp"></textarea>
+                  <label for="packageMonitoringBlocked" class="block text-xs">Ứng dụng bị cấm</label>
+                  <textarea id="packageMonitoringBlocked" class="w-full" rows="2" maxlength="1725" aria-describedby="packageMonitoringHelp"></textarea>
+                </fieldset>
         </div>
         <div class="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2 text-xs text-slate-700">
           <label class="flex items-center gap-2.5 cursor-pointer">

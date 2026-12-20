@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -1929,8 +1929,8 @@ using (var upgraded = new SqliteConnection("Data Source=:memory:"))
     read.CommandText = "SELECT COUNT(*) FROM AiRubrics WHERE ExamQuestionSourceId IS NULL";
     Check(AtBoundary(upgraded, 8) && (long)read.ExecuteScalar()! == 1,
         "WEB06 v7 to v8 preserves rubric without guessing question binding");
-    SqliteSchemaVersioning.EnsureCurrent(upgraded);
-    SqliteSchemaVersioning.EnsureCurrent(upgraded);
+    SqliteSchemaVersioning.ApplyThrough(upgraded, 9);
+    SqliteSchemaVersioning.ApplyThrough(upgraded, 9);
     Check(AtBoundary(upgraded, 9) && (long)read.ExecuteScalar()! == 1,
         "WEB06 v8 to v9 preserves unbound rubric across repeat migration");
 }

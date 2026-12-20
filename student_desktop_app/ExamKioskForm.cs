@@ -16,23 +16,24 @@ namespace student_desktop_app
     {
         private WebView2? _webView;
         private Panel? _fallbackPanel;
-        private TextBox? _txtServerUrl;
+        private Label? _connectionTitle;
         private Label? _lblFallbackStatus;
         private Button? _btnRetry;
 
         private System.Windows.Forms.Timer? _processScanTimer;
+        private MonitoringAppWatcher? _appWatcher;
         private readonly HashSet<string> _reportedProcesses = new();
         private readonly string[] _blacklistedProcesses = new[] { "anydesk", "teamviewer", "ultraviewer", "discord", "obs64" };
 
         private int _violationCount = 0;
-        private int _activeSessionId = 0;
+        private readonly ExamSessionCoordinator _sessions;
         private bool _isExamSecurityActive = false;
         private bool _isInternalDialogOpen = false;
         private bool _isFormFullyLoaded = false;
         private DateTime _lastDeactivateViolation = DateTime.MinValue;
 
-        private readonly string _portalOrigin;
-        private string _targetUrl;
+
+        private readonly string _targetUrl;
 
         // Win32 Low-Level Keyboard Hook
         private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -63,7 +64,7 @@ namespace student_desktop_app
         public ExamKioskForm(string serverUrl)
         {
             _targetUrl = serverUrl;
-            _portalOrigin = new Uri(serverUrl).GetLeftPart(UriPartial.Authority);
+            _sessions = new ExamSessionCoordinator(new Uri(serverUrl));
 
             ConfigureKioskWindow();
             InitializeComponent();
@@ -103,7 +104,13 @@ namespace student_desktop_app
 
             this.FormClosing += (s, e) =>
             {
+                if (e.CloseReason == CloseReason.UserClosing && _sessions.BlockUserClose)
+                {
+                    e.Cancel = true;
+                    return;
+                }
                 CleanupTimersAndHook();
+                StopAppMonitoring();
             };
         }
 
@@ -150,120 +157,71 @@ namespace student_desktop_app
 
         private void BuildFallbackPanel()
         {
-            _fallbackPanel = new Panel
-            {
-                Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(0, 51, 102),
-                Visible = false
-            };
+            var blue = Color.FromArgb(0, 79, 164);
+            _fallbackPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, AutoScroll = true };
+            Controls.Add(_fallbackPanel);
+            _fallbackPanel.BringToFront();
 
-            var centerCard = new Panel
+            var content = new Panel { BackColor = Color.White };
+            _fallbackPanel.Controls.Add(content);
+            Label Line(string text, float size, bool bold, Color color)
             {
-                Width = 520,
-                Height = 360,
-                BackColor = Color.White,
-                Padding = new Padding(30)
-            };
-            centerCard.Location = new Point((this.ClientSize.Width - centerCard.Width) / 2, (this.ClientSize.Height - centerCard.Height) / 2);
-
-            _fallbackPanel.Resize += (s, e) =>
-            {
-                centerCard.Location = new Point((_fallbackPanel.Width - centerCard.Width) / 2, (_fallbackPanel.Height - centerCard.Height) / 2);
-            };
-
-            var picLogo = new PictureBox
-            {
-                Size = new Size(64, 64),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                Location = new Point((centerCard.Width - 64) / 2, 20),
-                BackColor = Color.Transparent
-            };
-            if (File.Exists("ictu_logo.png"))
-            {
-                picLogo.Image = Image.FromFile("ictu_logo.png");
+                var label = new Label
+                {
+                    Text = text, Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+                    ForeColor = color, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false
+                };
+                content.Controls.Add(label);
+                return label;
             }
 
-            var lblTitle = new Label
+            var logo = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "ICTU" };
+            using (var stream = typeof(ExamKioskForm).Assembly.GetManifestResourceStream("ictu_logo.png"))
             {
-                Text = "HỆ THỐNG HỌC TẬP & KHẢO THÍ THÔNG MINH",
-                Font = new Font("Segoe UI", 12F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(0, 51, 102),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(10, 95),
-                Size = new Size(500, 30)
-            };
-
-            _lblFallbackStatus = new Label
-            {
-                Text = "Chưa kết nối được tới máy chủ khảo thí.\nVui lòng kiểm tra lại dịch vụ Backend đang chạy trên cổng 5000.",
-                Font = new Font("Segoe UI", 9F),
-                ForeColor = Color.FromArgb(100, 116, 139),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(10, 130),
-                Size = new Size(500, 40)
-            };
-
-            var lblUrl = new Label
-            {
-                Text = "Địa chỉ máy chủ (Server URL):",
-                Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(51, 65, 85),
-                Location = new Point(40, 185),
-                AutoSize = true
-            };
-
-            _txtServerUrl = new TextBox
-            {
-                Text = _targetUrl,
-                Font = new Font("Segoe UI", 9.5F),
-                Location = new Point(40, 210),
-                Size = new Size(440, 32)
-            };
-
+                if (stream != null)
+                {
+                    using var image = Image.FromStream(stream);
+                    logo.Image = new Bitmap(image);
+                    logo.Disposed += (_, _) => logo.Image.Dispose();
+                }
+            }
+            content.Controls.Add(logo);
+            var brand = Line("ICTU   /   CỔNG SINH VIÊN", 10, true, blue);
+            _connectionTitle = Line("Đang kết nối với ICTU…", 19, true, Color.FromArgb(15, 42, 76));
+            _lblFallbackStatus = Line("Vui lòng chờ trong khi ứng dụng mở cổng sinh viên.", 11, false,
+                Color.FromArgb(62, 83, 108));
             _btnRetry = new Button
             {
-                Text = "KẾT NỐI LẠI HỆ THỐNG LMS",
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(0, 74, 153),
-                FlatStyle = FlatStyle.Flat,
-                Location = new Point(40, 260),
-                Size = new Size(440, 42),
-                Cursor = Cursors.Hand
+                Text = "Thử kết nối lại", ForeColor = Color.White, BackColor = blue,
+                FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand, Visible = false, TabIndex = 0
             };
             _btnRetry.FlatAppearance.BorderSize = 0;
-            _btnRetry.Click += async (s, e) =>
+            content.Controls.Add(_btnRetry);
+            void Arrange()
             {
-                if (!IsPortalPage(_txtServerUrl.Text.Trim())) return;
-                _targetUrl = _txtServerUrl.Text.Trim();
-                _lblFallbackStatus.Text = "Đang kết nối lại tới máy chủ...";
-                _lblFallbackStatus.ForeColor = Color.FromArgb(0, 74, 153);
-                _btnRetry.Enabled = false;
-
-                await Task.Delay(500);
-                if (_webView != null && _webView.CoreWebView2 != null)
-                {
-                    string navUrl = _targetUrl.Contains("?")
-                    ? $"{_targetUrl}&_t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
-                    : $"{_targetUrl}?_t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
-                _webView.CoreWebView2.Navigate(navUrl);
-                }
-                else
-                {
-                    await InitializeWebViewAsync();
-                }
-                _btnRetry.Enabled = true;
+                int Px(int n) => LogicalToDeviceUnits(n);
+                var width = Math.Max(Px(310), Math.Min(Px(530), ClientSize.Width - Px(40)));
+                var height = Px(346);
+                content.SetBounds(Math.Max(0, (ClientSize.Width - width) / 2),
+                    Math.Max(0, (ClientSize.Height - height) / 2), width, height);
+                logo.SetBounds((width - Px(76)) / 2, 0, Px(76), Px(76));
+                brand.SetBounds(0, Px(90), width, Px(26));
+                _connectionTitle.SetBounds(0, Px(120), width, Px(72));
+                _lblFallbackStatus.SetBounds(0, Px(192), width, Px(82));
+                _btnRetry.SetBounds((width - Px(220)) / 2, Px(290), Px(220), Px(48));
+            }
+            Resize += (_, _) => Arrange();
+            DpiChanged += (_, _) => Arrange();
+            Arrange();
+            _btnRetry.Click += async (_, _) =>
+            {
+                _btnRetry.Visible = false;
+                _connectionTitle.Text = "Đang kết nối lại…";
+                _lblFallbackStatus.Text = "Vui lòng chờ trong khi ứng dụng mở cổng sinh viên.";
+                if (_webView?.CoreWebView2 == null) await InitializeWebViewAsync();
+                else _webView.CoreWebView2.Navigate(_targetUrl);
             };
-
-            centerCard.Controls.Add(picLogo);
-            centerCard.Controls.Add(lblTitle);
-            centerCard.Controls.Add(_lblFallbackStatus);
-            centerCard.Controls.Add(lblUrl);
-            centerCard.Controls.Add(_txtServerUrl);
-            centerCard.Controls.Add(_btnRetry);
-
-            _fallbackPanel.Controls.Add(centerCard);
-            this.Controls.Add(_fallbackPanel);
         }
 
         private async Task InitializeWebViewAsync()
@@ -275,6 +233,54 @@ namespace student_desktop_app
                 var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
 
                 await _webView!.EnsureCoreWebView2Async(env);
+
+                _webView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+                // Older LCMS releases hard-code a dark sign-in panel, even in light mode.
+                var portal = new Uri(_targetUrl).GetLeftPart(UriPartial.Path);
+                await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync($$"""
+                    if (window === window.top && location.origin + location.pathname === {{JsonSerializer.Serialize(portal)}}) {
+                      document.addEventListener('DOMContentLoaded', () => {
+                        if (document.documentElement.classList.contains('ictu-desktop')) return;
+                        const style = document.createElement('style');
+                        style.textContent = `
+                          #accountSwitchModal {
+                            color-scheme: light;
+                            background: #f0f6fc !important;
+                            overflow: auto;
+                            align-items: safe center;
+                          }
+                          #accountSwitchModal > div {
+                            margin: auto;
+                            background: white;
+                            border-color: #cad8e9;
+                            box-shadow: 0 16px 50px #163c6917;
+                          }
+                          #accountSwitchModal h2 { color: #112e53 }
+                          #accountSwitchModal :is(label,p) { color: #435976 }
+                          #accountSwitchModal input {
+                            background: white !important;
+                            color: #112e53 !important;
+                            border-color: #899eb7 !important;
+                          }
+                          #accountSwitchModal :is(a,button) {
+                            background: #eef5ff;
+                            color: #10447f;
+                            border: 1px solid #becfe4;
+                          }
+                          #accountSwitchModal #studentPasswordForm button {
+                            background: #0755ae;
+                            color: white;
+                            font-size: 14px;
+                          }
+                          #accountSwitchModal #studentPasswordForm button:hover { background: #063f87 }
+                          #accountSwitchModal :focus-visible { outline: 3px solid #0755ae; outline-offset: 3px }
+                          #accountSwitchModal #loginGateError { color: #952411; background: #fff1ee }
+                          #demoStudentLogins { border-color: #cad8e9 }
+                        `;
+                        document.head.append(style);
+                      }, {once:true});
+                    }
+                    """);
 
                 // Security Hardening: Lockdown browser settings
                 var settings = _webView.CoreWebView2.Settings;
@@ -298,7 +304,21 @@ namespace student_desktop_app
                 };
 
                 // Bridge communication from Web to Native C#
-                _webView.CoreWebView2.NavigationStarting += (_, nav) => nav.Cancel = !IsPortalPage(nav.Uri);
+                _webView.CoreWebView2.NavigationStarting += (_, nav) =>
+                {
+                    nav.Cancel = !_sessions.IsPortalPage(nav.Uri);
+                    if (!nav.Cancel && _appWatcher != null)
+                    {
+                        StopAppMonitoring();
+                        _sessions.ResetMonitoringForNavigation();
+                    }
+                };
+                _webView.CoreWebView2.ProcessFailed += (_, _) =>
+                {
+                    if (_appWatcher == null) return;
+                    StopAppMonitoring();
+                    _sessions.ResetMonitoringForNavigation();
+                };
                 _webView.CoreWebView2.WebMessageReceived += HandleWebMessageReceived;
 
                 _webView.NavigationCompleted += (s, e) =>
@@ -310,7 +330,8 @@ namespace student_desktop_app
                     }
                     else
                     {
-                        ShowFallbackScreen($"Không thể tải cổng LMS: {e.WebErrorStatus}. Vui lòng kiểm tra lại Backend API (cổng 5000).");
+                        ShowFallbackScreen("Chưa kết nối được với ICTU",
+                            "Kiểm tra kết nối mạng rồi thử lại. Nếu đang thi, hãy báo giám thị và kiểm tra trạng thái bài trước khi nộp lại.");
                     }
                 };
 
@@ -319,64 +340,51 @@ namespace student_desktop_app
                     : $"{_targetUrl}?_t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
                 _webView.CoreWebView2.Navigate(navUrl);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ShowFallbackScreen($"Lỗi khởi tạo nhân trình duyệt: {ex.Message}");
+                ShowFallbackScreen("Không mở được cổng sinh viên",
+                    "Thử kết nối lại. Nếu vẫn gặp lỗi, hãy nhờ cán bộ kỹ thuật kiểm tra Microsoft Edge WebView2 Runtime.");
             }
         }
 
-        private void ShowFallbackScreen(string msg)
+        private void ShowFallbackScreen(string title, string message)
         {
-            if (_lblFallbackStatus != null)
-            {
-                _lblFallbackStatus.Text = msg;
-                _lblFallbackStatus.ForeColor = Color.FromArgb(225, 29, 72);
-            }
-            if (_webView != null) _webView.Visible = false;
-            if (_fallbackPanel != null) _fallbackPanel.Visible = true;
+            _connectionTitle!.Text = title;
+            _lblFallbackStatus!.Text = message;
+            _fallbackPanel!.Visible = true;
+            _fallbackPanel.BringToFront();
+            _btnRetry!.Visible = true;
+            _btnRetry.Focus();
         }
-
-        private bool IsPortalPage(string address) =>
-            Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
-            string.Equals(uri.GetLeftPart(UriPartial.Authority), _portalOrigin, StringComparison.OrdinalIgnoreCase) &&
-            uri.AbsolutePath == AppConfig.PortalPath;
 
         private void HandleWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
-            if (!IsPortalPage(e.Source)) return;
             try
             {
-                using var doc = JsonDocument.Parse(e.TryGetWebMessageAsString());
-                var root = doc.RootElement;
-                if (!root.TryGetProperty("action", out var action) || action.ValueKind != JsonValueKind.String) return;
-                switch (action.GetString())
+                var message = e.TryGetWebMessageAsString();
+                var decision = _sessions.Receive(e.Source, message);
+                switch (decision)
                 {
-                    case "exit" when _activeSessionId == 0:
+                    case Decision.Exit:
                         Close();
                         break;
-                    case "proctorExit" when _isExamSecurityActive:
+                    case Decision.RequestProctor:
                         HandleProctorExit();
                         break;
-                    case "examStarted":
-                        if (!root.TryGetProperty("sessionId", out var sid) || !sid.TryGetInt32(out int sessionId) ||
-                            sessionId <= 0 || (_activeSessionId != 0 && sessionId != _activeSessionId) ||
-                            !root.TryGetProperty("examMode", out var modeEl) || modeEl.ValueKind != JsonValueKind.String) return;
-                        var mode = modeEl.GetString();
-                        if (mode is not ("monitoring" or "kiosk")) return;
-                        _activeSessionId = sessionId;
+                    case Decision.Kiosk:
+                    case Decision.Monitoring:
                         _violationCount = 0;
                         _reportedProcesses.Clear();
-                        SetExamSecurityMode(mode == "kiosk");
-                        if (mode == "monitoring")
-                            Text = "IAS - ICTU Assessment System [Monitoring]";
-                        break;
-                    case "examEnded":
-                        if (root.TryGetProperty("sessionId", out var ended) && ended.TryGetInt32(out int completed) &&
-                            completed > 0 && completed == _activeSessionId)
+                        SetExamSecurityMode(decision == Decision.Kiosk);
+                        if (decision == Decision.Monitoring)
                         {
-                            _activeSessionId = 0;
-                            SetExamSecurityMode(false);
+                            Text = "IAS - ICTU Assessment System [Monitoring]";
+                            StartAppMonitoring(message);
                         }
+                        break;
+                    case Decision.End:
+                        StopAppMonitoring();
+                        SetExamSecurityMode(false);
                         break;
                 }
             }
@@ -385,6 +393,37 @@ namespace student_desktop_app
             catch (ArgumentException) { }
         }
 
+
+        private void StartAppMonitoring(string message)
+        {
+            StopAppMonitoring();
+            using var document = JsonDocument.Parse(message);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("sessionId", out var id) || !id.TryGetInt32(out var sessionId) ||
+                !root.TryGetProperty("monitoringPolicy", out var policy) || policy.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("monitoringRemainingMs", out var expires) || !expires.TryGetInt32(out var remainingMs) ||
+                remainingMs <= 0 || remainingMs > 24 * 60 * 60 * 1000)
+                return;
+
+            var config = backend_api.Models.MonitoringAppPolicy.FromJson(policy.GetRawText());
+            if (config == null) return;
+            _appWatcher = new MonitoringAppWatcher(this, config, remainingMs, (eventType, app) =>
+                SendAppMonitoringMessage(new { eventType, sessionId, app }), () =>
+                SendAppMonitoringMessage(new { eventType = "monitoringPolicyState", sessionId, active = false }));
+            SendAppMonitoringMessage(new { eventType = "monitoringPolicyState", sessionId, active = true });
+        }
+
+        private void SendAppMonitoringMessage(object payload)
+        {
+            if (_webView?.CoreWebView2 is { } web && _sessions.IsPortalPage(web.Source))
+                web.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+        }
+
+        private void StopAppMonitoring()
+        {
+            _appWatcher?.Dispose();
+            _appWatcher = null;
+        }
 
         private void SetupKeyboardHook()
         {
