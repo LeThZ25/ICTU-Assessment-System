@@ -10,18 +10,17 @@ namespace student_desktop_app
         {
             ApplicationConfiguration.Initialize();
 
-            string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk";
+            var options = AppConfig.ResolveLaunchOptions(args);
 
-            foreach (var arg in args)
+            if (options.UseLegacyLoginForm)
             {
-                if (arg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    serverUrl = arg;
-                }
+                // Chỉ dùng cho luồng phát triển legacy (--legacy)
+                Application.Run(new LoginForm(options.PortalUrl, useLegacy: true));
+                return;
             }
 
-            // Server session / SSO is the single source of student identity.
-            Application.Run(new ExamKioskForm(serverUrl));
+            // Mở thẳng cổng Sinh viên trong WebView2; danh tính & SSO do phiên backend quản lý
+            Application.Run(new ExamKioskForm(options.PortalUrl, options.BackendBaseUrl));
         }
     }
 }
