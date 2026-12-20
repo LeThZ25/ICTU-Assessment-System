@@ -36,7 +36,7 @@ namespace student_desktop_app
 
         private readonly ApiClient _api;
         private readonly ExamSessionCoordinator _coordinator = new();
-        private readonly Uri? _expectedPortalUri;
+        private Uri? _expectedPortalUri;
         private string _targetUrl;
 
         // Win32 Low-Level Keyboard Hook
@@ -225,7 +225,7 @@ namespace student_desktop_app
 
             _lblFallbackStatus = new Label
             {
-                Text = "Chưa kết nối được tới máy chủ khảo thí.\nVui lòng kiểm tra lại dịch vụ Backend đang chạy trên cổng 5000.",
+                Text = "Chưa kết nối được tới máy chủ khảo thí.\nVui lòng kiểm tra kết nối mạng hoặc địa chỉ máy chủ.",
                 Font = new Font("Segoe UI", 9F),
                 ForeColor = Color.FromArgb(100, 116, 139),
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -265,6 +265,7 @@ namespace student_desktop_app
             _btnRetry.Click += async (s, e) =>
             {
                 _targetUrl = _txtServerUrl.Text.Trim();
+                Uri.TryCreate(_targetUrl, UriKind.Absolute, out _expectedPortalUri);
                 _lblFallbackStatus.Text = "Đang kết nối lại tới máy chủ...";
                 _lblFallbackStatus.ForeColor = Color.FromArgb(0, 74, 153);
                 _btnRetry.Enabled = false;
