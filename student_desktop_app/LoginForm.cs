@@ -33,7 +33,6 @@ namespace student_desktop_app
 
         private readonly Dictionary<string, string> _knownStudents = new(StringComparer.OrdinalIgnoreCase)
         {
-            { "DTC235210069", "Phạm Hồng Ngọc Kiên" },
             { "DTC205122001", "Nguyễn Văn An" },
             { "DTC205122002", "Trần Thị Bình" }
         };

@@ -75,13 +75,13 @@ namespace student_desktop_app
 
         public ExamMonitoringForm(
             string serverUrl = $"{AppConfig.BackendBaseUrl}/student_web.html?mode=desktop_kiosk&examMode=monitoring",
-            string studentCode = "DTC235210069",
-            string studentName = "Phạm Hồng Ngọc Kiên",
+            string studentCode = "",
+            string studentName = "",
             int activeSessionId = 0)
         {
             _targetUrl = EnsureMonitoringParam(serverUrl);
-            _activeStudentCode = string.IsNullOrWhiteSpace(studentCode) ? "DTC235210069" : studentCode;
-            _activeStudentName = string.IsNullOrWhiteSpace(studentName) ? "Phạm Hồng Ngọc Kiên" : studentName;
+            _activeStudentCode = studentCode?.Trim() ?? "";
+            _activeStudentName = studentName?.Trim() ?? "";
             _activeSessionId = activeSessionId;
             _api = new ApiClient(AppConfig.BackendBaseUrl);
 

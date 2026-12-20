@@ -26,8 +26,8 @@ namespace student_desktop_app
 
         private int _violationCount = 0;
         private int _activeSessionId = 0;
-        private string _activeStudentCode = "DTC235210069";
-        private string _activeStudentName = "Phạm Hồng Ngọc Kiên";
+        private string _activeStudentCode = "";
+        private string _activeStudentName = "";
         private bool _isExamSecurityActive = false;
         private bool _isInternalDialogOpen = false;
         private bool _isFormFullyLoaded = false;
@@ -64,12 +64,12 @@ namespace student_desktop_app
 
         public ExamKioskForm(
             string serverUrl = $"{AppConfig.BackendBaseUrl}/student_web.html?mode=desktop_kiosk",
-            string studentCode = "DTC235210069",
-            string studentName = "Phạm Hồng Ngọc Kiên")
+            string studentCode = "",
+            string studentName = "")
         {
             _targetUrl = serverUrl;
-            _activeStudentCode = string.IsNullOrWhiteSpace(studentCode) ? "DTC235210069" : studentCode;
-            _activeStudentName = string.IsNullOrWhiteSpace(studentName) ? "Phạm Hồng Ngọc Kiên" : studentName;
+            _activeStudentCode = studentCode?.Trim() ?? "";
+            _activeStudentName = studentName?.Trim() ?? "";
             _api = new ApiClient(AppConfig.BackendBaseUrl);
 
             ConfigureKioskWindow();
