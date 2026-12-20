@@ -545,11 +545,18 @@ async function loadLcmsCodeSubmissions() {
     const data = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/code-submissions`);
     if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
     const submissions = data.submissions || [];
-    if (!submissions.length) { list.textContent = 'Ca thi này chưa có bài lập trình được nộp.'; return; }
-    const rubricNote = data.hasApprovedRubric
-      ? '<div class="p-2 bg-indigo-50 border border-indigo-200 rounded text-indigo-900"><i class="fa-solid fa-robot mr-1"></i>Bài kiểm tra có rubric AI đã duyệt: "AI gợi ý" chấm theo từng tiêu chí. Điểm chỉ là gợi ý, giảng viên phải xác nhận.</div>'
-      : '<div class="p-2 bg-amber-50 border border-amber-200 rounded text-amber-900">Bài kiểm tra chưa có rubric AI đã duyệt (tạo ở tab Tài liệu → Rubric AI). "AI gợi ý" chỉ nhận xét sơ bộ.</div>';
-    list.innerHTML = rubricNote + submissions.map(s => `
+    const roomRubric = {
+      rubric: 'Phòng dùng rubric AI đã duyệt và được cố định khi phát hành.',
+      preliminary: 'Phòng không có rubric AI trong snapshot; AI chỉ hỗ trợ nhận xét sơ bộ.',
+      manual: 'Phòng không có căn cứ chấm AI hợp lệ; cần chấm thủ công.'
+    };
+    const roomStatus = roomRubric[data.gradingMode] || '';
+    if (!submissions.length) { list.textContent = [roomStatus, 'Ca thi này chưa có bài lập trình được nộp.'].filter(Boolean).join(' '); return; }
+    const guidance = {
+      rubric: 'Gợi ý theo rubric đã chốt khi phát hành phòng. Giảng viên duyệt điểm.',
+      preliminary: 'Nhận xét sơ bộ theo yêu cầu đã lưu của phòng. Giảng viên duyệt điểm.'
+    };
+    list.innerHTML = (roomStatus ? `<p class="text-slate-700">${roomStatus}</p>` : '') + submissions.map(s => `
       <div class="p-3 border rounded-lg space-y-2" data-code-submission="${Number(s.id)}">
         <div class="font-semibold text-slate-800">${lcmsEscape(s.studentCode)} · ${lcmsEscape(s.originalFileName)} · ${lcmsEscape(s.language)}</div>
         <div>Trạng thái: ${lcmsEscape(s.status)} · Điểm giảng viên: ${s.score == null ? 'Chờ chấm' : `${Number(s.score)}/10`}</div>
@@ -560,7 +567,9 @@ async function loadLcmsCodeSubmissions() {
         <div class="flex flex-wrap items-center gap-2">
           <a class="text-ictu underline" href="/api/lecturer/code-submissions/${Number(s.id)}/file">Tải mã nguồn</a>
           ${s.status !== 'LecturerConfirmed' ? `
-            <button type="button" data-code-action="ai" class="ui-btn ui-btn-blue-soft">Lấy gợi ý AI</button>
+            ${['rubric', 'preliminary'].includes(s.gradingMode)
+              ? `<span>${guidance[s.gradingMode]}</span><button type="button" data-code-action="ai" class="ui-btn ui-btn-blue-soft">Lấy gợi ý AI</button>`
+              : '<span>Phòng thiếu căn cứ chấm hợp lệ, cần chấm thủ công.</span>'}
             <input data-code-score type="number" min="0" max="10" step="0.1" value="${s.aiSuggestedScore ?? ''}" placeholder="Điểm 0–10" class="w-28">
             <input data-code-feedback type="text" value="${lcmsEscape(s.feedbackReport || '')}" placeholder="Nhận xét của giảng viên..." class="flex-1 min-w-[180px]">
             <button type="button" data-code-action="confirm" class="ui-btn ui-btn-success">Xác nhận điểm</button>

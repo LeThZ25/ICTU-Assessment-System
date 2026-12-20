@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -21,6 +21,13 @@ static void Check(bool condition, string description)
 {
     if (!condition) throw new InvalidOperationException($"FAIL: {description}");
     Console.WriteLine($"PASS: {description}");
+}
+
+await ReportRegressionTests.RunAsync(Check);
+if (args.SequenceEqual(new[] { "--report-rubric-regression" }))
+{
+    await RubricSnapshotTests.RunAsync(Check);
+    return;
 }
 
 static string SerializeOk(IActionResult result)
@@ -284,6 +291,7 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     Check(rooms.Contains("\"Id\":1701") && rooms.Contains("\"SubmissionCount\":1"),
         "lecturer room list exposes owned LCMS session with submitted code count");
     var codeList = SerializeOk(await controller.ListCodeSubmissions(1701));
+    Check(codeList.Contains("\"gradingMode\":\"preliminary\""), "WEB05 frozen guide permits preliminary feedback only");
     Check(codeList.Contains("\"Id\":1801") && codeList.Contains("\"StudentCode\":\"SV001\""),
         "lecturer can list submissions in an owned LCMS room");
     var subjectDocuments = SerializeOk(await controller.GetSubjectDocuments(1));
@@ -1730,8 +1738,7 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         SubjectId = subj.Id, ExamId = exam.Id, InClassAssessmentId = 1,
         Question = "Valid exam question", ExpectedAnswer = "Valid expected answer"
     }, m3Stub), 400), "BUG-05: rejects ambiguous Exam and assessment targets");
-    var hwQueue = new HomeworkAiGradingQueue();
-    SerializeOk(await lcms.ApproveAiRubric(aiRubricId, m3Stub, hwQueue));
+    SerializeOk(await lcms.ApproveAiRubric(aiRubricId, m3Stub));
     Check(savedAiRubric.ExamId == exam.Id && savedAiRubric.Status == "Approved",
         "BUG-05: approval retains Exam target");
     using (var generatedCode = JsonDocument.Parse(SerializeOk(await lcms.GenerateAiRubric(new GenerateAiRubricDto
@@ -1740,7 +1747,7 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     }, m3Stub))))
     {
         var codeRubricId = generatedCode.RootElement.GetProperty("rubric").GetProperty("Id").GetInt32();
-        SerializeOk(await lcms.ApproveAiRubric(codeRubricId, m3Stub, hwQueue));
+        SerializeOk(await lcms.ApproveAiRubric(codeRubricId, m3Stub));
     }
     Check(await db.AiRubrics.CountAsync(r => r.ExamId == exam.Id && r.Status == "Approved" &&
         r.ExamQuestionSourceId.HasValue) == 2, "Graphify: approving a rubric does not unapprove a different question's rubric");
@@ -1786,6 +1793,8 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     await db.SaveChangesAsync();
     SerializeOk(await stuCtrl.StartExam(startDto));
     Check(examSession.AiRubricSnapshotJson == pinnedJson, "H01: resume retains the original rubric after update or deletion");
+    m3Stub.GradeDelay = TimeSpan.FromMilliseconds(150);
+    var elapsed = System.Diagnostics.Stopwatch.StartNew();
     SerializeOk(await stuCtrl.SubmitExam(new SubmitExamDto
     {
         SessionId = examSession.Id,
@@ -1795,6 +1804,9 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
             EssayAnswer = "Đóng gói dùng access modifier private/public; kế thừa cho phép lớp con mở rộng lớp cha."
         }).Append(new AnswerSubmissionDto { QuestionId = codeQuestion.Id, CodeAnswer = "return items.Count;" }).ToList()
     }, m3Stub));
+    elapsed.Stop();
+    Console.WriteLine($"METRIC exam submit questions=3 module3_calls={gradeCalls.Count} delay_ms=150 elapsed_ms={elapsed.ElapsedMilliseconds}");
+    m3Stub.GradeDelay = TimeSpan.Zero;
     var gradedSessionAnswers = await db.ExamAnswers.AsNoTracking().Where(a => a.ExamSessionId == examSession.Id).ToListAsync();
     Check(gradedSessionAnswers.Count == 3 &&
         gradedSessionAnswers.All(a => a.GradingStatus == "PendingReview" && a.Score == 0) &&
@@ -1850,6 +1862,29 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
         a.ExamSessionId == examSession.Id && a.QuestionId == essayQuestion.Id);
     Check(outageAnswer.AiSuggestedScore == null && outageAnswer.GradingStatus == "PendingReview",
         "H01: rubric service outage never switches a pinned essay to a different scoring guide");
+
+    foreach (var fault in new[] { 429, 503, 504 })
+    {
+        SerializeOk(await lcms.ReopenSession(examSession.Id));
+        SerializeOk(await stuCtrl.StartExam(startDto));
+        using var handler = new GradingFaultHandler(fault);
+        using var http = new HttpClient(handler);
+        var client = handler.CreateClient(http);
+        SerializeOk(await differentGuideClient.SubmitExam(new SubmitExamDto
+        {
+            SessionId = examSession.Id,
+            Answers = [new AnswerSubmissionDto { QuestionId = essayQuestion.Id, EssayAnswer = "Fault fixture" },
+                new AnswerSubmissionDto { QuestionId = codeQuestion.Id, CodeAnswer = "return 1;" }]
+        }, client));
+        var saved = await db.ExamSessions.AsNoTracking().Include(s => s.Answers).SingleAsync(s => s.Id == examSession.Id);
+        Check(handler.Kinds.Order().SequenceEqual(new[] { "code", "typed" }) &&
+            (fault != 504 || handler.Cancelled == 2) &&
+            saved.Status == "Submitted" && saved.GradingStatus == "PendingReview" && saved.Score == 0 &&
+            saved.AiRubricSnapshotJson == pinnedJson && saved.Answers.Count == 3 &&
+            saved.Answers.Any(a => a.EssayAnswer == "Fault fixture") && saved.Answers.Any(a => a.CodeAnswer == "return 1;") &&
+            saved.Answers.All(a => a.AiSuggestedScore == null && a.LecturerScore == null && a.Score == 0),
+            $"WEB07 {(fault == 504 ? "timeout" : fault)} preserves essay, code and snapshot with no official grade");
+    }
 }
 
 // Exercise the exact v7 -> v8 upgrade on a disposable SQLite snapshot, retaining an old approved rubric.
@@ -1858,12 +1893,10 @@ using (var upgraded = new SqliteConnection("Data Source=:memory:"))
 {
     legacy.Open();
     upgraded.Open();
-    SqliteSchemaVersioning.EnsureCurrent(legacy);
+    SqliteSchemaVersioning.ApplyThrough(legacy, 7);
     using (var cmd = legacy.CreateCommand())
     {
         cmd.CommandText = """
-            ALTER TABLE AiRubrics DROP COLUMN ExamQuestionSourceId;
-            DELETE FROM SchemaMigrations WHERE Version >= 8;
             INSERT INTO AiRubrics (SubjectId, ExamId, AssessmentContext, QuestionText, ExpectedAnswer,
                 RubricJson, Status, Grounded, CreatedByEmail, CreatedAtUtc, UpdatedAtUtc)
             VALUES (1, 7, 'in_class', 'Legacy synthetic prompt', 'Legacy key',
@@ -1871,18 +1904,35 @@ using (var upgraded = new SqliteConnection("Data Source=:memory:"))
             """;
         cmd.ExecuteNonQuery();
     }
+    static bool AtBoundary(SqliteConnection db, int version)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT (SELECT MAX(Version) FROM SchemaMigrations),
+                (SELECT COUNT(*) FROM pragma_table_info('AiRubrics') WHERE name='ExamQuestionSourceId'),
+                (SELECT COUNT(*) FROM pragma_table_info('ExamSessions') WHERE name='AiRubricSnapshotJson') +
+                (SELECT COUNT(*) FROM pragma_table_info('HomeSubmissions') WHERE name='AiRubricSnapshotJson') +
+                (SELECT COUNT(*) FROM pragma_table_info('ExamRoomSessions') WHERE name='GradingSnapshotJson') +
+                (SELECT COUNT(*) FROM pragma_table_info('CodeSubmissions') WHERE name IN ('AiCriteriaJson','AiFlags')),
+                (SELECT COUNT(*) FROM AiRubrics WHERE ExamId=7 AND QuestionText='Legacy synthetic prompt'
+                    AND ExpectedAnswer='Legacy key' AND Status='Approved' AND RubricJson='{}'),
+                (SELECT COUNT(*) FROM pragma_foreign_key_check);
+            """;
+        using var row = cmd.ExecuteReader();
+        return row.Read() && row.GetInt32(0) == version && row.GetInt32(1) == (version >= 8 ? 1 : 0) &&
+            row.GetInt32(2) == (version >= 9 ? 5 : 0) && row.GetInt32(3) == 1 && row.GetInt32(4) == 0;
+    }
+    Check(AtBoundary(legacy, 7), "WEB06 v7 fixture has original rubric and no v8/v9 additions");
     legacy.BackupDatabase(upgraded);
-    SqliteSchemaVersioning.EnsureCurrent(upgraded);
-    SqliteSchemaVersioning.EnsureCurrent(upgraded);
+    SqliteSchemaVersioning.ApplyThrough(upgraded, 8);
     using var read = upgraded.CreateCommand();
-    read.CommandText = """
-        SELECT (SELECT MAX(Version) FROM SchemaMigrations), ExamId, QuestionText, Status, ExamQuestionSourceId
-        FROM AiRubrics WHERE QuestionText = 'Legacy synthetic prompt';
-        """;
-    using var data = read.ExecuteReader();
-    Check(data.Read() && data.GetInt32(0) == SqliteSchemaVersioning.CurrentVersion && data.GetInt32(1) == 7 &&
-          data.GetString(2) == "Legacy synthetic prompt" && data.GetString(3) == "Approved" && data.IsDBNull(4) &&
-          !data.Read(), "Graphify: upgrade of a v7 SQLite backup preserves legacy rubric and never guesses its question binding");
+    read.CommandText = "SELECT COUNT(*) FROM AiRubrics WHERE ExamQuestionSourceId IS NULL";
+    Check(AtBoundary(upgraded, 8) && (long)read.ExecuteScalar()! == 1,
+        "WEB06 v7 to v8 preserves rubric without guessing question binding");
+    SqliteSchemaVersioning.ApplyThrough(upgraded, 9);
+    SqliteSchemaVersioning.ApplyThrough(upgraded, 9);
+    Check(AtBoundary(upgraded, 9) && (long)read.ExecuteScalar()! == 1,
+        "WEB06 v8 to v9 preserves unbound rubric across repeat migration");
 }
 
 await RubricSnapshotTests.RunAsync(Check);

@@ -16,10 +16,13 @@ import httpx
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description="Smoke-test LCMS against the repository AI service and Windows desktop.")
 parser.add_argument("--ai", action="store_true", help="Start the Python AI service with its configured model.")
+parser.add_argument("--desktop-exe", type=Path, help="Exercise an extracted Release instead of building Desktop.")
 parser.add_argument("--desktop", action="store_true", help="Build and exercise the Windows WebView2 app.")
 parser.add_argument("--code-room", action="store_true", help="Exercise the ExamRoomSession OTP and code-file contract.")
 parser.add_argument("--legacy-db", type=Path, help="Upgrade a temporary SQLite backup of an existing database.")
 args = parser.parse_args()
+if args.desktop_exe:
+    args.desktop = True
 if not (args.ai or args.desktop or args.code_room or args.legacy_db):
     parser.error("Select at least one integration to verify.")
 test_dir = Path(__file__).resolve().parent
@@ -27,7 +30,7 @@ runtime = Path(tempfile.mkdtemp(prefix=".module-smoke-", dir=test_dir))
 runtime_resolved = runtime.resolve()
 fixture = json.loads((test_dir / "Fixtures/demo-v2.json").read_text(encoding="utf-8-sig"))
 published = runtime / "publish"
-desktop = runtime / "desktop/student_desktop_app.exe"
+desktop = args.desktop_exe.resolve(strict=True) if args.desktop_exe else runtime / "desktop/student_desktop_app.exe"
 children = []
 succeeded = False
 live_ai_issues = []
@@ -66,7 +69,8 @@ try:
     if args.desktop:
         if os.name != "nt":
             raise RuntimeError("Windows with the WebView2 Runtime is required for --desktop.")
-        subprocess.run(["dotnet", "build", str(root / "student_desktop_app/student_desktop_app.csproj"), "--no-restore",
+        if not args.desktop_exe:
+            subprocess.run(["dotnet", "build", "-c", "Release", str(root / "student_desktop_app/student_desktop_app.csproj"), "--no-restore",
                         "-o", str(desktop.parent), "-v:q"], check=True)
     port = free_port()
     url = f'http://127.0.0.1:{port}'
@@ -184,7 +188,7 @@ try:
         room_id = room['id']
         rotated = checked(lecturer.post(f'/api/Lecturer/exam-room-sessions/{room_id}/reissue-otp'))
         debug_port = free_port()
-        native = launch('desktop', [str(desktop), url + '/student_web.html?mode=desktop_kiosk'], desktop.parent,
+        native = launch('desktop', [str(desktop), '--local-qa', url], desktop.parent,
                         {'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={debug_port} --remote-debugging-address=127.0.0.1',
                          'WEBVIEW2_USER_DATA_FOLDER': str(runtime / 'webview-profile'),
                          'TMP': str(runtime), 'TEMP': str(runtime)})
@@ -194,32 +198,80 @@ try:
                         'otp': rotated['sessionOtp'], 'deadline': room['submissionDeadlineUtc'],
                         'email': fixture['accounts']['student'],
                         'code': fixture['accounts']['studentCode'], 'contents': contents}
-        for phase in ('join', 'submit', 'grade'):
+        handles = set()
+
+        def room_phase(phase, monitoring):
             subprocess.run(['node', str(test_dir / 'DesktopCodeRoomSmoke.mjs')],
                            env={**os.environ, 'ICTU_TEST_DESKTOP': json.dumps({**desktop_test, 'phase': phase})},
                            check=True, timeout=75)
-            status = checked(student.get(f'/api/Student/exam-room-sessions/{room_id}/status'))
-            if phase == 'join':
-                assert status['joined'] and status['canSubmit'] and status['submission'] is None
-            elif phase == 'submit':
-                assert status['submission']['status'] == 'PendingGrading' and not status['canSubmit']
-                submissions = checked(lecturer.get(f'/api/Lecturer/exam-room-sessions/{room_id}/code-submissions'))['submissions']
-                assert len(submissions) == 1
-                submission_id = submissions[0]['id']
-                assert submissions[0]['originalFileName'] == 'desktop_main.py'
-                received = lecturer.get(f'/api/Lecturer/code-submissions/{submission_id}/file')
-                assert received.status_code == 200 and received.content == contents.encode('utf-8')
-                duplicate = student.post('/api/Student/submit-code-file',
-                                         data={'sessionId': str(room_id)},
-                                         files={'file': ('again.py', b'print(1)', 'text/plain')})
-                assert duplicate.status_code == 409 and duplicate.json()['code'] == 'ALREADY_SUBMITTED'
-                graded = checked(lecturer.post(f'/api/Lecturer/code-submissions/{submission_id}/confirm',
-                                               json={'score': 8.5, 'feedback': 'Reviewed on desktop'}))
-                assert graded['submission']['status'] == 'LecturerConfirmed'
-            else:
-                assert status['submission']['score'] == 8.5 and not status['canSubmit']
-        assert native.wait(timeout=10) == 0, 'Windows client did not close normally'
+            title = 'IAS - ICTU Assessment System' + (' [Monitoring]' if monitoring else '')
+            handle = subprocess.check_output(['powershell', '-NoProfile', '-Command',
+                f"$p=Get-Process -Id {native.pid}; for($i=0;$i -lt 50;$i++){{"
+                f"$p.Refresh(); if($p.MainWindowTitle -ceq '{title}'){{$p.MainWindowHandle.ToInt64(); exit 0}}; Start-Sleep -Milliseconds 100}}; exit 1"],
+                text=True, timeout=15)
+            handles.add(int(handle.strip()))
+            assert len(handles) == 1 and 0 not in handles
+            print(f'PASS WinForms PID={native.pid} HWND={handle.strip()} room={room_id} {phase}: {title}', flush=True)
+
+        status_url = f'/api/Student/exam-room-sessions/{room_id}/status'
+        history_url = f'/api/Lecturer/exam-room-sessions/{room_id}/code-submissions'
+        for attempt, score in enumerate((8.5, 9.5), start=1):
+            feedback = f'Reviewed on desktop attempt {attempt}'
+            contents = f'def answer():\n    return {41 + attempt}\n'
+            desktop_test.update(attempt=attempt, contents=contents, score=score, feedback=feedback)
+            if attempt == 2:
+                room_phase('still-closed', False)
+                previous = submission_id
+                checked(lecturer.post(f'/api/Lecturer/code-submissions/{previous}/reopen'))
+            for phase in ('join' if attempt == 1 else 'reopened', 'refresh'):
+                status = checked(student.get(status_url))
+                assert status['roomAttempt'] == attempt and status['joined'] == (phase != 'join')
+                assert status['canSubmit'] == (phase != 'join') and status['submission'] is None
+                room_phase(phase, True)
+                status = checked(student.get(status_url))
+                assert status['roomAttempt'] == attempt and status['joined'] and status['canSubmit']
+                assert status['submission'] is None
+                assert len(checked(lecturer.get(history_url))['submissions']) == attempt - 1
+            room_phase('submit', False)
+            status = checked(student.get(status_url))
+            assert status['roomAttempt'] == attempt and not status['canSubmit']
+            assert status['submission']['status'] == 'PendingGrading'
+            submission_id = status['submission']['id']
+            assert status['submission']['originalFileName'] == 'desktop_main.py'
+            received = lecturer.get(f'/api/Lecturer/code-submissions/{submission_id}/file')
+            assert received.status_code == 200 and received.content == contents.encode('utf-8')
+            duplicate = student.post('/api/Student/submit-code-file', data={'sessionId': str(room_id)},
+                                     files={'file': ('again.py', b'print(1)', 'text/plain')})
+            assert duplicate.status_code == 409 and duplicate.json()['code'] == 'ALREADY_SUBMITTED'
+            checked(lecturer.post(f'/api/Lecturer/code-submissions/{submission_id}/confirm',
+                                  json={'score': score, 'feedback': feedback}))
+            room_phase('grade', False)
+            status = checked(student.get(status_url))
+            assert not status['canSubmit'] and status['roomAttempt'] == attempt
+            history = {s['id']: s for s in checked(lecturer.get(history_url))['submissions']}
+            assert len(history) == attempt
+            for result in (status['submission'], history[submission_id]):
+                assert result['status'] == 'LecturerConfirmed' and result['score'] == score
+                assert result['feedbackReport'] == feedback
+            if attempt == 2:
+                assert submission_id != previous and history[previous]['status'] == 'Reopened'
+                assert history[previous]['score'] == 8.5
+            print(f'PASS attempt={attempt} submission={submission_id} duplicate=409 score={score} feedback matches', flush=True)
         checked(lecturer.post(f'/api/Lecturer/exam-room-sessions/{room_id}/close'))
+        room = checked(lecturer.post(
+            f'/api/Lecturer/in-class-assessments/{code_room_assessment_id}/sessions',
+            json={'courseClassId': fixture['courseClassId'], 'ipPolicy': 'any'}))['session']
+        room_id = room['id']
+        rotated = checked(lecturer.post(f'/api/Lecturer/exam-room-sessions/{room_id}/reissue-otp'))
+        desktop_test.update(roomId=room_id, oldOtp=room['sessionOtp'], otp=rotated['sessionOtp'],
+                            deadline=room['submissionDeadlineUtc'])
+        room_phase('rejoin', True)
+        checked(lecturer.post(f'/api/Lecturer/exam-room-sessions/{room_id}/close'))
+        room_phase('closed', False)
+        subprocess.run(['node', str(test_dir / 'DesktopCodeRoomSmoke.mjs')],
+                       env={**os.environ, 'ICTU_TEST_DESKTOP': json.dumps({**desktop_test, 'phase': 'exit'})},
+                       check=True, timeout=15)
+        assert native.wait(timeout=10) == 0, 'Windows client did not close normally'
         print('PASS T07–T09 native desktop ExamRoomSession contract persisted in isolated SQLite', flush=True)
     elif args.desktop:
         exam = checked(lecturer.post('/api/Lecturer/create-exam', json={
@@ -228,7 +280,7 @@ try:
         opened = checked(lecturer.post(f'/api/Lecturer/exams/{exam}/toggle-status', json={}))
         fresh = checked(lecturer.post(f'/api/Lecturer/exams/{exam}/reissue-otp', json={}))
         debug_port = free_port()
-        native = launch('desktop', [str(desktop), url + '/student_web.html?mode=desktop_kiosk'], desktop.parent,
+        native = launch('desktop', [str(desktop), '--local-qa', url], desktop.parent,
                         {'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={debug_port} --remote-debugging-address=127.0.0.1',
                          'WEBVIEW2_USER_DATA_FOLDER': str(runtime / 'webview-profile'),
                          'TMP': str(runtime), 'TEMP': str(runtime)})

@@ -6,7 +6,7 @@ namespace backend_api.Data;
 
 public static class SqliteSchemaVersioning
 {
-    public const int CurrentVersion = 9;
+    public const int CurrentVersion = 10;
 
     // Defaults match the legacy upgrader so existing attempts and admission rules are unchanged.
     private static readonly (string Table, string Column, string Definition)[] LegacyColumns =
@@ -177,8 +177,13 @@ public static class SqliteSchemaVersioning
         return repaired.Count;
     }
 
-    public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false)
+    public static void EnsureCurrent(SqliteConnection connection, bool seedDevelopment = false) =>
+        ApplyThrough(connection, CurrentVersion, seedDevelopment);
+
+    // The smoke suite exercises the same migration chain at each supported handover boundary.
+    internal static void ApplyThrough(SqliteConnection connection, int target, bool seedDevelopment = false)
     {
+        if (target is < 7 or > CurrentVersion) throw new ArgumentOutOfRangeException(nameof(target));
         // Acquire the write lock before inspecting the ledger so concurrent startups agree
         // on which migration runs and the schema/data changes commit with its version.
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -194,7 +199,7 @@ public static class SqliteSchemaVersioning
 
         using var read = CreateCommand(connection, transaction, "SELECT COALESCE(MAX(Version), 0) FROM SchemaMigrations");
         var version = Convert.ToInt32(read.ExecuteScalar());
-        if (version > CurrentVersion)
+        if (version > target)
             throw new InvalidOperationException("SQLite database schema is newer than this application version.");
 
         if (version < 2)
@@ -332,7 +337,7 @@ public static class SqliteSchemaVersioning
             record.ExecuteNonQuery();
         }
 
-        if (version < 8)
+        if (version < 8 && target >= 8)
         {
             if (!ColumnNames(connection, transaction, "AiRubrics").Contains("ExamQuestionSourceId"))
                 Execute(connection, transaction, "ALTER TABLE \"AiRubrics\" ADD COLUMN \"ExamQuestionSourceId\" INTEGER NULL;");
@@ -342,7 +347,7 @@ public static class SqliteSchemaVersioning
             record.ExecuteNonQuery();
         }
 
-        if (version < 9)
+        if (version < 9 && target >= 9)
         {
             foreach (var (table, column) in new[]
             {
@@ -359,6 +364,16 @@ public static class SqliteSchemaVersioning
             }
             using var record = CreateCommand(connection, transaction,
                 "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (9, 'Freeze rubric payloads and align code grading columns', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 10 && target >= 10)
+        {
+            if (!ColumnNames(connection, transaction, "Exams").Contains("MonitoringPolicyJson"))
+                Execute(connection, transaction, "ALTER TABLE \"Exams\" ADD COLUMN \"MonitoringPolicyJson\" TEXT NULL;");
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (10, 'Per-exam monitoring app policy', $at)");
             record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
             record.ExecuteNonQuery();
         }

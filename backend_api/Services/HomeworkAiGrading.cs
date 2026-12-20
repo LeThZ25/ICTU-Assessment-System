@@ -15,15 +15,21 @@ using Microsoft.Extensions.Logging;
 
 namespace backend_api.Services
 {
-    public enum HomeworkAiOutcome { Graded, NeedsReview, NoApprovedRubric, NotPending, NotFound, AiFailed }
+    public enum HomeworkAiOutcome
+    {
+        // Retained for callers built against the original enum; current AI grading never returns it.
+        Graded = 0,
+        NeedsReview = 1,
+        NoApprovedRubric = 2,
+        NotPending = 3,
+        NotFound = 4,
+        AiFailed = 5
+    }
 
     public sealed record HomeworkAiGradeResult(HomeworkAiOutcome Outcome, string? Result = null, string? Message = null);
 
     /// <summary>
-    /// Grades one homework submission with the assignment's approved AI rubric (Module 3, homework = PASS/FAIL).
-    /// An unflagged AI verdict is final. A flagged one (Module 3 status "needs_review": suspected cheating,
-    /// unreadable...) stays Pending with the AI suggestion for the lecturer. An AI call failure also leaves the
-    /// submission Pending (the lecturer can retry or grade by hand).
+    /// Every Module 3 verdict is a suggestion. Only a lecturer can finalize homework.
     /// </summary>
     public class HomeworkAiGrader
     {
@@ -45,10 +51,8 @@ namespace backend_api.Services
             if (sub == null) return new(HomeworkAiOutcome.NotFound);
             if (sub.Result != "Pending" || sub.Status != "Submitted") return new(HomeworkAiOutcome.NotPending);
 
-            if (sub.AiRubricSnapshotJson == null) return new(HomeworkAiOutcome.NoApprovedRubric);
             var rubric = AiRubricSnapshot.Read<AiRubricSnapshot>(sub.AiRubricSnapshotJson);
-            if (rubric?.GetRubric() is not { } rubricObj)
-                return await FailAsync(submissionId, "Bản rubric của lượt nộp không hợp lệ, vui lòng chấm thủ công.");
+            if (rubric?.GradingRubric() is not { } rubricObj) return new(HomeworkAiOutcome.NoApprovedRubric);
 
             var answer = sub.AnswerText ?? string.Empty;
             if (answer.Length > MaxAnswerChars) answer = answer[..MaxAnswerChars];
@@ -83,44 +87,20 @@ namespace backend_api.Services
             var flags = string.Join(",", (body["flags"] as JsonArray ?? new JsonArray())
                 .Select(Module3Payloads.Str).Where(f => !string.IsNullOrWhiteSpace(f)));
             if (flags.Length > 500) flags = flags[..500];
-            // Module 3 sets status "needs_review" when a review flag is raised (suspected cheating, unreadable,
-            // truncated...). Such a result is only a suggestion: the submission stays Pending for the lecturer.
-            var needsReview = Module3Payloads.Str(body["status"]) != "final" || flags.Length > 0;
+            if (flags.Length == 0 && Module3Payloads.Str(body["status"]) != "final") flags = "needs_review";
 
-            int updated;
-            if (needsReview)
-            {
-                updated = await _db.HomeSubmissions
-                    .Where(s => s.Id == submissionId && s.Result == "Pending" && s.Status == "Submitted")
-                    .ExecuteUpdateAsync(set => set
-                        .SetProperty(s => s.RawPercent, metPercent)
-                        .SetProperty(s => s.AiSuggestedResult, suggested)
-                        .SetProperty(s => s.AiFlags, flags.Length > 0 ? flags : "needs_review")
-                        .SetProperty(s => s.AiFeedback, feedback)
-                        .SetProperty(s => s.AiCriteriaJson, criteriaJson)
-                        .SetProperty(s => s.AiError, (string?)null), ct);
-                if (updated == 0) return new(HomeworkAiOutcome.NotPending);
-                _log.LogInformation("Homework submission {Id}: AI suggests {Verdict}, flagged for lecturer review ({Flags})",
-                    submissionId, verdict, flags);
-                return new(HomeworkAiOutcome.NeedsReview, suggested, flags);
-            }
-
-            updated = await _db.HomeSubmissions
+            var updated = await _db.HomeSubmissions
                 .Where(s => s.Id == submissionId && s.Result == "Pending" && s.Status == "Submitted")
                 .ExecuteUpdateAsync(set => set
-                    .SetProperty(s => s.Result, suggested)
-                    .SetProperty(s => s.FailReason, passed ? null : "BelowThreshold")
                     .SetProperty(s => s.RawPercent, metPercent)
-                    .SetProperty(s => s.GradedBy, "AI")
                     .SetProperty(s => s.AiSuggestedResult, suggested)
-                    .SetProperty(s => s.AiFlags, (string?)null)
+                    .SetProperty(s => s.AiFlags, flags.Length == 0 ? null : flags)
                     .SetProperty(s => s.AiFeedback, feedback)
                     .SetProperty(s => s.AiCriteriaJson, criteriaJson)
                     .SetProperty(s => s.AiError, (string?)null), ct);
             if (updated == 0) return new(HomeworkAiOutcome.NotPending);
 
-            _log.LogInformation("Homework submission {Id} graded by AI: {Verdict}", submissionId, verdict);
-            return new(HomeworkAiOutcome.Graded, suggested);
+            return new(HomeworkAiOutcome.NeedsReview, suggested, flags.Length == 0 ? null : flags);
         }
 
         /// <summary>Share of rubric points whose criterion was met (lecturer-facing only, never shown to students).</summary>
@@ -154,7 +134,8 @@ namespace backend_api.Services
     public class HomeworkAiGradingQueue
     {
         private readonly Channel<int> _channel = Channel.CreateBounded<int>(
-            new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropWrite });
+            // Nonblocking TryWrite must return false at capacity. DropWrite reports success even when it discards the ID.
+            new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.Wait });
 
         public bool Enqueue(int submissionId) => _channel.Writer.TryWrite(submissionId);
         public IAsyncEnumerable<int> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);

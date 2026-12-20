@@ -54,7 +54,7 @@ function Invoke-Api {
             $actual = [int]$response.StatusCode
             $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($actual -ne $Expected) {
-                throw "FAIL: $Method $Path expected $Expected, got $actual. Body: $text"
+                throw "FAIL: $Method $Path expected $Expected, got $actual."
             }
             $script:passCount++
             [Console]::WriteLine("PASS: $Method $Path -> $Expected")
@@ -165,6 +165,11 @@ try {
     $studentSession = Invoke-Api $student 'GET' '/api/Auth/session' 200
     Assert-Value ($studentSession.user.studentCode -eq $fixture.accounts.studentCode) 'Student cookie binds student identity'
 
+    # The retained C# signatures must not add or shadow MVC actions.
+    $missingRubric = Invoke-Api $lecturer 'POST' '/api/Lecturer/ai-rubrics/2147483647/approve' 404 @{}
+    $missingAttempt = Invoke-Api $lecturer 'POST' '/api/Lecturer/home-submissions/2147483647/confirm-ai' 404 @{ result = 'Pass' }
+    Assert-Value ($missingRubric.code -eq 'NOT_FOUND' -and $missingAttempt.code -eq 'NOT_FOUND') 'Rubric and confirmation routes reach the original authorized actions'
+
     # T03: exercise all three roles, wrong-role login, revocation and session renewal.
     Invoke-Api $anonymous 'GET' '/api/admin/users' 401 | Out-Null
     Invoke-Api $lecturer 'GET' '/api/admin/users' 403 | Out-Null
@@ -245,6 +250,33 @@ try {
     Assert-Value (@($subjects | Where-Object { $_.id -eq $fixture.subjectId }).Count -eq 1) 'Lecturer sees owned subject'
     $classes = @(Invoke-Api $student 'GET' "/api/Student/my-classes/$($fixture.accounts.studentCode)" 200)
     Assert-Value (@($classes | Where-Object { $_.courseClassId -eq $fixture.courseClassId }).Count -eq 1) 'Student sees enrolled class'
+
+    Invoke-Api $anonymous 'GET' '/' 200 | Out-Null
+    Invoke-Api $anonymous 'GET' '/admin.html' 200 | Out-Null
+    Invoke-Api $anonymous 'GET' '/student_web.html' 200 | Out-Null
+    $csvExam = Invoke-Api $lecturer 'POST' '/api/Lecturer/create-exam' 200 @{
+        subjectId = $fixture.subjectId
+        courseClassId = $fixture.courseClassId
+        title = 'H01 CSV fixture'
+        examMode = 'monitoring'
+        durationMinutes = 15
+        newQuestions = @(@{ type = 'mcq'; cloCode = 'CLO1'; questionText = 'Which number is even?'
+            optionA = '2'; optionB = '1'; optionC = '3'; optionD = '5'; correctOption = 'A' })
+    }
+    $toggle = "/api/Lecturer/exams/$($csvExam.examId)/toggle-status"
+    $opened = Invoke-Api $lecturer 'POST' $toggle 200 @{}
+    $attempt = Invoke-Api $student 'POST' '/api/Student/start-exam' 200 @{
+        examId = $csvExam.examId; studentCode = $fixture.accounts.studentCode; accessCode = $opened.accessCode
+    }
+    $qid = $attempt.questions[0].id
+    Invoke-Api $student 'POST' '/api/Student/submit-exam' 200 @{
+        sessionId = $attempt.sessionId; answers = @(@{ questionId = $qid; selectedOption = 'A' })
+    } | Out-Null
+    Invoke-Api $lecturer 'POST' '/api/Lecturer/override-score' 200 @{
+        sessionId = $attempt.sessionId; newScore = 8.5; lecturerFeedback = "Review, `"OK`"`nLine two"
+        questionScores = @(@{ questionId = $qid; score = 8.5 })
+    } | Out-Null
+    Invoke-Api $lecturer 'POST' $toggle 200 @{} | Out-Null
 
     $demoExams = @($fixture.exams)
     $regularExamOtp = $null
@@ -407,7 +439,7 @@ try {
         'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($chrome -and (Get-Command node -ErrorAction SilentlyContinue)) {
-        & node (Join-Path $PSScriptRoot 'BrowserDemoSmoke.mjs') $script:baseUrl $chrome $regularExamOtp
+        $regularExamOtp | & node (Join-Path $PSScriptRoot 'BrowserDemoSmoke.mjs') $script:baseUrl $chrome -
         if ($LASTEXITCODE -ne 0) { throw "Browser demo smoke failed with exit code $LASTEXITCODE" }
         $record = Invoke-Api $lecturer 'GET' "/api/Lecturer/home-assignments/$multiQuestionAssignmentId/submissions" 200
         $submittedText = [string]$record.submissions[0].answerText
@@ -582,9 +614,15 @@ finally {
     $env:LOCALAPPDATA = $previousLocalAppData
     $env:ICTU_HTTP_SMOKE = $previousSmokeMode
     $env:Database__Path = $previousDbPath
-    if (Test-Path $runtime) {
+    if (Test-Path -LiteralPath $runtime) {
+        $resolvedRuntime = (Resolve-Path -LiteralPath $runtime).Path
+        $scriptRoot = (Resolve-Path -LiteralPath $PSScriptRoot).Path
+        if (-not [string]::Equals((Split-Path -Parent $resolvedRuntime), $scriptRoot, [StringComparison]::OrdinalIgnoreCase) -or
+            (Split-Path -Leaf $resolvedRuntime) -notmatch '^\.authenticated-smoke-[0-9a-f]{32}$') {
+            throw 'Refusing to remove a directory outside the temporary smoke-test scope.'
+        }
         for ($retry = 0; $retry -lt 5; $retry++) {
-            try { Remove-Item -LiteralPath $runtime -Recurse -Force -ErrorAction Stop; break }
+            try { Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force -ErrorAction Stop; break }
             catch {
                 if ($retry -eq 4) { Write-Warning "Temporary test directory remains at $runtime" }
                 else { Start-Sleep -Milliseconds 300 }

@@ -8,7 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup Label="Disable legacy authentication and disconnected standalone forms in this integration build">
+    <Compile Remove="LoginForm.cs;ExamMonitoringForm.cs;ExamForm.cs;ResultForm.cs;ApiClient.cs;Models.cs" />
+  </ItemGroup>
+
   <ItemGroup>
+    <Compile Include="../backend_api/Models/MonitoringAppPolicy.cs" Link="MonitoringAppPolicy.cs" />
+    <EmbeddedResource Include="ictu_logo.png" LogicalName="ictu_logo.png" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.14" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
   </ItemGroup>

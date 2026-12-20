@@ -14,7 +14,7 @@ namespace backend_api.Controllers
 {
     /// <summary>
     /// Lecturer AI features backed by Module 3: AI rubric generation/edit/validation/approval, AI grading of
-    /// homework (PASS/FAIL, final) and in-class submissions (suggestion, the lecturer confirms).
+    /// homework (PASS/FAIL) and in-class submissions. The lecturer confirms both.
     /// </summary>
     public partial class LecturerController
     {
@@ -147,6 +147,13 @@ namespace backend_api.Controllers
             if (dto?.Rubric is not JsonObject rubricObj)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Thiếu nội dung rubric." });
 
+            var question = dto.Question?.Trim();
+            var expectedAnswer = dto.ExpectedAnswer?.Trim();
+            if (question is { Length: > 2000 })
+                return BadRequest(new { success = false, code = "VALIDATION", field = "question", message = "Câu hỏi tối đa 2.000 ký tự." });
+            if (expectedAnswer is { Length: > 10000 })
+                return BadRequest(new { success = false, code = "VALIDATION", field = "expectedAnswer", message = "Đáp án mẫu tối đa 10.000 ký tự." });
+
             // Backend-owned fields: the client cannot approve or change grounding/score scale by editing JSON.
             rubricObj["status"] = "draft";
             rubricObj["grounded"] = entity.Grounded;
@@ -158,10 +165,10 @@ namespace backend_api.Controllers
                 entity.ExamQuestionSourceId = match.Id;
                 entity.QuestionText = match.QuestionText.Trim();
             }
-            else if (!string.IsNullOrWhiteSpace(dto.Question) && dto.Question.Trim().Length <= 2000)
-                entity.QuestionText = dto.Question.Trim();
-            if (!string.IsNullOrWhiteSpace(dto.ExpectedAnswer) && dto.ExpectedAnswer.Trim().Length <= 10000)
-                entity.ExpectedAnswer = dto.ExpectedAnswer.Trim();
+            else if (!string.IsNullOrEmpty(question))
+                entity.QuestionText = question;
+            if (!string.IsNullOrEmpty(expectedAnswer))
+                entity.ExpectedAnswer = expectedAnswer;
 
             var check = await module3.ValidateRubricAsync(rubricObj, entity.AssessmentContext, HttpContext.RequestAborted);
             if (!check.Ok && check.StatusCode != 422) return AiError(check, "Không kiểm tra được rubric.");
@@ -177,9 +184,13 @@ namespace backend_api.Controllers
             return Ok(new { success = true, rubric = RubricView(entity), valid = check.Body?["valid"], violations = check.Body?["violations"] });
         }
 
+        // Source-compatible entry point only: approvals must not queue older submissions.
+        [NonAction]
+        public Task<IActionResult> ApproveAiRubric(int id, IModule3Client module3, HomeworkAiGradingQueue queue)
+            => ApproveAiRubric(id, module3);
+
         [HttpPost("ai-rubrics/{id}/approve")]
-        public async Task<IActionResult> ApproveAiRubric(int id, [FromServices] IModule3Client module3,
-            [FromServices] HomeworkAiGradingQueue queue)
+        public async Task<IActionResult> ApproveAiRubric(int id, [FromServices] IModule3Client module3)
         {
             var entity = await _db.AiRubrics.FirstOrDefaultAsync(r => r.Id == id);
             if (entity == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy rubric." });
@@ -246,8 +257,7 @@ namespace backend_api.Controllers
             var result = await grader.GradeAsync(id, HttpContext.RequestAborted);
             return result.Outcome switch
             {
-                HomeworkAiOutcome.Graded => Ok(new { success = true, result = result.Result, gradedBy = "AI" }),
-                HomeworkAiOutcome.NeedsReview => Ok(new { success = true, result = "Pending", aiSuggestedResult = result.Result, flags = result.Message, message = "AI đã chấm nhưng bài bị gắn cờ, cần giảng viên xem lại." }),
+                HomeworkAiOutcome.NeedsReview => Ok(new { success = true, result = "Pending", aiSuggestedResult = result.Result, flags = result.Message, message = "AI đã đưa ra gợi ý. Giảng viên cần duyệt kết quả." }),
                 HomeworkAiOutcome.NoApprovedRubric => StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Lượt nộp này không có rubric AI được cố định. Vui lòng chấm thủ công." }),
                 HomeworkAiOutcome.NotPending => StatusCode(409, new { success = false, code = "ALREADY_GRADED", message = "Bài này không ở trạng thái chờ chấm." }),
                 HomeworkAiOutcome.NotFound => NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy bài nộp." }),
@@ -255,14 +265,23 @@ namespace backend_api.Controllers
             };
         }
 
-        /// <summary>Lecturer reviewed a flagged AI result and confirms the AI suggestion (or overrides it).</summary>
+        // Keep earlier direct C# callers on the current authorized, snapshot-bound confirmation path.
+        [NonAction]
+        public Task<IActionResult> ConfirmFlaggedHomeworkAi(int id, ConfirmHomeworkAiDto? dto)
+            => ConfirmHomeworkAi(id, dto);
+
+        /// <summary>Lecturer reviewed an AI result and confirms the AI suggestion (or overrides it).</summary>
         [HttpPost("home-submissions/{id}/confirm-ai")]
-        public async Task<IActionResult> ConfirmFlaggedHomeworkAi(int id, [FromBody] ConfirmHomeworkAiDto? dto)
+        public async Task<IActionResult> ConfirmHomeworkAi(int id, [FromBody] ConfirmHomeworkAiDto? dto)
         {
             var sub = await _db.HomeSubmissions.AsNoTracking().Include(s => s.HomeAssignment)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (sub?.HomeAssignment == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy bài nộp." });
             if (!await CanManageClass(sub.HomeAssignment.CourseClassId)) return Forbid();
+            if (!AiRubricSnapshot.CanGrade(sub.AiRubricSnapshotJson))
+                return Conflict(new { success = false, code = "NO_APPROVED_RUBRIC", message = "Lượt nộp thiếu rubric hợp lệ. Vui lòng chấm thủ công." });
+            if (sub.AiSuggestedResult is not ("Pass" or "Fail"))
+                return Conflict(new { success = false, code = "NO_AI_SUGGESTION", message = "Chưa có gợi ý AI để duyệt." });
             var decision = dto?.Result ?? sub.AiSuggestedResult;
             if (decision != "Pass" && decision != "Fail")
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Kết quả phải là Pass hoặc Fail." });
@@ -270,8 +289,10 @@ namespace backend_api.Controllers
             if ((note?.Length ?? 0) > 2000)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Ghi chú tối đa 2.000 ký tự." });
 
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             var updated = await _db.HomeSubmissions
-                .Where(s => s.Id == id && s.Result == "Pending" && s.Status == "Submitted")
+                .Where(s => s.Id == id && s.Result == "Pending" && s.Status == "Submitted" &&
+                    s.AiSuggestedResult == sub.AiSuggestedResult)
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(s => s.Result, decision)
                     .SetProperty(s => s.FailReason, decision == "Pass" ? null : "BelowThreshold")
@@ -279,7 +300,23 @@ namespace backend_api.Controllers
                     .SetProperty(s => s.LecturerNote, note));
             if (updated == 0)
                 return StatusCode(409, new { success = false, code = "ALREADY_GRADED", message = "Bài này đã được chấm hoặc thay đổi trạng thái." });
+            AddHomeworkAudit(sub, decision, null);
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
             return Ok(new { success = true, result = decision });
+        }
+
+        private void AddHomeworkAudit(HomeSubmission submission, string result, double? percent)
+        {
+            _db.AdminAudits.Add(new AdminAudit
+            {
+                ActorEmail = LecturerEmailKey!,
+                Action = percent.HasValue ? "GradeHomework" : "ConfirmHomeworkAi",
+                TargetType = nameof(HomeSubmission),
+                TargetId = submission.Id,
+                BeforeJson = JsonSerializer.Serialize(new { submission.Result, submission.AiSuggestedResult }),
+                AfterJson = JsonSerializer.Serialize(new { Result = result, Percent = percent })
+            });
         }
 
         [HttpPost("home-assignments/{id}/grade-pending-by-ai")]
@@ -288,16 +325,18 @@ namespace backend_api.Controllers
             var assignment = await _db.HomeAssignments.FindAsync(id);
             if (assignment == null) return NotFound(new { success = false, code = "NOT_FOUND", message = "Không tìm thấy bài tập." });
             if (!await CanManageClass(assignment.CourseClassId)) return Forbid();
-            var ids = await _db.HomeSubmissions.AsNoTracking()
+            var candidates = await _db.HomeSubmissions.AsNoTracking()
                 .Where(s => s.HomeAssignmentId == id && s.Result == "Pending" && s.Status == "Submitted" &&
-                    s.AiRubricSnapshotJson != null)
-                .Select(s => s.Id).ToListAsync();
+                    s.AiRubricSnapshotJson != null && s.AiSuggestedResult == null)
+                .Select(s => new { s.Id, valid = AiRubricSnapshot.CanGrade(s.AiRubricSnapshotJson) }).ToListAsync();
+            var ids = candidates.Where(s => s.valid).Select(s => s.Id).ToList();
             if (ids.Count == 0)
                 return StatusCode(409, new { success = false, code = "NO_APPROVED_RUBRIC", message = "Không có lượt chờ chấm nào đã được cố định rubric AI." });
-            // Clear old failures so the background worker retries them.
-            await _db.HomeSubmissions.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(set => set.SetProperty(s => s.AiError, (string?)null));
+            // Keep prior errors visible until the worker actually succeeds.
             var queued = ids.Count(queue.Enqueue);
-            return Ok(new { success = true, queued, message = $"Đã đưa {queued} bài vào hàng chờ AI chấm." });
+            return Ok(new { success = true, queued, message = queued == ids.Count
+                ? $"Đã đưa {queued} bài vào hàng chờ AI chấm."
+                : $"Hàng chờ đầy. Đã nhận {queued}/{ids.Count} bài. Hãy thử lại các bài chưa có gợi ý sau." });
         }
 
         // ------------------------------------------------------------------ in-class (code) AI grading with rubric

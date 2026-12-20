@@ -1,14 +1,14 @@
 // Verify actual UI login buttons against a disposable Development server.
-// Usage: node BrowserDemoSmoke.mjs http://127.0.0.1:PORT/ "C:\Path\To\chrome.exe" 123456
+// AuthenticatedDemoSmoke.ps1 supplies the disposable access code on stdin.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const baseUrl = process.argv[2];
 const chromeExecutable = process.argv[3];
-const regularExamOtp = process.argv[4];
+const regularExamOtp = process.argv[4] === '-' ? readFileSync(0, 'utf8').trim() : process.argv[4];
 const fixture = JSON.parse(readFileSync(new URL('./Fixtures/demo-v2.json', import.meta.url), 'utf8'));
 if (fixture.schemaVersion !== 1 || fixture.id !== 'LCMS-DEMO-2026-11-v2') {
   throw new Error(`Unsupported demo fixture version: ${fixture.id} / ${fixture.schemaVersion}`);
@@ -120,9 +120,9 @@ try {
     await waitUntil(() => evaluate(lecturerReady), 'lecturer browser login');
   } catch (error) {
     const state = await evaluate(`({
-      error: document.getElementById('loginGateError')?.innerText,
+      hasError: !!document.getElementById('loginGateError')?.innerText,
       gateHidden: document.getElementById('loginGateOverlay')?.classList.contains('hidden'),
-      email: document.getElementById('sidebarUserEmail')?.textContent,
+      hasIdentity: !!document.getElementById('sidebarUserEmail')?.textContent,
       origin: location.origin
     })`);
     throw new Error(`${error.message}. UI state: ${JSON.stringify(state)}`);
@@ -239,6 +239,23 @@ try {
   if (!bankPreview) throw new Error('Question bank did not expose the answer key and essay rubric.');
   recordPass('Question bank previews the correct answer and essay rubric');
 
+  const downloads = process.env.ICTU_CSV_DOWNLOADS || profile;
+  await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  await evaluate(`(async () => {
+    await loadExams();
+    openExamReport(allLoadedExams.find(e => e.title === 'H01 CSV fixture').id);
+  })()`);
+  await waitUntil(() => evaluate(`document.querySelector('#cloAchievementGrid').textContent.includes('100%')`), 'CLO report rate');
+  for (const prefix of ['BangDiem', 'BaoCao_CLO']) {
+    const action = prefix === 'BangDiem' ? 'exportExcelScores' : 'exportCloReport';
+    await evaluate(`document.querySelector('button[data-requires-report][onclick^="${action}"]').click()`);
+    const downloaded = () => readdirSync(downloads).find(name => name.startsWith(prefix) && name.endsWith('.csv'));
+    await waitUntil(() => downloaded() && readFileSync(join(downloads, downloaded())).length > 0, prefix + ' download');
+    const csv = readFileSync(join(downloads, downloaded()), 'utf8');
+    if (!csv.includes(prefix === 'BangDiem' ? '8.5' : '100%')) throw new Error('Invalid CSV download ' + prefix + ', length=' + csv.length + ', fixture=' + csv.includes('H01 CSV fixture'));
+    recordPass(prefix + ' CSV download via report button');
+  }
+
   const lecturerEditor = await evaluate(`(() => {
     switchTab('exam-creator');
     document.querySelector('button[onclick="openStudioCustomQuestionModal()"]')?.click();
@@ -266,27 +283,44 @@ try {
   recordPass('AI CLO matrix drawer opens and closes with matching accessibility state');
 
   await waitUntil(() => evaluate(`Number(document.getElementById('examSubjectSelect').value) > 0`), 'Studio subject options');
-  const generatedByMatrix = await evaluate(`(async () => {
-    const subject = document.getElementById('examSubjectSelect');
-    subject.value = '1';
-    await onStudioSubjectChanged(subject.value);
-    document.getElementById('btnToggleMatrix').click();
-    document.getElementById('matrixNumMcq').value = '2';
-    document.getElementById('matrixNumEssay').value = '1';
-    document.getElementById('matrixNumCode').value = '0';
-    await handleGenerateQuestions({ preventDefault() {} });
-    const status = document.getElementById('matrixGenerationStatus');
-    const questions = tempGeneratedQuestions.slice();
-    tempGeneratedQuestions = [];
-    renderGeneratedQuestions(tempGeneratedQuestions);
-    document.getElementById('btnToggleMatrix').click();
-    return status.getAttribute('role') === 'status' && status.textContent.includes('3 câu') &&
-      questions.filter(q => q.type === 'mcq' && q.options.every(Boolean) && 'ABCD'.includes(q.correct_Option)).length === 2 &&
-      questions.filter(q => q.type === 'essay' && q.rubric).length === 1 && questions.every(q => q.source);
-  })()`);
-  if (!generatedByMatrix) throw new Error('Matrix API did not return and announce usable question drafts.');
-  recordPass('CLO matrix stages API questions with A–D, essay guidance and a provenance label');
+  await evaluate("document.getElementById('btnToggleMatrix').focus()");
+  for (const expanded of [true, false]) {
+    for (const type of ['keyDown', 'keyUp']) {
+      await command('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : '' });
+    }
+    const correct = await evaluate(`document.getElementById('btnToggleMatrix').getAttribute('aria-expanded') === '${expanded}' &&
+      !!document.getElementById('studioMatrixDrawer').getClientRects().length === ${expanded}`);
+    if (!correct) {
+      const state = await evaluate(`[document.activeElement.id, document.getElementById('btnToggleMatrix').getAttribute('aria-expanded'),
+        getComputedStyle(document.getElementById('studioMatrixDrawer')).display]`);
+      throw new Error('Keyboard matrix visibility diverged from ARIA ' + expanded + ' ' + state);
+    }
+  }
+  recordPass('CLO matrix keyboard open and close match visibility');
 
+  let matrixError;
+  try {
+    const generatedByMatrix = await evaluate(`(async () => {
+      const subject = document.getElementById('examSubjectSelect');
+      subject.value = '1';
+      await onStudioSubjectChanged(subject.value);
+      document.getElementById('btnToggleMatrix').click();
+      document.getElementById('matrixNumMcq').value = '2';
+      document.getElementById('matrixNumEssay').value = '1';
+      document.getElementById('matrixNumCode').value = '0';
+      await handleGenerateQuestions({ preventDefault() {} });
+      const status = document.getElementById('matrixGenerationStatus');
+      const questions = tempGeneratedQuestions.slice();
+      tempGeneratedQuestions = [];
+      renderGeneratedQuestions(tempGeneratedQuestions);
+      document.getElementById('btnToggleMatrix').click();
+      return status.getAttribute('role') === 'status' && status.textContent.includes('3 câu') &&
+        questions.filter(q => q.type === 'mcq' && q.options.every(Boolean) && 'ABCD'.includes(q.correct_Option)).length === 2 &&
+        questions.filter(q => q.type === 'essay' && q.rubric).length === 1 && questions.every(q => q.source);
+    })()`);
+    if (!generatedByMatrix) throw new Error('Matrix API did not return and announce usable question drafts.');
+    recordPass('CLO matrix stages API questions with A–D, essay guidance and a provenance label');
+  } catch (error) { matrixError = error; }
   const bankPicker = await evaluate(`(() => {
     const picker = document.getElementById('studioBankPicker');
     const button = document.getElementById('btnOpenStudioBank');
@@ -673,6 +707,7 @@ try {
   })()`);
   if (!nativeViolationLogged) throw new Error('Native desktop violation was not forwarded for API logging.');
   recordPass('Desktop security violations are forwarded to authenticated API logging');
+  if (matrixError) throw matrixError;
   console.log(`BROWSER_DEMO_SMOKE_PASS_COUNT=${passedChecks}`);
 } finally {
   if (socket) socket.close();
