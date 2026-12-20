@@ -9,19 +9,14 @@ namespace student_desktop_app
         static void Main(string[] args)
         {
             ApplicationConfiguration.Initialize();
-
-            string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk";
-
-            foreach (var arg in args)
+            Uri portal;
+            try { portal = AppConfig.BuildPortal(args); }
+            catch (ArgumentException error)
             {
-                if (arg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    serverUrl = arg;
-                }
+                MessageBox.Show(error.Message, "ICTU Desktop");
+                return;
             }
-
-            // Server session / SSO is the single source of student identity.
-            Application.Run(new ExamKioskForm(serverUrl));
+            Application.Run(new ExamKioskForm(portal.AbsoluteUri));
         }
     }
 }

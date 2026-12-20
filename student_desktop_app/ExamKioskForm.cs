@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Net.Http;
-using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -28,14 +26,12 @@ namespace student_desktop_app
 
         private int _violationCount = 0;
         private int _activeSessionId = 0;
-        private int _activeRoomSessionId = 0;
-        private string _activeExamMode = "kiosk";
-        private bool _isExamSessionActive = false;
         private bool _isExamSecurityActive = false;
         private bool _isInternalDialogOpen = false;
         private bool _isFormFullyLoaded = false;
         private DateTime _lastDeactivateViolation = DateTime.MinValue;
 
+        private readonly string _portalOrigin;
         private string _targetUrl;
 
         // Win32 Low-Level Keyboard Hook
@@ -64,13 +60,13 @@ namespace student_desktop_app
 
         private static ExamKioskForm? _currentInstance;
 
-        public ExamKioskForm(string serverUrl = "http://localhost:5000/student_web.html?mode=desktop_kiosk")
+        public ExamKioskForm(string serverUrl)
         {
             _targetUrl = serverUrl;
+            _portalOrigin = new Uri(serverUrl).GetLeftPart(UriPartial.Authority);
 
             ConfigureKioskWindow();
             InitializeComponent();
-            SetupKeyboardHook();
             SetupProcessScanner();
         }
 
@@ -83,13 +79,13 @@ namespace student_desktop_app
             this.TopMost = false;
             this.KeyPreview = true;
             this.BackColor = Color.FromArgb(0, 51, 102);
-            this.Text = "Hệ Thống Quản Lý Học Tập & Khảo Thí Thông Minh";
+            this.Text = "IAS - ICTU Assessment System";
 
             this.Shown += (s, e) => { _isFormFullyLoaded = true; };
 
             this.Deactivate += (s, e) =>
             {
-                if (!_isFormFullyLoaded || _isInternalDialogOpen || !_isExamSessionActive) return;
+                if (!_isFormFullyLoaded || _isInternalDialogOpen || !_isExamSecurityActive) return;
 
                 try
                 {
@@ -111,31 +107,29 @@ namespace student_desktop_app
             };
         }
 
-        private void SetExamSecurityMode(bool enable, string examMode = "kiosk")
+        private void SetExamSecurityMode(bool enable)
         {
             if (this.InvokeRequired)
             {
-                this.Invoke(new Action(() => SetExamSecurityMode(enable, examMode)));
+                this.Invoke(new Action(() => SetExamSecurityMode(enable)));
                 return;
             }
 
-            _isExamSessionActive = enable;
-            _isExamSecurityActive = enable && examMode != "monitoring";
+            _isExamSecurityActive = enable;
             if (enable)
             {
-                this.Text = _isExamSecurityActive
-                    ? "Phòng Thi An Toàn - Chế Độ Khóa Màn Hình & Chống Gian Lận"
-                    : "Phòng Thi - Chế Độ Monitoring & Giám Sát";
+                this.Text = "Phòng Thi An Toàn - Chế Độ Khóa Màn Hình & Chống Gian Lận";
                 this.WindowState = FormWindowState.Normal;
-                this.FormBorderStyle = _isExamSecurityActive ? FormBorderStyle.None : FormBorderStyle.Sizable;
-                this.TopMost = _isExamSecurityActive;
+                this.FormBorderStyle = FormBorderStyle.None;
+                this.TopMost = true;
                 this.WindowState = FormWindowState.Maximized;
+                if (_hookId == IntPtr.Zero) SetupKeyboardHook();
                 _processScanTimer?.Start();
             }
             else
             {
-                this.Text = "Hệ Thống Quản Lý Học Tập & Khảo Thí Thông Minh";
-                _processScanTimer?.Stop();
+                this.Text = "IAS - ICTU Assessment System";
+                CleanupTimersAndHook();
                 this.TopMost = false;
                 this.FormBorderStyle = FormBorderStyle.Sizable;
             }
@@ -240,6 +234,7 @@ namespace student_desktop_app
             _btnRetry.FlatAppearance.BorderSize = 0;
             _btnRetry.Click += async (s, e) =>
             {
+                if (!IsPortalPage(_txtServerUrl.Text.Trim())) return;
                 _targetUrl = _txtServerUrl.Text.Trim();
                 _lblFallbackStatus.Text = "Đang kết nối lại tới máy chủ...";
                 _lblFallbackStatus.ForeColor = Color.FromArgb(0, 74, 153);
@@ -276,7 +271,7 @@ namespace student_desktop_app
             try
             {
                 // Create custom user data folder in Temp to isolate exam session
-                string userDataFolder = Path.Combine(Path.GetTempPath(), "ICTU_Exam_WebView2_Profile");
+                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ICTU", new Uri(_targetUrl).IsLoopback ? "DesktopQATestProfile" : "DesktopPortalProfile");
                 var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
 
                 await _webView!.EnsureCoreWebView2Async(env);
@@ -303,6 +298,7 @@ namespace student_desktop_app
                 };
 
                 // Bridge communication from Web to Native C#
+                _webView.CoreWebView2.NavigationStarting += (_, nav) => nav.Cancel = !IsPortalPage(nav.Uri);
                 _webView.CoreWebView2.WebMessageReceived += HandleWebMessageReceived;
 
                 _webView.NavigationCompleted += (s, e) =>
@@ -340,106 +336,55 @@ namespace student_desktop_app
             if (_fallbackPanel != null) _fallbackPanel.Visible = true;
         }
 
+        private bool IsPortalPage(string address) =>
+            Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+            string.Equals(uri.GetLeftPart(UriPartial.Authority), _portalOrigin, StringComparison.OrdinalIgnoreCase) &&
+            uri.AbsolutePath == AppConfig.PortalPath;
+
         private void HandleWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
+            if (!IsPortalPage(e.Source)) return;
             try
             {
-                // Reject bridge messages from identity providers or other navigated origins.
-                if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ||
-                    !Uri.TryCreate(_targetUrl, UriKind.Absolute, out var portal) ||
-                    !string.Equals(source.GetLeftPart(UriPartial.Authority), portal.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                string raw = e.TryGetWebMessageAsString();
-                if (string.IsNullOrEmpty(raw)) return;
-
-                using var doc = JsonDocument.Parse(raw);
-                if (doc.RootElement.TryGetProperty("action", out var actionElem))
+                using var doc = JsonDocument.Parse(e.TryGetWebMessageAsString());
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("action", out var action) || action.ValueKind != JsonValueKind.String) return;
+                switch (action.GetString())
                 {
-                    string action = actionElem.GetString() ?? "";
-                    if (action == "exit")
-                    {
-                        if (_activeSessionId > 0 || _activeRoomSessionId > 0) return;
-                        CleanupTimersAndHook();
-                        this.Close();
-                    }
-                    else if (action == "proctorExit")
-                    {
+                    case "exit" when _activeSessionId == 0:
+                        Close();
+                        break;
+                    case "proctorExit" when _isExamSecurityActive:
                         HandleProctorExit();
-                    }
-                    else if (action == "enableExamMode")
-                    {
-                        if (_activeSessionId > 0 &&
-                            doc.RootElement.TryGetProperty("sessionId", out var modeSidElem) &&
-                            modeSidElem.TryGetInt32(out int modeSid) && modeSid == _activeSessionId)
-                        {
-                            SetExamSecurityMode(true, _activeExamMode);
-                        }
-                    }
-                    else if (action == "disableExamMode")
-                    {
-                        if (_activeSessionId == 0 && _activeRoomSessionId == 0)
-                        {
-                            SetExamSecurityMode(false);
-                        }
-                    }
-                    else if (action == "examStarted")
-                    {
-                        if (!doc.RootElement.TryGetProperty("sessionId", out var sidElem) ||
-                            !sidElem.TryGetInt32(out int sid) || sid <= 0 ||
-                            _activeRoomSessionId > 0 ||
-                            (_activeSessionId > 0 && sid != _activeSessionId))
-                            return;
-                        if (_activeSessionId == 0)
-                        {
-                            _activeSessionId = sid;
-                            _violationCount = 0;
-                            var mode = doc.RootElement.TryGetProperty("examMode", out var modeElem)
-                                ? modeElem.GetString() : "kiosk";
-                            _activeExamMode = mode == "monitoring" ? "monitoring" : "kiosk";
-                        }
-                        SetExamSecurityMode(true, _activeExamMode);
-                    }
-                    else if (action == "examEnded")
-                    {
-                        if (_activeSessionId > 0 &&
-                            doc.RootElement.TryGetProperty("sessionId", out var endSidElem) &&
-                            endSidElem.TryGetInt32(out int endSid) && endSid == _activeSessionId)
+                        break;
+                    case "examStarted":
+                        if (!root.TryGetProperty("sessionId", out var sid) || !sid.TryGetInt32(out int sessionId) ||
+                            sessionId <= 0 || (_activeSessionId != 0 && sessionId != _activeSessionId) ||
+                            !root.TryGetProperty("examMode", out var modeEl) || modeEl.ValueKind != JsonValueKind.String) return;
+                        var mode = modeEl.GetString();
+                        if (mode is not ("monitoring" or "kiosk")) return;
+                        _activeSessionId = sessionId;
+                        _violationCount = 0;
+                        _reportedProcesses.Clear();
+                        SetExamSecurityMode(mode == "kiosk");
+                        if (mode == "monitoring")
+                            Text = "IAS - ICTU Assessment System [Monitoring]";
+                        break;
+                    case "examEnded":
+                        if (root.TryGetProperty("sessionId", out var ended) && ended.TryGetInt32(out int completed) &&
+                            completed > 0 && completed == _activeSessionId)
                         {
                             _activeSessionId = 0;
-                            _activeExamMode = "kiosk";
-                            if (_activeRoomSessionId == 0) SetExamSecurityMode(false);
+                            SetExamSecurityMode(false);
                         }
-                    }
-                    else if (action == "examRoomStarted")
-                    {
-                        if (!doc.RootElement.TryGetProperty("roomSessionId", out var roomElem) ||
-                            !roomElem.TryGetInt32(out int roomId) || roomId <= 0 ||
-                            _activeSessionId > 0 ||
-                            (_activeRoomSessionId > 0 && roomId != _activeRoomSessionId))
-                            return;
-                        if (_activeRoomSessionId == 0)
-                        {
-                            _activeRoomSessionId = roomId;
-                            _violationCount = 0;
-                        }
-                        // A code assignment can require a local editor, so allow window switching.
-                        SetExamSecurityMode(true, "monitoring");
-                    }
-                    else if (action == "examRoomEnded")
-                    {
-                        if (_activeRoomSessionId > 0 &&
-                            doc.RootElement.TryGetProperty("roomSessionId", out var roomEndElem) &&
-                            roomEndElem.TryGetInt32(out int roomEndId) && roomEndId == _activeRoomSessionId)
-                        {
-                            _activeRoomSessionId = 0;
-                            if (_activeSessionId == 0) SetExamSecurityMode(false);
-                        }
-                    }
+                        break;
                 }
             }
-            catch { }
+            catch (JsonException) { }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
         }
+
 
         private void SetupKeyboardHook()
         {
@@ -460,7 +405,7 @@ namespace student_desktop_app
             _processScanTimer = new System.Windows.Forms.Timer { Interval = 10000 };
             _processScanTimer.Tick += (s, e) =>
             {
-                if (!_isExamSessionActive) return;
+                if (!_isExamSecurityActive) return;
                 try
                 {
                     var running = Process.GetProcesses();
@@ -531,7 +476,7 @@ namespace student_desktop_app
             }
             catch { }
 
-            // The authenticated portal reports this event through its own session cookie.
+
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -555,70 +500,13 @@ namespace student_desktop_app
 
         private void HandleProctorExit()
         {
+            if (!_isExamSecurityActive) return;
             _isInternalDialogOpen = true;
             try
             {
-                using var pinDialog = new Form
-                {
-                    Text = "Xác Thực Giám Thị Phòng Thi - ICTU",
-                    FormBorderStyle = FormBorderStyle.FixedDialog,
-                    StartPosition = FormStartPosition.CenterScreen,
-                    Width = 380,
-                    Height = 200,
-                    TopMost = true,
-                    MaximizeBox = false,
-                    MinimizeBox = false,
-                    BackColor = Color.FromArgb(248, 250, 252)
-                };
-
-                var lblPrompt = new Label
-                {
-                    Text = "Nhập mã PIN Giám thị để thoát khẩn cấp:",
-                    Left = 24,
-                    Top = 20,
-                    Width = 320,
-                    Font = new Font("Segoe UI", 9F, FontStyle.Bold)
-                };
-                var txtPin = new TextBox
-                {
-                    Left = 24,
-                    Top = 50,
-                    Width = 315,
-                    PasswordChar = '●',
-                    Font = new Font("Segoe UI", 11F)
-                };
-                var btnOk = new Button
-                {
-                    Text = "Xác nhận",
-                    Left = 145,
-                    Top = 95,
-                    Width = 90,
-                    Height = 34,
-                    BackColor = Color.FromArgb(0, 74, 153),
-                    ForeColor = Color.White,
-                    FlatStyle = FlatStyle.Flat,
-                    DialogResult = DialogResult.OK
-                };
-                btnOk.FlatAppearance.BorderSize = 0;
-                pinDialog.Controls.Add(lblPrompt);
-                pinDialog.Controls.Add(txtPin);
-                pinDialog.Controls.Add(btnOk);
-                pinDialog.AcceptButton = btnOk;
-
-                if (pinDialog.ShowDialog(this) == DialogResult.OK)
-                {
-                    var configuredPin = Environment.GetEnvironmentVariable("ICTU_PROCTOR_PIN");
-                    if (!string.IsNullOrWhiteSpace(configuredPin) &&
-                        string.Equals(txtPin.Text, configuredPin, StringComparison.Ordinal))
-                    {
-                        CleanupTimersAndHook();
-                        this.Close();
-                    }
-                    else
-                    {
-                        MessageBox.Show(this, "Mã PIN không đúng! Thao tác thoát bị từ chối.", "Từ chối", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                }
+                MessageBox.Show(this,
+                    "Giám thị cần thu bài từ màn hình giám sát của hệ thống. Ứng dụng sẽ mở khóa sau khi nhận xác nhận từ máy chủ.",
+                    "Yêu cầu giám thị", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             finally
             {

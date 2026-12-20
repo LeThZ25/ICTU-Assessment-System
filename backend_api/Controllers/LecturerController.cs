@@ -2520,6 +2520,7 @@ namespace backend_api.Controllers
             if (session.Status != "InExam" && session.Status != "Reopened")
                 return StatusCode(409, new { success = false, message = "Phiên thi này đã được kết thúc hoặc thu bài." });
 
+            var beforeJson = SnapshotExamSession(session, includeAnswers: false);
             await using var transaction = await _db.Database.BeginTransactionAsync();
             var accepted = await _db.ExamSessions
                 .Where(s => s.Id == id && (s.Status == "InExam" || s.Status == "Reopened"))
@@ -2562,6 +2563,15 @@ namespace backend_api.Controllers
                 ? "Cán bộ coi thi đã cưỡng chế thu bài. Bài tự luận/lập trình đang chờ giảng viên chấm."
                 : "Cán bộ coi thi đã cưỡng chế thu bài.";
             session.EndTime = DateTime.UtcNow;
+            _db.ExamSessionAudits.Add(new ExamSessionAudit
+            {
+                ExamSessionId = session.Id,
+                Action = "ForceSubmitSession",
+                ActorEmail = LecturerEmailKey ?? string.Empty,
+                ChangedAtUtc = session.EndTime.Value,
+                BeforeJson = beforeJson,
+                AfterJson = SnapshotExamSession(session, includeAnswers: false)
+            });
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
 
