@@ -6,7 +6,7 @@ namespace backend_api.Data;
 
 public static class SqliteSchemaVersioning
 {
-    public const int CurrentVersion = 9;
+    public const int CurrentVersion = 10;
 
     // Defaults match the legacy upgrader so existing attempts and admission rules are unchanged.
     private static readonly (string Table, string Column, string Definition)[] LegacyColumns =
@@ -364,6 +364,16 @@ public static class SqliteSchemaVersioning
             }
             using var record = CreateCommand(connection, transaction,
                 "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (9, 'Freeze rubric payloads and align code grading columns', $at)");
+            record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            record.ExecuteNonQuery();
+        }
+
+        if (version < 10 && target >= 10)
+        {
+            if (!ColumnNames(connection, transaction, "Exams").Contains("MonitoringPolicyJson"))
+                Execute(connection, transaction, "ALTER TABLE \"Exams\" ADD COLUMN \"MonitoringPolicyJson\" TEXT NULL;");
+            using var record = CreateCommand(connection, transaction,
+                "INSERT INTO SchemaMigrations (Version, Description, AppliedAtUtc) VALUES (10, 'Per-exam monitoring app policy', $at)");
             record.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
             record.ExecuteNonQuery();
         }

@@ -118,6 +118,8 @@ namespace backend_api.Models
         public int? ParentExamId { get; set; }
         public string? VariantCode { get; set; }
         public string ExamMode { get; set; } = "kiosk";
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? MonitoringPolicyJson { get; set; }
         public bool IsActive { get; set; } = true;
         // Explicit assessment classification; existing exams remain non-final.
         public bool IsFinalExam { get; set; } = false;
