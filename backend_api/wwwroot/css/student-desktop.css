@@ -56,8 +56,11 @@ html.ictu-desktop {
     & input { border-color: #95aac3; border-radius: 8px; background: white; color: var(--ink); padding: 10px; font-size: 16px }
     & :is(a,button) { background: white; border: 1px solid var(--edge); color: var(--ink); font-size: 14px; border-radius: 8px; overflow-wrap: anywhere }
     & :is(a,button):hover { background: #ebf4ff }
-    & #studentPasswordForm button { background: var(--campus); color: white; border: 0; font-size: 15px }
-    & #studentPasswordForm button:hover { background: #063f87 }
+    & #studentPasswordForm button[type="submit"] { background: var(--campus); color: white; border: 0; font-size: 15px }
+    & #studentPasswordForm button[type="submit"]:hover { background: #063f87 }
+    & #studentPasswordForm #studentLoginPassword { padding-right: 42px }
+    & #studentPasswordForm #toggleStudentLoginPassword { background: transparent; border: 0; color: var(--muted) }
+    & #studentPasswordForm #toggleStudentLoginPassword:hover { background: transparent; color: var(--ink) }
     & #demoStudentLogins { border-color: var(--edge); padding-top: 10px }
     & #demoStudentAccountButtons button { padding: 6px; font-size: 12px }
     & #loginGateError { background: #fff1ee; color: #952411; border-color: #e9b7ac }

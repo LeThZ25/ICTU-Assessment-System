@@ -4,6 +4,10 @@ cd /d "%~dp0student_desktop_app"
 echo ========================================================
 echo  KHOI DONG MODULE 2: UNG DUNG THI SINH VIEN (.EXE)
 echo ========================================================
-dotnet run
+if "%~1"=="--azure" (
+    dotnet run
+) else (
+    dotnet run -- --local-qa http://127.0.0.1:5000
+)
 pause
 

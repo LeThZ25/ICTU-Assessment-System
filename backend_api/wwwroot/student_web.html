@@ -922,7 +922,12 @@
             <input id="studentLoginEmail" name="email" type="email" autocomplete="username" required class="block w-full mt-1 rounded-lg bg-zinc-800 border border-zinc-600 p-3 text-white">
           </label>
           <label class="block text-sm text-zinc-300">Mật khẩu
-            <input id="studentLoginPassword" name="password" type="password" autocomplete="current-password" required class="block w-full mt-1 rounded-lg bg-zinc-800 border border-zinc-600 p-3 text-white">
+            <div class="relative mt-1">
+              <input id="studentLoginPassword" name="password" type="password" autocomplete="current-password" required class="block w-full rounded-lg bg-zinc-800 border border-zinc-600 p-3 pr-10 text-white">
+              <button type="button" id="toggleStudentLoginPassword" onclick="toggleLoginPasswordVisibility()" aria-label="Hiện mật khẩu" title="Hiện/ẩn mật khẩu" class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600">
+                <i class="fa-regular fa-eye"></i>
+              </button>
+            </div>
           </label>
           <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-xs">Đăng nhập bằng mật khẩu</button>
         </form>
@@ -1245,6 +1250,7 @@
         document.getElementById('sec-classes').classList.remove('hidden');
       } else if (sectionKey === 'regular-test') {
         titleEl.innerText = "KIỂM TRA Ở NHÀ";
+        activeHomeAssignmentId = null;
         document.getElementById('codeRoomPanel').classList.add('hidden');
         renderCategoryAssessments('home');
         document.getElementById('sec-assessments-list').classList.remove('hidden');
@@ -1940,12 +1946,13 @@
       }
     });
 
+    let activeHomeAssignmentId = null;
+
     function renderClassCards(classes) {
       const cardsEl = document.getElementById('studentClassesCards');
       if (!cardsEl) return;
       cardsEl.innerHTML = classes.map(c => {
         const lessons = c.lessons || [];
-        const homeAssignments = c.homeAssignments || [];
         return `
           <div class="p-5 rounded-xl border border-slate-200 bg-white space-y-3 flex flex-col justify-between shadow-2xs">
             <div class="space-y-2">
@@ -1971,39 +1978,6 @@
                       ${lesson.resourceUrl ? `<a class="inline-flex items-center gap-1 text-ictu font-semibold underline" href="/api/student/classes/${Number(c.courseClassId)}/lessons/${Number(lesson.id)}/resource" download>${escapeHtmlText(lesson.filename || 'Tải học liệu')}</a>` : ''}
                     </article>`).join('') : `<p class="text-[11px] text-slate-500">Giảng viên chưa xuất bản bài học cho lớp này.</p>`}
               </div>
-              <div class="pt-2 space-y-2">
-                <p class="text-[11px] font-bold text-slate-600 uppercase">Bài tập ở nhà (${homeAssignments.length})</p>
-                ${c.homeAssignmentsError ? `<p class="text-xs text-rose-600">${c.homeAssignmentsError}</p>` :
-                  homeAssignments.length ? homeAssignments.map(a => {
-                    const attempts = a.submissions || [];
-                    const latest = attempts[0];
-                    const withinDeadline = a.isActive && new Date(a.deadlineUtc).getTime() >= Date.now();
-                    const canSubmit = withinDeadline && (!latest || latest.status === 'RetakeApproved');
-                    const canRequestRetake = withinDeadline && latest && latest.result === 'Fail' &&
-                      latest.status === 'Submitted' && latest.attemptNumber < 1 + a.maxRetakeCount;
-                    const resultLabel = !latest ? 'Chưa nộp' : latest.result === 'Pending' ? 'Chờ giảng viên chấm' :
-                      `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'}${latest.rawPercent == null ? '' : ` (${latest.rawPercent}%)`}`;
-                    const retakeLabel = latest?.status === 'RetakeRequested' ? ' · Đang chờ duyệt làm lại' :
-                      latest?.status === 'RetakeApproved' ? ' · Đã duyệt làm lại' : '';
-                    return `<div id="home-assignment-${Number(a.id)}" class="rounded-lg border border-slate-200 p-3 space-y-2 text-xs">
-                      <div class="font-semibold text-slate-800">${escapeHtmlText(a.title)}</div>
-                      <p class="text-slate-600 whitespace-pre-line">${escapeHtmlText(a.description || '')}</p>
-                      <p class="text-slate-500">Hạn nộp: ${new Date(a.deadlineUtc).toLocaleString('vi-VN')} · Cần đạt ${a.passThreshold}% · Tối đa ${1 + a.maxRetakeCount} lượt</p>
-                      <p class="font-medium">${resultLabel}${retakeLabel}${latest ? ` · Lượt ${latest.attemptNumber}` : ''}</p>
-                      ${latest?.lecturerNote ? `<p class="text-slate-600">Nhận xét: ${escapeHtmlText(latest.lecturerNote)}</p>` : ''}
-                      ${canSubmit ? `${(a.questions || []).length ? (a.questions || []).map((q, index) => `
-                        <div class="space-y-2 border-t border-slate-100 pt-2" data-home-question="${Number(q.questionId)}" data-home-assignment="${Number(a.id)}">
-                          <label class="font-semibold text-slate-800 block whitespace-pre-wrap">Câu ${index + 1}. ${escapeHtmlText(q.questionText)}</label>
-                          ${q.type === 'mcq' ? `<div class="grid gap-1">${['A', 'B', 'C', 'D'].map(letter => `
-                            <label class="flex items-start gap-2 p-1.5 rounded border border-slate-200"><input type="radio" name="home-choice-${Number(a.id)}-${Number(q.questionId)}" value="${letter}">
-                              <span>${letter}. ${escapeHtmlText(q['option' + letter] || '')}</span></label>`).join('')}</div>`
-                            : `<textarea rows="4" maxlength="20000" data-home-answer="${Number(q.questionId)}" placeholder="${q.type === 'code' ? 'Nhập mã nguồn/bài giải' : 'Nhập câu trả lời'}" class="w-full border rounded-lg p-2 font-mono"></textarea>`}
-                        </div>`).join('') : `<textarea id="homeAnswer-${Number(a.id)}" rows="3" maxlength="20000" placeholder="Nhập bài làm (tối đa 20.000 ký tự)" class="w-full border rounded-lg p-2"></textarea>`}
-                        <button onclick="submitStudentHomeAssignment(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-ictu text-white px-3 py-1.5 rounded-lg">${latest ? 'Nộp bài làm lại' : 'Nộp bài'}</button>` : ''}
-                      ${canRequestRetake ? `<button onclick="requestStudentHomeRetake(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-amber-100 text-amber-900 px-3 py-1.5 rounded-lg">Xin làm lại</button>` : ''}
-                    </div>`;
-                  }).join('') : '<p class="text-[11px] text-slate-500">Chưa có bài tập được giao.</p>'}
-              </div>
             </div>
             <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
               <button onclick="switchLmsSection('timetable')" class="text-xs text-ictu font-semibold hover:underline">
@@ -2027,7 +2001,8 @@
       cls.homeAssignments = data;
       cls.homeAssignmentsError = null;
       renderClassCards(cachedDashboardData.classes);
-      if (!document.getElementById('sec-assessments-list').classList.contains('hidden')) {
+      if (!document.getElementById('sec-assessments-list').classList.contains('hidden') &&
+          document.getElementById('nav-regular-test')?.classList.contains('active')) {
         renderCategoryAssessments('home');
       }
     }
@@ -2269,6 +2244,18 @@
         sub.innerText = 'Xem bài được giao, thời hạn, kết quả và mở bài làm theo lớp học phần.';
         accessHint.classList.add('hidden');
         const classes = cachedDashboardData?.classes || [];
+        if (activeHomeAssignmentId != null) {
+          const foundCourse = classes.find(course =>
+            (course.homeAssignments || []).some(a => Number(a.id) === Number(activeHomeAssignmentId)));
+          const foundAssignment = foundCourse?.homeAssignments?.find(a => Number(a.id) === Number(activeHomeAssignmentId));
+          if (foundCourse && foundAssignment) {
+            heading.innerText = foundAssignment.title || 'Làm Bài Tập Ở Nhà';
+            sub.innerText = `Lớp học phần: ${foundCourse.className || foundCourse.classCode}`;
+            container.innerHTML = renderHomeAssignmentDetail(foundCourse, foundAssignment);
+            return;
+          }
+          activeHomeAssignmentId = null;
+        }
         const assignments = classes.flatMap(course => (course.homeAssignments || [])
           .map(assignment => ({ course, assignment })));
         const errors = classes.filter(course => course.homeAssignmentsError).map(course => `
@@ -2341,6 +2328,73 @@
       `).join("");
     }
 
+    function renderHomeAssignmentDetail(course, a) {
+      const attempts = a.submissions || [];
+      const latest = attempts[0];
+      const withinDeadline = a.isActive && new Date(a.deadlineUtc).getTime() >= Date.now();
+      const canSubmit = withinDeadline && (!latest || latest.status === 'RetakeApproved');
+      const canRequestRetake = withinDeadline && latest && latest.result === 'Fail' &&
+        latest.status === 'Submitted' && latest.attemptNumber < 1 + a.maxRetakeCount;
+      const resultLabel = !latest ? (withinDeadline ? 'Chưa nộp' : 'Đã hết hạn') :
+        latest.result === 'Pending' ? 'Chờ giảng viên chấm' :
+          `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'}${latest.rawPercent == null ? '' : ` (${latest.rawPercent}%)`}`;
+      const retakeLabel = latest?.status === 'RetakeRequested' ? ' · Đang chờ duyệt làm lại' :
+        latest?.status === 'RetakeApproved' ? ' · Đã duyệt làm lại' : '';
+      return `
+        <div class="col-span-full space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="backToHomeAssignmentList()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+              <i class="fa-solid fa-arrow-left"></i> Quay lại danh sách bài tập
+            </button>
+            <span class="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded">
+              <i class="fa-solid fa-house-laptop mr-1"></i>Bài tập ở nhà
+            </span>
+          </div>
+          <div id="home-assignment-${Number(a.id)}" class="rounded-xl border border-slate-200 bg-slate-50/40 p-5 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-bold text-slate-800">${escapeHtmlText(a.title)}</h4>
+              <span class="font-medium text-slate-700">${escapeHtmlText(resultLabel)}${escapeHtmlText(retakeLabel)}${latest ? ` · Lượt ${latest.attemptNumber}` : ''}</span>
+            </div>
+            <p class="text-slate-500">Lớp học phần: <b>${escapeHtmlText(course.className || course.classCode)}</b> · Hạn nộp: ${new Date(a.deadlineUtc).toLocaleString('vi-VN')} · Cần đạt ${Number(a.passThreshold)}% · Tối đa ${1 + Number(a.maxRetakeCount)} lượt</p>
+            ${a.description ? `<p class="text-slate-600 whitespace-pre-line">${escapeHtmlText(a.description)}</p>` : ''}
+            ${latest?.lecturerNote ? `<p class="text-slate-600 bg-white border border-slate-200 rounded-lg p-2.5">Nhận xét: ${escapeHtmlText(latest.lecturerNote)}</p>` : ''}
+            <div class="pt-2 border-t border-slate-200/80 space-y-3">
+              <p class="text-[11px] font-bold text-slate-600 uppercase">Mục câu hỏi (${(a.questions || []).length || 1})</p>
+              ${canSubmit ? `${(a.questions || []).length ? (a.questions || []).map((q, index) => `
+                <div class="space-y-2 rounded-lg border border-slate-200 bg-white p-3.5" data-home-question="${Number(q.questionId)}" data-home-assignment="${Number(a.id)}">
+                  <label class="font-semibold text-slate-800 block whitespace-pre-wrap">Câu ${index + 1}. ${escapeHtmlText(q.questionText)}</label>
+                  ${q.type === 'mcq' ? `<div class="grid gap-1.5">${['A', 'B', 'C', 'D'].map(letter => `
+                    <label class="flex items-start gap-2 p-2 rounded border border-slate-200 hover:bg-slate-50 cursor-pointer"><input type="radio" name="home-choice-${Number(a.id)}-${Number(q.questionId)}" value="${letter}">
+                      <span>${letter}. ${escapeHtmlText(q['option' + letter] || '')}</span></label>`).join('')}</div>`
+                    : `<textarea rows="4" maxlength="20000" data-home-answer="${Number(q.questionId)}" placeholder="${q.type === 'code' ? 'Nhập mã nguồn/bài giải' : 'Nhập câu trả lời'}" class="w-full border border-slate-300 rounded-lg p-2.5 font-mono"></textarea>`}
+                </div>`).join('') : `<textarea id="homeAnswer-${Number(a.id)}" rows="4" maxlength="20000" placeholder="Nhập bài làm (tối đa 20.000 ký tự)" class="w-full border border-slate-300 bg-white rounded-lg p-2.5"></textarea>`}
+                <div class="pt-1">
+                  <button onclick="submitStudentHomeAssignment(${Number(a.id)}, ${Number(course.courseClassId)})" class="bg-ictu hover:bg-ictu-dark text-white px-4 py-2 rounded-lg font-semibold transition">${latest ? 'Nộp bài làm lại' : 'Nộp bài'}</button>
+                </div>` : `
+                <p class="text-slate-500 italic">${!withinDeadline && !latest ? 'Đã quá hạn nộp bài.' : 'Bạn đã hoàn thành lượt nộp cho trạng thái hiện tại.'}</p>
+              `}
+              ${canRequestRetake ? `<button onclick="requestStudentHomeRetake(${Number(a.id)}, ${Number(course.courseClassId)})" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-4 py-2 rounded-lg font-semibold transition">Xin làm lại</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function backToHomeAssignmentList() {
+      activeHomeAssignmentId = null;
+      renderCategoryAssessments('home');
+    }
+
+    function toggleLoginPasswordVisibility() {
+      const input = document.getElementById('studentLoginPassword');
+      const btn = document.getElementById('toggleStudentLoginPassword');
+      if (!input || !btn) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+      btn.innerHTML = show ? '<i class="fa-regular fa-eye-slash"></i>' : '<i class="fa-regular fa-eye"></i>';
+    }
+
     function openHomeAssignmentInClass(assignmentId) {
       const course = cachedDashboardData?.classes?.find(c =>
         (c.homeAssignments || []).some(assignment => Number(assignment.id) === Number(assignmentId)));
@@ -2348,8 +2402,15 @@
         alert('Bài tập không còn khả dụng. Vui lòng tải lại trang.');
         return;
       }
-      switchLmsSection('classes');
-      document.getElementById(`home-assignment-${Number(assignmentId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const secAssessments = document.getElementById('sec-assessments-list');
+      const isAlreadyOnHomeTab = secAssessments && !secAssessments.classList.contains('hidden') &&
+        document.getElementById('nav-regular-test')?.classList.contains('active');
+      if (!isAlreadyOnHomeTab) {
+        switchLmsSection('regular-test');
+      }
+      activeHomeAssignmentId = Number(assignmentId);
+      renderCategoryAssessments('home');
+      document.getElementById(`home-assignment-${Number(assignmentId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function openExamWithId(examId) {

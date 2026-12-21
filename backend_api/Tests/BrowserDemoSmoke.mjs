@@ -599,7 +599,9 @@ try {
     if (!assignment) return false;
     openHomeAssignmentInClass(assignment.id);
     const target = document.getElementById('home-assignment-' + assignment.id);
-    return !!target && !document.getElementById('sec-classes').classList.contains('hidden') &&
+    return !!target && !document.getElementById('sec-assessments-list').classList.contains('hidden') &&
+      document.getElementById('sec-classes').classList.contains('hidden') &&
+      document.getElementById('nav-regular-test').classList.contains('active') &&
       target.textContent.includes(${JSON.stringify(gradingTitle)});
   })()`);
   if (!homeDeepLink) throw new Error('Home assignment deep link failed to open the actual class assignment.');
