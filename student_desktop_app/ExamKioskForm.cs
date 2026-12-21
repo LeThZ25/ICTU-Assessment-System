@@ -425,48 +425,6 @@ namespace student_desktop_app
             _appWatcher = null;
         }
 
-        private static void SaveLocalStudentPassword(string studentCode, string newPassword)
-        {
-            try
-            {
-                string filePath = Path.Combine(Path.GetTempPath(), "ICTU_Student_Passwords.json");
-                Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
-                if (File.Exists(filePath))
-                {
-                    string raw = File.ReadAllText(filePath);
-                    var existing = JsonSerializer.Deserialize<Dictionary<string, string>>(raw);
-                    if (existing != null)
-                    {
-                        foreach (var kv in existing) map[kv.Key] = kv.Value;
-                    }
-                }
-                map[studentCode] = newPassword;
-                File.WriteAllText(filePath, JsonSerializer.Serialize(map));
-            }
-            catch { }
-        }
-
-        public void SwitchToMonitoringForm()
-        {
-            CleanupTimersAndHook();
-
-            string monitorUrl = _targetUrl;
-            if (monitorUrl.Contains("examMode=kiosk", StringComparison.OrdinalIgnoreCase))
-            {
-                monitorUrl = monitorUrl.Replace("examMode=kiosk", "examMode=monitoring", StringComparison.OrdinalIgnoreCase);
-            }
-            else if (!monitorUrl.Contains("examMode=", StringComparison.OrdinalIgnoreCase))
-            {
-                string sep = monitorUrl.Contains("?") ? "&" : "?";
-                monitorUrl = $"{monitorUrl}{sep}examMode=monitoring";
-            }
-
-            this.Hide();
-            var monitoringForm = new ExamMonitoringForm(monitorUrl, _activeStudentCode, _activeStudentName, _activeSessionId);
-            monitoringForm.FormClosed += (s, args) => this.Close();
-            monitoringForm.Show();
-        }
-
         private void SetupKeyboardHook()
         {
             _currentInstance = this;
@@ -536,7 +494,7 @@ namespace student_desktop_app
             return CallNextHookEx(_hookId, nCode, wParam, lParam);
         }
 
-        public async void TriggerViolation(string type, string details)
+        public void TriggerViolation(string type, string details)
         {
             _violationCount++;
             System.Media.SystemSounds.Beep.Play();
