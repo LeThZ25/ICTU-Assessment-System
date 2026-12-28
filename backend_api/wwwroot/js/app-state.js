@@ -167,12 +167,49 @@
 
     function toggleNotificationDropdown() {
       const dd = document.getElementById('notificationDropdown');
-      if (dd) dd.classList.toggle('hidden');
+      if (dd) {
+        const closed = dd.classList.toggle('hidden');
+        document.getElementById('btnNotificationBell')?.setAttribute('aria-expanded', String(!closed));
+      }
     }
 
-    function showFloatingToast(message, type = 'info') {
-      const container = document.getElementById('floatingToastContainer');
+    let staffDecisionPending = false;
+    async function confirmStaffAction(title, description, label, perform) {
+      const dialog = document.getElementById('staffConfirm');
+      if (staffDecisionPending || !dialog || dialog.open) return;
+      const trigger = document.activeElement;
+      staffDecisionPending = true;
+      try {
+        document.getElementById('staffConfirmTitle').textContent = title;
+        document.getElementById('staffConfirmDescription').textContent = description;
+        document.getElementById('staffAccept').textContent = label;
+        dialog.returnValue = 'cancel';
+        const accepted = await new Promise(resolve => {
+          dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), {once:true});
+          dialog.showModal();
+        });
+        if (trigger?.isConnected) trigger.focus({preventScroll:true});
+        if (accepted) await perform();
+      } finally {
+        staffDecisionPending = false;
+      }
+    }
+
+    function showFloatingToast(message, type = 'info', { region = 'floatingToastContainer', persistent = type === 'danger' } = {}) {
+      let container = document.getElementById(region);
+      const modal = document.querySelector('dialog[open]:not(#staffConfirm)');
+      if (modal && region === 'floatingToastContainer') {
+        container = modal.querySelector('.staff-dialog-feedback');
+        if (!container) {
+          container = document.createElement('div');
+          container.className = 'staff-dialog-feedback';
+          container.setAttribute('role','status');
+          modal.prepend(container);
+          modal.addEventListener('close', () => container.remove(), {once:true});
+        }
+      }
       if (!container) return;
+      if (persistent && [...container.children].some(item => item.dataset.message === message)) return;
 
       const toast = document.createElement('div');
       toast.className = 'pointer-events-auto p-3.5 rounded-lg shadow-lg border flex items-start gap-2.5 max-w-sm transition-all duration-200 transform translate-y-2 opacity-0 text-xs bg-white';
@@ -198,11 +235,15 @@
         </button>
       `;
 
+      if (persistent) toast.querySelector('button').textContent = 'Đóng';
+      toast.dataset.toastType = type;
+      if (persistent) toast.dataset.message = message;
       container.appendChild(toast);
       setTimeout(() => {
         toast.classList.remove('translate-y-2', 'opacity-0');
       }, 20);
 
+      if (persistent) return;
       setTimeout(() => {
         toast.classList.add('opacity-0', 'translate-x-4');
         setTimeout(() => toast.remove(), 250);
@@ -214,5 +255,12 @@
       const dd = document.getElementById('notificationDropdown');
       if (btn && dd && !btn.contains(e.target) && !dd.contains(e.target)) {
         dd.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
       }
+    });
+    document.addEventListener('keydown', event => {
+      const panel = document.getElementById('notificationDropdown');
+      if (event.key !== 'Escape' || !panel || panel.classList.contains('hidden')) return;
+      toggleNotificationDropdown();
+      document.getElementById('btnNotificationBell')?.focus();
     });

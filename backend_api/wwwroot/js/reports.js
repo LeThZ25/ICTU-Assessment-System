@@ -133,7 +133,7 @@
     }
 
     function exportReportCsv() {
-      if (!currentReportSessions || currentReportSessions.length === 0) return alert("Chưa có dữ liệu bài nộp để xuất bảng điểm!");
+      if (!currentReportSessions || currentReportSessions.length === 0) return showFloatingToast('Chưa có bài nộp để xuất bảng điểm.');
       const csvCell = value => {
         const text = String(value ?? '');
         const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
@@ -174,7 +174,7 @@
       try {
         const res = await fetch(`/api/lecturer/submissions/${sessionId}/detail`);
         if (!res.ok) {
-          alert("Không thể tải chi tiết bài làm.");
+          showFloatingToast('Không tải được chi tiết bài làm.', 'danger');
           closeSubmissionDetail();
           return;
         }
@@ -281,28 +281,28 @@
             <div class="flex items-center gap-2">
               <span class="text-xs font-bold text-slate-900 uppercase">Câu ${idx + 1}</span>
               <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-ictu font-mono">${escapeSubmissionHtml(a.clo || 'CLO1')}</span>
-              <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 uppercase">${escapeSubmissionHtml(a.questionType || 'mcq')}</span>
+              <span class="text-xs">${escapeSubmissionHtml(({mcq:'Trắc nghiệm',essay:'Tự luận',code:'Lập trình'})[a.questionType] || a.questionType || 'Trắc nghiệm')}</span>
             </div>
             <span class="text-xs text-slate-500">Thang điểm: <b class="text-slate-800">${a.maxScore}</b></span>
           </div>
 
           <p class="text-xs font-semibold text-slate-900 leading-relaxed">${escapeSubmissionHtml(a.questionText)}</p>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div class="review-comparison">
             <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1.5">
               <span class="font-bold text-slate-700 block">Bài làm của sinh viên:</span>
               <pre class="font-mono text-slate-800 whitespace-pre-wrap text-xs bg-white p-2.5 rounded border border-slate-200 max-h-36 overflow-y-auto">${escapeSubmissionHtml(a.studentAnswer || '(Không có câu trả lời)')}</pre>
             </div>
 
-            <div class="bg-emerald-50/50 p-3 rounded-lg border border-emerald-200 space-y-1">
-              <span class="font-bold text-emerald-900 block">Đáp án chuẩn &amp; Gợi ý chấm:</span>
+            <div class="review-reference">
+              <strong>Đáp án và gợi ý chấm</strong>
               <p class="text-emerald-900 text-xs whitespace-pre-wrap"><b>Tiêu chí:</b> ${escapeSubmissionHtml(a.correctAnswer || 'Chưa có barem')}</p>
               <p class="text-slate-700 text-xs"><b>Nhận xét tự động:</b> ${escapeSubmissionHtml(a.aiFeedback || 'Chưa có nhận xét')}</p>
-              <div class="pt-1 text-xs font-bold text-emerald-800">${a.questionType === 'mcq' ? 'Điểm tự động: ' : 'Điểm AI gợi ý: '}${a.aiScore == null ? 'Chưa có' : escapeSubmissionHtml(a.aiScore) + ' / ' + a.maxScore}</div>
+              <div class="review-estimate">${a.questionType === 'mcq' ? 'Điểm tự động: ' : 'Điểm AI gợi ý: '}${a.aiScore == null ? 'Chưa có' : escapeSubmissionHtml(a.aiScore) + ' / ' + a.maxScore}</div>
             </div>
           </div>
 
-          <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 flex flex-col sm:flex-row items-end justify-between gap-3 text-xs">
+          <div class="review-decision">
             <div class="flex-1 w-full">
               <label for="qComment_${a.answerId}" class="block text-xs font-semibold text-slate-700 mb-1">Nhận xét của giảng viên cho câu này</label>
               <input type="text" id="qComment_${a.answerId}" value="${escapeSubmissionHtml(a.lecturerComment || '')}" placeholder="Nhập nhận xét hoặc căn cứ điều chỉnh điểm..." class="w-full">
@@ -338,7 +338,7 @@
       const scoreInput = document.getElementById('submFinalScoreInput');
       const finalScore = Number(scoreInput.value);
       if (scoreInput.value === '' || !Number.isFinite(finalScore) || finalScore < 0 || finalScore > 10)
-        return alert('Vui lòng chấm đầy đủ từng câu (0–10) để tính điểm chính thức.');
+        return showFloatingToast('Chấm từng câu từ 0 đến 10 để tính điểm chính thức.', 'danger');
       const lecturerFeedback = document.getElementById('submLecturerFeedback').value.trim();
 
       const questionOverrides = [];
@@ -370,14 +370,14 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert("Lưu kết quả phúc khảo thành công!");
+          showFloatingToast('Đã lưu kết quả phúc khảo.', 'success');
           closeSubmissionDetail();
           if (currentExamId) loadReport(currentExamId);
         } else {
-          alert("Không thể lưu: " + data.message);
+          showFloatingToast('Không lưu được kết quả phúc khảo. Kiểm tra điểm và quyền chấm.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Không xác nhận được kết quả phúc khảo. Kiểm tra lịch sử trước khi thử lại.', 'danger');
       }
     }
 
@@ -396,7 +396,7 @@
     async function downloadExamReport(examId, endpoint, filenamePrefix) {
       const id = Number(examId);
       if (!Number.isSafeInteger(id) || id <= 0) {
-        alert('Chọn ca thi trước khi xuất báo cáo.');
+        showFloatingToast('Chọn ca thi trước khi xuất báo cáo.', 'danger');
         return;
       }
       try {
@@ -422,7 +422,7 @@
           setTimeout(() => URL.revokeObjectURL(url), 30_000);
         }
       } catch (error) {
-        alert('Không thể tải báo cáo: ' + error.message);
+        showFloatingToast('Không tải được báo cáo. Hãy chọn lại ca thi.', 'danger');
       }
     }
 

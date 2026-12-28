@@ -343,12 +343,20 @@ internal static class RubricSnapshotTests
             AiRubricSnapshotJson = pending.Single(s => s.Id == oldId).AiRubricSnapshotJson
         };
         db.Add(retry);
+        for (int i = 0; i < 501; i++)
+            db.Add(new HomeSubmission { HomeAssignmentId = home.Id, StudentCode = $"BACKLOG{i}",
+                AnswerText = "Queue fixture", AiRubricSnapshotJson = retry.AiRubricSnapshotJson });
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new HashSet<string>();
         await db.SaveChangesAsync();
+        var requestLastId = await db.HomeSubmissions.MaxAsync(s => s.Id);
         var recovered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var restartedStub = new Module3QuestionStub
         {
             GradeRespond = req =>
             {
+                requests.Add(req["submission_ref"]!.ToString());
+                if (requests.Count == 502) drained.TrySetResult();
                 recovered.TrySetResult(req["rubric"]!["fixture"]!.GetValue<string>());
                 return new Module3Result { Ok = true, StatusCode = 200,
                     Body = new JsonObject { ["result"] = "PASS", ["status"] = "final" } };
@@ -357,15 +365,33 @@ internal static class RubricSnapshotTests
         await using var provider = new ServiceCollection().AddLogging()
             .AddScoped(_ => new ApplicationDbContext(options))
             .AddSingleton<IModule3Client>(restartedStub).AddScoped<HomeworkAiGrader>().BuildServiceProvider();
-        using var worker = new HomeworkAiGradingWorker(new HomeworkAiGradingQueue(),
+        var restartQueue = new HomeworkAiGradingQueue();
+        // Stale notifications occupy all slots. No notification survives for the durable backlog.
+        check(Enumerable.Range(1, 1000).All(i => restartQueue.Enqueue(-i)) &&
+            !restartQueue.Enqueue(retry.Id), "QA04 durable job rejected at saturation");
+        using var worker = new HomeworkAiGradingWorker(restartQueue,
             provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<HomeworkAiGradingWorker>.Instance);
         await worker.StartAsync(CancellationToken.None);
         try
         {
             check(await recovered.Task.WaitAsync(TimeSpan.FromSeconds(10)) == "Home-A",
-                "WEB07 restart with empty RAM queue recovers the pending attempt using A");
+                "WEB07 restart without original notification recovers the pending attempt using A");
+            await drained.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (restartQueue.IsClaimed(retry.Id) || restartQueue.IsClaimed(requestLastId))
+                await Task.Delay(10, timeout.Token);
         }
         finally { await worker.StopAsync(CancellationToken.None); }
+        check(requests.Count == 502, "QA04 restart drains more than 500 pending jobs");
+        check(restartQueue.Enqueue(retry.Id) && !restartQueue.Enqueue(retry.Id), "QA04 duplicate queue claim rejected");
+        using (var fresh = new ApplicationDbContext(options))
+        {
+            var guard = new HomeworkAiGrader(fresh, restartedStub, NullLogger<HomeworkAiGrader>.Instance);
+            check((await guard.GradeAsync(retry.Id, queued: true)).Outcome == HomeworkAiOutcome.NotPending &&
+                await fresh.HomeSubmissions.CountAsync(s => s.StudentCode.StartsWith("BACKLOG") && s.Result == "Pending" &&
+                    s.GradedBy == null && s.AiSuggestedResult != null && s.AiRubricSnapshotJson == retry.AiRubricSnapshotJson) == 501,
+                "QA04 replay preserves frozen rubric and unofficial result");
+        }
         // Use an independent manual grade to check the numeric path even when a suggestion exists.
         var manual = new HomeSubmission
         {

@@ -58,6 +58,48 @@ public sealed class AdminController(ApplicationDbContext db) : ControllerBase
         return Ok(classes);
     }
 
+    // A subject may be referenced even by tables without an EF foreign key (drafts and lessons).
+    private IQueryable<Subject> UnusedSubjects() => db.Subjects.Where(s =>
+        !db.CourseClasses.Any(c => c.SubjectId == s.Id) &&
+        !db.Documents.Any(d => d.SubjectId == s.Id) &&
+        !db.Lessons.Any(l => l.SubjectId == s.Id) &&
+        !db.Questions.Any(q => q.SubjectId == s.Id) &&
+        !db.Exams.Any(e => e.SubjectId == s.Id) &&
+        !db.InClassAssessments.Any(a => a.SubjectId == s.Id) &&
+        !db.HomeAssignments.Any(a => a.SubjectId == s.Id) &&
+        !db.AiRubrics.Any(r => r.SubjectId == s.Id) &&
+        !db.RubricDrafts.Any(r => r.SubjectId == s.Id));
+
+    [HttpGet("subjects")]
+    public async Task<IActionResult> ListSubjects()
+    {
+        var unused = UnusedSubjects();
+        var subjects = await db.Subjects.AsNoTracking().OrderBy(s => s.Code).ThenBy(s => s.Id)
+            .Select(s => new { s.Id, s.Code, s.Name, CanDelete = unused.Any(u => u.Id == s.Id) }).ToListAsync();
+        return Ok(subjects);
+    }
+
+    [HttpDelete("subjects/{id:int}")]
+    public async Task<IActionResult> DeleteSubject(int id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var subject = await db.Subjects.AsNoTracking().Where(s => s.Id == id)
+            .Select(s => new { s.Id, s.Code, s.Name }).FirstOrDefaultAsync();
+        if (subject == null)
+            return NotFound(new { code = "SUBJECT_NOT_FOUND", message = "Không tìm thấy học phần." });
+
+        // The database evaluates the dependency guard in the DELETE, not only in an earlier read.
+        var affected = await UnusedSubjects().Where(s => s.Id == id).ExecuteDeleteAsync();
+        if (affected != 1)
+            return Conflict(new { code = "SUBJECT_IN_USE",
+                message = "Không thể xóa: học phần đã có lớp, tài liệu, câu hỏi, bài đánh giá hoặc dữ liệu liên quan." });
+
+        AddAudit("DeleteSubject", "Subject", id, JsonSerializer.Serialize(subject), "{\"deleted\":true}");
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok(new { success = true, id });
+    }
+
     [HttpGet("audit")]
     public async Task<IActionResult> ListAudit([FromQuery] int limit = 100)
     {

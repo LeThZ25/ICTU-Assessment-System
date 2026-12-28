@@ -47,6 +47,56 @@
       return 'overview';
     }
 
+    let workspaceMenuGroup = 'overview';
+    let workspacePanelOpen = false;
+    const workspaceDesktop = window.matchMedia('(min-width: 1280px)');
+
+    function syncWorkspaceMenu(groupKey, expanded) {
+      workspaceMenuGroup = LECTURER_NAV_GROUPS[groupKey] ? groupKey : 'overview';
+      workspacePanelOpen = expanded;
+      document.body.classList.toggle('workspace-panel-collapsed', !expanded);
+      document.querySelectorAll('[data-workspace-menu]').forEach(menu => {
+        menu.classList.toggle('workspace-group-visible', menu.dataset.workspaceMenu === workspaceMenuGroup);
+      });
+      document.querySelectorAll('[data-rail-group]').forEach(button => {
+        button.setAttribute('aria-expanded', String(expanded && button.dataset.railGroup === workspaceMenuGroup));
+      });
+      const toggle = document.getElementById('workspacePanelToggle');
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', String(expanded));
+        const label = expanded ? 'Thu gọn menu chức năng' : 'Mở menu chức năng';
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+        toggle.querySelector('use')?.setAttribute('href', expanded ? '#ic-chevron-left' : '#ic-chevron-right');
+      }
+    }
+
+    function openWorkspaceGroup(groupKey) {
+      if (!LECTURER_NAV_GROUPS[groupKey]) return;
+      if (!workspaceDesktop.matches) {
+        switchTab(LECTURER_NAV_GROUPS[groupKey].items[0].id);
+        return;
+      }
+      const nextOpen = !(workspacePanelOpen && workspaceMenuGroup === groupKey);
+      syncWorkspaceMenu(groupKey, nextOpen);
+      if (nextOpen) requestAnimationFrame(() => {
+        document.querySelector('[data-workspace-menu].workspace-group-visible button')?.focus({preventScroll:true});
+      });
+    }
+
+    function toggleWorkspacePanel() {
+      syncWorkspaceMenu(workspaceMenuGroup, !workspacePanelOpen);
+    }
+
+    document.getElementById('mainSidebar')?.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !workspaceDesktop.matches || !workspacePanelOpen) return;
+      event.preventDefault();
+      event.stopPropagation();
+      syncWorkspaceMenu(workspaceMenuGroup, false);
+      document.querySelector(`[data-rail-group="${workspaceMenuGroup}"]`)?.focus();
+    });
+    syncWorkspaceMenu('overview', false);
+
     function renderGroupSubTabs(groupKey, activeTabId) {
       const container = document.getElementById('groupSubTabs');
       const breadcrumb = document.getElementById('currentGroupBreadcrumb');
@@ -63,9 +113,20 @@
       container.classList.remove('hidden');
       container.innerHTML = group.items.map(item => {
         const isSelected = item.id === activeTabId;
-        return `<button type="button" role="tab" aria-selected="${isSelected}" class="academic-subtab-btn" onclick="switchTab('${item.id}')">${item.label}</button>`;
+        return `<button type="button" role="tab" tabindex="${isSelected ? 0 : -1}" aria-controls="tab-${item.id}" aria-selected="${isSelected}" class="academic-subtab-btn" onclick="switchTab('${item.id}')">${item.label}</button>`;
       }).join('');
     }
+
+    document.getElementById('groupSubTabs')?.addEventListener('keydown', event => {
+      const tabs = Array.from(event.currentTarget.querySelectorAll('[role=tab]'));
+      const index = tabs.indexOf(event.target);
+      if (index < 0) return;
+      const next = {ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1}[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      tabs[next].click();
+    });
 
     function switchTab(tabId) {
       const activeSection = document.getElementById(`tab-${tabId}`);
@@ -87,24 +148,34 @@
       }
 
       const groupKey = getGroupForTab(tabId);
+      document.querySelectorAll('[data-rail-group]').forEach(button => {
+        if (button.dataset.railGroup === groupKey) button.setAttribute('aria-current','page');
+        else button.removeAttribute('aria-current');
+      });
+      const selectedFromDesktopMenu = workspaceDesktop.matches && clickedBtn?.contains(document.activeElement);
+      syncWorkspaceMenu(groupKey, selectedFromDesktopMenu ? false : workspacePanelOpen);
+      if (selectedFromDesktopMenu) document.getElementById('lecturerMain')?.focus({preventScroll:true});
+      const inSubtabs = document.getElementById('groupSubTabs')?.contains(document.activeElement);
       renderGroupSubTabs(groupKey, tabId);
+      if (inSubtabs) document.querySelector('#groupSubTabs [aria-selected=true]')?.focus();
 
       const wasMobileNavigationOpen = document.body.classList.contains('nav-open');
       if (typeof closeLecturerNavigation === 'function') closeLecturerNavigation({ restoreFocus: false });
-      if (wasMobileNavigationOpen) document.getElementById('lecturerMain')?.focus();
+      if (wasMobileNavigationOpen) document.getElementById('lecturerMain')?.focus({preventScroll:true});
+      window.scrollTo(0,0);
 
       const headings = {
-        'dashboard': 'Tổng quan hoạt động giảng dạy',
-        'schedule': 'Sổ tiến độ bài tập về nhà & Điều kiện dự thi',
-        'classes': 'Quản lý Lớp học phần & Danh sách sinh viên',
-        'exam-creator': 'Biên soạn Bài đánh giá & Câu hỏi',
-        'question-bank': 'Ngân hàng câu hỏi theo Học phần & Lớp',
-        'exams': 'Quản lý Đề thi & Điều hành Ca thi',
-        'monitoring': 'Giám sát phòng thi trực tiếp & Chấm bài Code',
-        'documents': 'Đề cương học phần & Xuất bản bài giảng',
-        'reports': 'Báo cáo kết quả, Phổ điểm CLO & Phúc khảo',
-        'settings': 'Cài đặt tài khoản & Tham số khảo thí',
-        'help': 'Hướng dẫn vận hành hệ thống LCMS'
+        'dashboard': 'Tổng quan giảng dạy',
+        'schedule': 'Tiến độ và dự thi',
+        'classes': 'Lớp học phần',
+        'exam-creator': 'Soạn bài đánh giá',
+        'question-bank': 'Ngân hàng câu hỏi',
+        'exams': 'Đề và ca thi',
+        'monitoring': 'Giám sát và chấm bài',
+        'documents': 'Học liệu và bài giảng',
+        'reports': 'Báo cáo và phúc khảo',
+        'settings': 'Cài đặt',
+        'help': 'Hướng dẫn'
       };
       const headingEl = document.getElementById('currentPageHeading');
       if (headings[tabId] && headingEl) headingEl.innerText = headings[tabId];

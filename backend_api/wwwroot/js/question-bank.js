@@ -54,14 +54,14 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert("Đã lưu câu hỏi mới vào Ngân hàng câu hỏi thành công!");
+          showFloatingToast('Đã lưu câu hỏi vào ngân hàng.', 'success');
           document.getElementById('manQuestionText').value = "";
           loadGroupedQuestionBank();
         } else {
-          alert("Lỗi: " + (data.message || "Không thể tạo câu hỏi"));
+          showFloatingToast('Không tạo được câu hỏi. Kiểm tra nội dung và đáp án.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi kết nối: " + err.message);
+        showFloatingToast('Không xác nhận được việc lưu câu hỏi.', 'danger');
       }
     }
 
@@ -172,7 +172,7 @@
     function openCopyToClassModal() {
       const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked'));
       if (checkedBoxes.length === 0) {
-        alert("Vui lòng tích chọn ít nhất 1 câu hỏi từ danh sách để sao chép.");
+        showFloatingToast('Chọn ít nhất một câu hỏi để sao chép.', 'danger');
         return;
       }
       const select = document.getElementById('copyTargetClassSelect');
@@ -199,14 +199,14 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert(data.message);
+          showFloatingToast('Đã sao chép câu hỏi vào lớp.', 'success');
           closeCopyToClassModal();
           loadGroupedQuestionBank();
         } else {
-          alert("Lỗi: " + (data.message || "Không thể sao chép"));
+          showFloatingToast('Không sao chép được câu hỏi. Kiểm tra lớp đã chọn.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi kết nối: " + err.message);
+        showFloatingToast('Không xác nhận được việc sao chép câu hỏi.', 'danger');
       }
     }
 
@@ -233,7 +233,7 @@
       const rawText = document.getElementById('importRawText').value.trim();
       const btn = document.getElementById('btnSubmitImport');
 
-      if (!rawText) return alert("Vui lòng nhập nội dung câu hỏi.");
+      if (!rawText) return showFloatingToast('Nhập nội dung câu hỏi.', 'danger');
 
       btn.disabled = true;
       btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang phân tích...</span>`;
@@ -246,15 +246,15 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert(`Thành công: ${data.message}`);
+          showFloatingToast('Đã nhập câu hỏi.', 'success');
           document.getElementById('importRawText').value = "";
           closeImportQuestionsModal();
           loadGroupedQuestionBank();
         } else {
-          alert("Lỗi: " + (data.message || "Không thể nhập đề"));
+          showFloatingToast('Không nhập được đề. Kiểm tra định dạng câu hỏi.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi kết nối: " + err.message);
+        showFloatingToast('Không xác nhận được việc nhập đề.', 'danger');
       } finally {
         btn.disabled = false;
         btn.innerHTML = `${uiIcon('upload')} <span>Phân tích &amp; Lưu vào ngân hàng</span>`;

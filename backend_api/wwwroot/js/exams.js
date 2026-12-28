@@ -2,7 +2,12 @@
 // 8. EXAM MANAGEMENT, 4 VARIANTS & QUICK PREVIEW KIOSK
 // ==============================================================
     async function handleGenerateVariants(examId) {
-      if (!confirm("Hệ thống sẽ tạo 4 biến thể đề thi (101, 102, 103, 104) với thứ tự câu hỏi và phương án A/B/C/D được hoán vị ngẫu nhiên. Bạn có muốn tiếp tục?")) return;
+      return confirmStaffAction('Tạo 4 mã đề cho đề #' + examId + '?',
+        'Các mã 101, 102, 103 và 104 sẽ đảo thứ tự câu hỏi và phương án A/B/C/D.', 'Tạo mã đề',
+        () => generateExamVariants(examId));
+    }
+
+    async function generateExamVariants(examId) {
       try {
         const res = await fetch(`/api/lecturer/exams/${examId}/generate-variants`, {
           method: "POST",
@@ -10,14 +15,14 @@
           body: JSON.stringify({ variantCount: 4 })
         });
         const data = await res.json();
-        if (data.success) {
-          alert(`Thành công: ${data.message}\nCác mã đề: ${data.variantExamCodes.join(", ")}`);
+        if (res.ok && data.success) {
+          showFloatingToast('Đã tạo các mã đề hoán vị.', 'success');
           loadExams();
         } else {
-          alert("Lỗi tạo mã đề: " + data.message);
+          showFloatingToast('Không tạo được mã đề. Kiểm tra lại đề thi.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi kết nối: " + err.message);
+        showFloatingToast('Mất kết nối khi tạo mã đề.', 'danger');
       }
     }
 
@@ -39,41 +44,225 @@
 
     let allLoadedExams = [];
 
+    let examListVersion = 0;
+    const examOperations = new Map();
+
+    function examAccessMarkup(e) {
+      return e.requiresOtp ? `
+        <span data-otp-card class="inline-flex flex-wrap items-center gap-2">
+          ${e.isActive && examOtpRemaining(e.otpExpiresAtUtc) && /^\d{6}$/.test(e.accessCode) ? `
+            <span data-otp-secret>OTP: <b class="font-mono text-ictu font-bold select-all">${e.accessCode}</b>
+              <button type="button" data-copy-otp class="ui-btn-sm ui-btn-blue-soft" onclick="copyExamOtp(this)">Sao chép</button>
+            </span>` : ''}
+          ${e.isActive ? `<span><span>Còn lại: </span><b class="font-mono tabular-nums" data-exam-otp-expires="${escapeNotificationHtml(e.otpExpiresAtUtc || '')}">${examOtpRemaining(e.otpExpiresAtUtc) ? '...' : 'Đã hết hạn'}</b></span>` : ''}
+        </span>
+      ` : `<span>Mã phòng (cố định): <b class="font-mono text-ictu">${escapeNotificationHtml(e.accessCode || '—')}</b></span>`;
+    }
+
+    let deskFocusExamId = null;
+    let deskFocusOwner = '';
+
+    function renderDeskExams(active) {
+      const desk = document.getElementById('deskExams');
+      if (desk) {
+        const owner = currentUser?.email || '';
+        if (deskFocusOwner !== owner) { deskFocusOwner = owner; deskFocusExamId = null; }
+        const first = active.find(e => String(e.id) === deskFocusExamId) || active[0];
+        deskFocusExamId = first ? String(first.id) : null;
+        const meta = e => [e.courseClassCode || e.subjectName || 'Toàn học phần', e.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk',
+          e.totalQuestions == null ? null : Number(e.totalQuestions) + ' câu hỏi'].filter(Boolean).map(escapeNotificationHtml).join(' · ');
+        const extra = active.filter(e => String(e.id) !== deskFocusExamId).slice(0,5);
+        if (!first) {
+          desk.innerHTML = `<li class="desk-empty"><div><strong>Chưa có ca thi đang mở</strong><p>Khi mở phòng thi, bạn có thể theo dõi trạng thái tại đây.</p></div><button type="button" onclick="switchTab('exams')">Quản lý ca thi</button></li>`;
+        } else {
+          const countdown = first.requiresOtp
+            ? '<div><span class="hero-timer-value" data-desk-otp-expires="' + escapeNotificationHtml(first.otpExpiresAtUtc || '') + '">…</span><span class="hero-timer-label">Hạn OTP còn lại</span></div>'
+            : '<div><span class="hero-timer-value hero-timer-fixed">Mã phòng cố định</span><span class="hero-timer-label">Mã truy cập của ca thi</span></div>';
+          desk.innerHTML = `<li class="desk-hero">
+            <div class="desk-hero-top">${active.length > 1 ? '<label for="deskExamSelect">Theo dõi ca thi</label>' : '<span>Theo dõi ca thi</span>'}${active.length > 1 ? `<select id="deskExamSelect" aria-label="Chọn ca thi đang mở">${active.map(e=>`<option value="${Number(e.id)}"${String(e.id) === deskFocusExamId ? ' selected' : ''}>${escapeNotificationHtml([e.courseClassCode || e.subjectName, e.title].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : ''}</div>
+            <div class="desk-hero-title"><strong>${escapeNotificationHtml(first.title)}</strong><small class="desk-hero-meta"><span>${meta(first)}</span><span class="desk-live-indicator">Đang mở</span></small></div>
+            <div class="desk-hero-action"><div class="desk-hero-timer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-calendar-check"></use></svg>${countdown}</div>
+              <button type="button" onclick="openExamReport(${Number(first.id)})">Báo cáo ca thi</button></div>
+          </li><li class="desk-queue"><header><h3>Ca thi khác đang mở</h3><span>${Math.max(0,active.length-1)} ca</span></header>
+            <ul>${extra.map(e=>`<li><div><strong>${escapeNotificationHtml(e.title)}</strong><small>${meta(e)}</small></div><button type="button" onclick="openExamReport(${Number(e.id)})" aria-label="Báo cáo ${escapeNotificationHtml(e.title)}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button></li>`).join('') || '<li class="desk-queue-empty">Không có ca thi khác đang mở.</li>'}</ul>
+            <button class="desk-all-exams" type="button" onclick="switchTab('exams')">Quản lý tất cả ca thi <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button>
+          </li>`;
+          const selector = desk.querySelector('#deskExamSelect');
+          if (selector) selector.addEventListener('change', () => {
+            const next = active.find(e => String(e.id) === selector.value);
+            if (!next) return;
+            deskFocusExamId = String(next.id);
+            renderDeskExams(allLoadedExams.filter(e => e.isActive));
+            updateExamOtpCountdowns();
+            desk.querySelector('#deskExamSelect')?.focus({preventScroll:true});
+          });
+        }
+      }
+    }
+
+    function renderOpenExams() {
+      const section = document.getElementById('openExams');
+      if (!section) return;
+      const active = allLoadedExams.filter(e => e.isActive);
+      renderDeskExams(active);
+      const toggle = document.getElementById('toggleOpenExams');
+      const expanded = active.length > 3 && toggle.getAttribute('aria-expanded') === 'true';
+      section.hidden = !active.length;
+      document.getElementById('openExamsTitle').textContent = `Ca thi đang mở (${active.length})`;
+      toggle.hidden = active.length <= 3;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Thu gọn' : 'Xem tất cả';
+      toggle.onclick = () => {
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        renderOpenExams();
+      };
+      document.getElementById('openExamRows').innerHTML = (expanded ? active : active.slice(0, 3)).map(exam => {
+        const group = [exam.courseClassCode, exam.courseClassName].filter(Boolean).join(' — ');
+        return `<li data-exam-id="${Number(exam.id)}">
+          <div>
+            <strong>${escapeNotificationHtml(exam.title)}</strong>
+            ${escapeNotificationHtml(group || 'Toàn học phần')} · ${exam.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk'}
+          </div>
+          ${examAccessMarkup(exam)}
+          ${exam.requiresOtp ? `<div class="room-renew">
+            <label>Hạn OTP
+              <select data-open-choice="${Number(exam.id)}" onchange="syncRoomDuration(this)">
+                ${[5,10,15].map(n => `<option value="${n}" ${selectedExamOtpMinutes(exam.id) === n ? 'selected' : ''}>${n} phút</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" class="ui-btn-sm ui-btn-blue-soft" onclick="reissueExamOtp(${Number(exam.id)})">Cấp lại OTP</button>
+          </div>` : ''}
+        </li>`;
+      }).join('');
+      updateExamOtpCountdowns();
+    }
+
     function examOtpRemaining(expiresAtUtc) {
       if (!expiresAtUtc) return 0;
-      const remaining = Math.ceil((Date.parse(expiresAtUtc) - Date.now()) / 1000);
+      // SQLite can serialize UTC timestamps without a zone suffix.
+      const utc = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(expiresAtUtc) ? expiresAtUtc : expiresAtUtc + 'Z';
+      const remaining = Math.ceil((Date.parse(utc) - Date.now()) / 1000);
       return Number.isFinite(remaining) ? Math.max(0, remaining) : 0;
     }
 
     function updateExamOtpCountdowns() {
+      document.querySelectorAll('[data-desk-otp-expires]').forEach(element => {
+        const seconds = examOtpRemaining(element.dataset.deskOtpExpires);
+        element.textContent = seconds ? `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}` : 'Đã hết hạn';
+        const label = element.nextElementSibling;
+        if (label) label.textContent = seconds ? 'Hạn OTP còn lại' : 'Cần cấp lại OTP nếu cho vào phòng';
+      });
       document.querySelectorAll('[data-exam-otp-expires]').forEach(element => {
         const seconds = examOtpRemaining(element.dataset.examOtpExpires);
+        element.previousElementSibling.hidden = !seconds;
+        if (!seconds) element.closest('[data-otp-card]')?.querySelector('[data-otp-secret]')?.remove();
         element.textContent = seconds > 0
           ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-          : 'Đã hết hạn';
+          : 'OTP đã hết hạn';
         element.classList.toggle('text-rose-700', seconds === 0);
       });
     }
     setInterval(updateExamOtpCountdowns, 1000);
 
-    function selectedExamOtpMinutes(examId) {
-      return Number(document.getElementById(`examOtpMinutes-${examId}`)?.value || 15);
+    function syncRoomDuration(select) {
+      const id = Number(select.dataset.openChoice || select.dataset.otpChoice);
+      examOtpChoices.set(id, Number(select.value));
+      document.querySelectorAll(`[data-open-choice="${id}"],[data-otp-choice="${id}"]`)
+        .forEach(field => field.value = select.value);
     }
 
-    async function changeExamOtp(examId, reissue = false) {
-      const minutes = selectedExamOtpMinutes(examId);
+    function selectedExamOtpMinutes(examId) {
+      if (examOtpChoiceOwner !== currentUser?.email) return 15;
+      return Number(document.getElementById(`examOtpMinutes-${examId}`)?.value || examOtpChoices.get(Number(examId)) || 15);
+    }
+
+    function examToast(message, error = false) {
+      const region = document.getElementById('examToastRegion');
+      if (!region) return;
+      region.querySelectorAll('[data-toast-type=success]').forEach(t => t.remove());
+      // Keep repeated actions from stacking over the exam controls.
+      for (const toast of region.children) {
+        if (toast.dataset.message === message && error) return;
+      }
+      showFloatingToast(message, error ? 'danger' : 'success', {
+        region: region.id, persistent: error
+      });
+      region.lastElementChild.dataset.message = message;
+    }
+
+    async function copyExamOtp(button) {
+      const card = button.closest('[data-otp-card]');
+      const expires = card?.querySelector('[data-exam-otp-expires]')?.dataset.examOtpExpires;
+      if (!button.isConnected || !examOtpRemaining(expires)) {
+        updateExamOtpCountdowns();
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(card.querySelector('[data-otp-secret] b').textContent);
+        examToast('Đã sao chép OTP');
+      } catch {
+        examToast('Không thể sao chép. Hãy chọn mã và sao chép thủ công.', true);
+      }
+    }
+
+    // Serialize writes per exam. Independent rooms can still update concurrently.
+    function changeExamOtp(examId, reissue = false) {
+      const id = Number(examId);
+      const minutes = selectedExamOtpMinutes(id);
+      const previous = examOperations.get(id) || Promise.resolve();
+      const operation = previous.then(() => applyExamOtp(id, reissue, minutes)).finally(() => {
+        if (examOperations.get(id) === operation) examOperations.delete(id);
+      });
+      examOperations.set(id, operation);
+      return operation;
+    }
+
+    function examOtpFailure(status) {
+      const messages = {
+        400: 'Không thể cập nhật (400). Hãy kiểm tra thời hạn OTP: 5, 10 hoặc 15 phút.',
+        401: 'Không còn phiên đăng nhập (401). Hãy đăng nhập lại bằng tài khoản giảng viên.',
+        403: 'Không có quyền cập nhật ca này (403). Hãy kiểm tra tài khoản phụ trách lớp.',
+        404: 'Không tìm thấy ca thi (404). Hãy tải lại danh sách ca.',
+        409: 'Không cập nhật được trạng thái ca thi (409). Hãy tải lại danh sách trước khi thử lại.',
+        429: 'Không thể cập nhật do gửi quá nhiều yêu cầu (429). Hãy đợi rồi kiểm tra lại trạng thái ca.'
+      };
+      return messages[status] || (status >= 500
+        ? 'Không xác nhận được trạng thái ca do lỗi máy chủ (' + status + '). Hãy kiểm tra lại danh sách trước khi bấm lại.'
+        : 'Không thể cập nhật phòng thi' + (status && status !== 200 ? ' (' + status + ')' : '') + '.');
+    }
+
+    async function applyExamOtp(examId, reissue, minutes) {
       const action = reissue ? 'reissue-otp' : 'toggle-status';
       try {
         const res = await fetch(`/api/lecturer/exams/${examId}/${action}?otpMinutes=${minutes}`, { method: 'POST' });
-        const data = await res.json();
-        if (!res.ok || data.success === false) throw new Error(data.message || `HTTP ${res.status}`);
-        await loadExams();
-        alert(data.accessCode && data.requiresOtp !== false
-          ? `${data.message}\nOTP: ${data.accessCode}\nCó hiệu lực ${minutes} phút.`
-          : data.message);
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data?.success !== true || (!reissue && typeof data.isActive !== 'boolean')) {
+          const uncertain = res.status >= 500 || (res.ok && data?.success !== false);
+          if (uncertain) await loadExams();
+          examToast(uncertain && res.ok
+            ? 'Không xác nhận được trạng thái ca. Hãy kiểm tra danh sách trước khi bấm lại.'
+            : examOtpFailure(res.status), true);
+          return false;
+        }
+        const exam = allLoadedExams.find(e => Number(e.id) === examId);
+        ++examListVersion; // Discard GET responses started before this write completed.
+        const loading = document.getElementById('examLoadStatus');
+        if (loading?.getAttribute('aria-busy') === 'true') loading.hidden = true;
+        if (exam) {
+          exam.isActive = reissue || data.isActive;
+          exam.accessCode = data.accessCode;
+          exam.otpExpiresAtUtc = data.otpExpiresAtUtc;
+          renderOpenExams();
+          filterExamsView();
+        } else {
+          await loadExams();
+        }
+        examToast(reissue ? 'Đã cấp lại OTP' : data.isActive ? 'Đã mở bài thi' : 'Đã đóng phòng');
         return true;
-      } catch (error) {
-        alert(`Không thể cập nhật phòng thi: ${error.message}`);
+      } catch {
+        // A lost response does not prove the server failed to toggle. Refresh, never retry POST automatically.
+        await loadExams();
+        examToast('Không xác nhận được thao tác do lỗi kết nối. Hãy kiểm tra trạng thái ca trước khi bấm lại.', true);
         return false;
       }
     }
@@ -98,12 +287,21 @@
     }
 
     async function loadExams() {
+      const version = ++examListVersion;
+      const status = document.getElementById('examLoadStatus');
+      if (status) {
+        status.hidden = false;
+        status.setAttribute('aria-busy', 'true');
+        status.textContent = 'Đang tải danh sách ca thi…';
+      }
       try {
         const res = await fetch("/api/lecturer/exams");
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const exams = await res.json();
         if (!Array.isArray(exams)) throw new Error('Danh sách ca thi không đúng định dạng.');
+        if (version !== examListVersion) return;
         allLoadedExams = exams;
+        renderOpenExams();
 
         const monSelect = document.getElementById('monitorExamSelect');
         if (monSelect) {
@@ -149,12 +347,28 @@
         }
 
         filterExamsView();
+        if (status) status.hidden = true;
       } catch (e) {
-        console.error("Error loading exams:", e);
+        if (version !== examListVersion) return;
+        const desk = document.getElementById('deskExams');
+        if (desk) desk.innerHTML = '<li class="desk-empty">Không tải được danh sách ca thi. Mở Quản lý đề &amp; ca thi để thử lại.</li>';
+        if (status) {
+          status.setAttribute('aria-busy','false');
+          status.hidden = false;
+          status.textContent = 'Không tải được ca thi. Dữ liệu hiện có có thể đã cũ. Chọn Làm mới để thử lại.';
+          if (!allLoadedExams.length) document.getElementById('examsListContainer')?.replaceChildren();
+        }
       }
     }
 
+    const examOtpChoices = new Map();
+    let examOtpChoiceOwner;
+    function resetExamOtpChoices() { examOtpChoices.clear(); examOtpChoiceOwner = undefined; }
     function filterExamsView() {
+      const sameOwner = examOtpChoiceOwner === currentUser?.email;
+      if (!sameOwner) examOtpChoices.clear();
+      examOtpChoiceOwner = currentUser?.email;
+      if (sameOwner) document.querySelectorAll('[data-otp-choice]').forEach(el => examOtpChoices.set(Number(el.dataset.otpChoice), Number(el.value)));
       const container = document.getElementById('examsListContainer');
       if (!container) return;
 
@@ -212,7 +426,7 @@
         });
 
         html += `
-          <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+          <div class="exam-subject">
             <div class="bg-white px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-8 h-8 rounded-md bg-blue-50 text-ictu border border-blue-200 grid place-items-center shrink-0">
@@ -247,7 +461,7 @@
 
           classExams.forEach(e => {
             html += `
-              <div class="p-4 bg-white border border-slate-200 hover:border-slate-300 rounded-lg space-y-3 transition">
+              <div data-exam-id="${Number(e.id)}" class="exam-line">
                 <div class="flex flex-wrap items-start justify-between gap-2">
                   <div class="space-y-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
@@ -264,12 +478,9 @@
                       <span class="text-slate-300">·</span>
                       <span>Số câu: <b class="text-slate-800">${Number(e.totalQuestions)}</b></span>
                       <span class="text-slate-300">·</span>
-                      ${e.requiresOtp ? `
-                        <span>OTP: <b class="font-mono text-ictu font-bold px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200">${e.isActive && examOtpRemaining(e.otpExpiresAtUtc) > 0 ? escapeNotificationHtml(e.accessCode || '—') : 'Chưa có OTP hợp lệ'}</b></span>
-                        ${e.isActive ? `<span>Còn lại: <b class="font-mono tabular-nums" data-exam-otp-expires="${escapeNotificationHtml(e.otpExpiresAtUtc || '')}">${examOtpRemaining(e.otpExpiresAtUtc) ? '...' : 'Đã hết hạn'}</b></span>` : ''}
-                      ` : `<span>Mã phòng: <b class="font-mono text-ictu">${escapeNotificationHtml(e.accessCode || '—')}</b></span>`}
+                      ${examAccessMarkup(e)}
                       <span class="text-slate-300">·</span>
-                      <span>Đã nộp: <b class="text-emerald-700 font-bold tabular-nums">${Number(e.totalSubmissions || 0)}</b> bài</span>
+                      <span>Đã nộp: <b class="tabular-nums">${e.totalSubmissions == null ? 'Chưa có dữ liệu' : Number(e.totalSubmissions) + ' bài'}</b></span>
                     </div>
                   </div>
                 </div>
@@ -280,10 +491,10 @@
                     ${e.requiresOtp ? `
                       <div class="toolbar-field">
                         <label for="examOtpMinutes-${Number(e.id)}">Hạn OTP:</label>
-                        <select id="examOtpMinutes-${Number(e.id)}" aria-label="Thời hạn OTP ca thi ${Number(e.id)}" class="!min-h-[32px] !py-1 !text-xs">
-                          <option value="5">5 phút</option>
-                          <option value="10">10 phút</option>
-                          <option value="15" selected>15 phút</option>
+                        <select data-otp-choice="${Number(e.id)}" onchange="syncRoomDuration(this)" id="examOtpMinutes-${Number(e.id)}" aria-label="Thời hạn OTP ca thi ${Number(e.id)}" class="!min-h-[32px] !py-1 !text-xs">
+                          <option value="5" ${(examOtpChoices.get(Number(e.id)) || 15) === 5 ? "selected" : ""}>5 phút</option>
+                          <option value="10" ${(examOtpChoices.get(Number(e.id)) || 15) === 10 ? "selected" : ""}>10 phút</option>
+                          <option value="15" ${(examOtpChoices.get(Number(e.id)) || 15) === 15 ? "selected" : ""}>15 phút</option>
                         </select>
                       </div>
                     ` : ''}
@@ -370,7 +581,7 @@
       try {
         const res = await fetch(`/api/lecturer/exams/${examId}/preview`);
         if (!res.ok) {
-          alert("Không thể tải thông tin ca thi.");
+          examToast('Không thể tải thông tin ca thi.', true);
           return;
         }
         previewExamData = await res.json();
@@ -526,7 +737,7 @@
     }
 
     function highlightPreviewChoice(letter, isCorrect) {
-      alert(`Phương án [${letter}]: ${isCorrect ? 'ĐÁP ÁN ĐÚNG theo cấu hình đề thi.' : 'Phương án chưa chính xác.'}`);
+      showFloatingToast(isCorrect ? 'Phương án đã chọn chính xác.' : 'Phương án chưa chính xác.');
     }
 
     function testPreviewCodeRun() {
@@ -550,10 +761,11 @@
           body: JSON.stringify({ additionalMinutes: minutes })
         });
         const data = await res.json();
-        alert(data.message);
+        if (!res.ok || !data.success) throw new Error();
+        showFloatingToast('Đã gia hạn thời gian làm bài.', 'success');
         loadExams();
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Không xác nhận được gia hạn. Kiểm tra ca thi trước khi thử lại.', 'danger');
       }
     }
 

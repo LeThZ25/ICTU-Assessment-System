@@ -1795,7 +1795,7 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
     Check(examSession.AiRubricSnapshotJson == pinnedJson, "H01: resume retains the original rubric after update or deletion");
     m3Stub.GradeDelay = TimeSpan.FromMilliseconds(150);
     var elapsed = System.Diagnostics.Stopwatch.StartNew();
-    SerializeOk(await stuCtrl.SubmitExam(new SubmitExamDto
+    var slowDto = new SubmitExamDto
     {
         SessionId = examSession.Id,
         Answers = healedEqs.Select(eq => new AnswerSubmissionDto
@@ -1803,7 +1803,23 @@ using (var connection = new SqliteConnection("Data Source=:memory:"))
             QuestionId = eq.QuestionId,
             EssayAnswer = "Đóng gói dùng access modifier private/public; kế thừa cho phép lớp con mở rộng lớp cha."
         }).Append(new AnswerSubmissionDto { QuestionId = codeQuestion.Id, CodeAnswer = "return items.Count;" }).ToList()
-    }, m3Stub));
+    };
+    using var competingDb = new ApplicationDbContext(options);
+    using var disconnect = new CancellationTokenSource();
+    var duplicate = new StudentController(competingDb, null!, null!)
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+            { User = stuCtrl.HttpContext.User, RequestAborted = disconnect.Token } }
+    };
+    var loser = duplicate.SubmitExam(slowDto, new Module3QuestionStub { GradeDelay = TimeSpan.FromSeconds(10) });
+    Check(!loser.IsCompleted, "QA03 duplicate is waiting on fake AI");
+    SerializeOk(await stuCtrl.SubmitExam(slowDto, m3Stub));
+    disconnect.Cancel();
+    Check(HasStatus(await loser, 409) && HasStatus(await stuCtrl.SubmitExam(slowDto, m3Stub), 400) &&
+        await db.ExamSessions.AsNoTracking().AnyAsync(s => s.Id == examSession.Id && s.Status == "Submitted" &&
+            s.AiRubricSnapshotJson == pinnedJson) &&
+        !await db.ExamSessionAudits.AnyAsync(a => a.ExamSessionId == examSession.Id),
+        "QA03 disconnected contender and replay cannot replace receipt, snapshot or duplicate grade audit");
     elapsed.Stop();
     Console.WriteLine($"METRIC exam submit questions=3 module3_calls={gradeCalls.Count} delay_ms=150 elapsed_ms={elapsed.ElapsedMilliseconds}");
     m3Stub.GradeDelay = TimeSpan.Zero;

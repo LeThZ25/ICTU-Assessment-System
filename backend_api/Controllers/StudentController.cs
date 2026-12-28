@@ -387,6 +387,8 @@ namespace backend_api.Controllers
             if (questionIds.Count != questionIds.Distinct().Count() || questionIds.Except(permittedQuestionIds).Any())
                 return BadRequest(new { success = false, message = "Bài nộp chứa câu hỏi không thuộc đề thi hoặc bị trùng." });
 
+            var frozenQuestions = examQuestions.Where(eq => !string.IsNullOrWhiteSpace(eq.SnapshotJson))
+                .Select(eq => eq.QuestionId).ToHashSet();
             var questions = examQuestions.ToDictionary(eq => eq.QuestionId, eq => eq.GetContent());
             var suppliedAnswers = answersList.ToDictionary(a => a.QuestionId);
             var gradedAnswers = new List<ExamAnswer>();
@@ -471,6 +473,11 @@ namespace backend_api.Controllers
                         {
                             examAnswer.AiSuggestedScore = rubricSuggestion.Value.Score;
                             examAnswer.AiFeedback = rubricSuggestion.Value.Feedback;
+                        }
+                        else if (!frozenQuestions.Contains(questionId))
+                        {
+                            // Legacy GetContent() can return the mutable bank question.
+                            examAnswer.AiFeedback = "Thiếu bản chụp câu hỏi khi giao đề, chờ giảng viên chấm tay.";
                         }
                         else if (questionRubrics.Any())
                         {

@@ -1,0 +1,476 @@
+/* Staff only. Keep the split identity outside form sizing rules. */
+.admin-portal:has(#loginPanel:not([hidden])) .topbar { display:none }
+.admin-portal #content:has(#loginPanel:not([hidden])) { padding:0; width:100%; max-width:none; margin:0 }
+.academic-entry:not([hidden]) {
+  display:grid; grid-template-columns: minmax(300px, 42%) minmax(0,1fr);
+  align-items:center; min-height:100dvh; background:white;
+  font-family:"Segoe UI",system-ui,sans-serif;
+}
+.academic-brand {
+  display:flex; flex-direction:column; justify-content:center; align-self:stretch;
+  background:#082f57; color:white; padding:clamp(32px,6vw,128px);
+}
+.academic-brand div { display:flex; align-items:center; gap:16px; font-weight:700; font-size:20px; letter-spacing:.04em }
+.academic-brand img { background:white; border-radius:50%; padding:3px }
+.academic-brand strong { display:block; margin:60px 0 18px; font-size:clamp(34px,3.45vw,64px); line-height:1.14; letter-spacing:-.035em }
+.academic-brand p { margin:0; max-width:36ch; font-size:18px; line-height:1.6; color:#d3e7fa }
+#loginPanel .staff-login, #loginGateOverlay .academic-entry .staff-login {
+  width:min(460px,100% - 48px); min-width:0; margin:36px auto; padding:0;
+  border:0; border-radius:0; box-shadow:none;
+}
+.academic-entry .staff-login h1 { font-size:28px; letter-spacing:-.025em; color:#102f4d }
+.academic-entry .staff-login form { grid-template-columns:minmax(0,1fr) }
+#gateSavedAccounts li { display:grid; grid-template-columns:minmax(0,1fr) 52px; align-items:center }
+#gateSavedAccounts button { background:white; border:1px solid #cbd8e5; border-radius:8px; cursor:pointer }
+#gateSavedAccounts button:first-child { padding:9px 12px; text-align:left }
+#gateSavedAccounts button:hover { background:#edf5ff }
+#gateSavedAccounts button span { display:block; color:#4c637c; font-weight:400 }
+#demoLoginForm[hidden] { display:none }
+#demoLoginForm .inline-fields { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px }
+#demoLoginForm button { width:auto; white-space:nowrap }
+#classesBody td, #subjectsBody td, #usersBody td { padding:7px 12px; overflow-wrap:anywhere }
+#classesBody :is(button,select), #subjectsBody button { min-height:36px; padding-block:6px }
+#classesBody .class-action select { min-width:0; width:0; flex:1 1 0; text-overflow:ellipsis }
+#classesBody .class-action button { flex:none }
+@media(min-width:761px) {
+  #classesPanel table:has(#classesBody) { table-layout:fixed }
+  #classesPanel table:has(#classesBody) th:last-child { width:36% }
+  #classesPanel table:has(#classesBody) th:first-child { width:26% }
+  #classesBody td { line-height:1.3; padding:6px 9px }
+  #classesBody td small { margin-top:1px }
+}
+@media(max-width:980px) {
+  #classesBody .class-action { display:grid; grid-template-columns:minmax(0,1fr) }
+  #classesBody .class-action select { width:100% }
+}
+#subjectsBody tr:has([aria-pressed=true]) { background:#eaf4ff }
+#lecturerMain .dashboard-stat { display:flex; flex-direction:column; gap:5px; padding:14px 18px }
+#lecturerMain .dashboard-stat-value { margin:0; font-size:26px; color:#093e71 }
+#lecturerMain :is(.dashboard-stat-icon,.dashboard-stat-meta) { display:none }
+.academic-desk { display:grid; grid-template-columns:1.15fr 1fr; gap:20px }
+.academic-desk section { min-width:0; background:white; border-top:3px solid #155eaa }
+.academic-desk :is(header,li) { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid #e1e9f1 }
+.academic-desk h3 { font-size:18px; font-weight:700; margin:0; color:#112f4f }
+.academic-desk ul { list-style:none; margin:0; padding:0 }
+.academic-desk li { font-size:14px; color:#53667a; overflow-wrap:anywhere }
+.academic-desk strong { color:#132f4b }
+.academic-desk small { display:block; font-size:13px; margin-top:4px }
+.academic-desk button { color:#0756a3; font-size:14px; font-weight:600; min-height:36px; flex:none }
+.academic-desk button:hover { text-decoration:underline }
+.academic-desk section { align-self:start }
+.academic-desk li button { min-height:44px }
+#examsListContainer .exam-line { padding:10px 0; gap:8px 16px; grid-template-columns:minmax(0,1fr) }
+#examsListContainer .exam-line h5 { overflow-wrap:anywhere; font-size:15px; line-height:1.4 }
+#examsListContainer .exam-line > div:last-child { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:6px }
+#examsListContainer .exam-line > div:last-child > div { gap:6px; min-width:0 }
+@media(min-width:1250px) {
+  #examsListContainer .exam-line { grid-template-columns:minmax(0,1fr) minmax(0,46%) }
+  #examsListContainer .exam-line > div:last-child { justify-content:flex-end }
+}
+@media(max-width:1050px) {
+  .academic-desk { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:850px) {
+  .academic-entry:not([hidden]) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; align-items:start }
+  .academic-brand { padding:18px 24px }
+  .academic-brand img { width:40px; height:40px }
+  .academic-brand :is(strong,p) { display:none }
+}
+@media(max-width:520px) {
+  #demoLoginForm .inline-fields { grid-template-columns:minmax(0,1fr) }
+  .academic-entry .staff-login h1 { font-size:23px }
+  .academic-desk :is(header,li) { padding:10px 12px }
+  .academic-desk h3 { font-size:16px }
+  #lecturerMain .dashboard-stat { padding:10px }
+}
+
+/* Modern Academic Workspace / visual iteration 2.
+   Local component sizing, not global form resets. */
+:is(.admin-portal,.lecturer-portal) {
+  --academic-ink:#17334e;
+  --academic-subtle:#f3f7fb;
+  --academic-line:#dce6f0;
+  --academic-accent:#0756a3;
+  --academic-surface:#fff;
+}
+.academic-brand {position:relative; padding-block:clamp(36px,6vh,74px)}
+.academic-brand::before {
+  content:""; position:absolute; left:0; top:0; bottom:0; width:7px;
+  background:#2b82ce;
+}
+.academic-brand strong {margin:48px 0 12px; max-width:100%; overflow-wrap:normal}
+.academic-brand-scope {list-style:none; padding:0; margin:32px 0 0; max-width:36ch; border-top:1px solid #53799e}
+.academic-brand-scope li {display:flex; align-items:center; gap:16px; font-size:14px; line-height:1.45; padding:13px 0; border-bottom:1px solid #416385; color:#e5f1ff}
+.academic-brand-scope li span {font-variant-numeric:tabular-nums; font-weight:700; color:#9ecbfa; font-size:12px}
+.academic-entry .staff-login h1 {margin-bottom:8px; line-height:1.2}
+.academic-entry .staff-login > p {color:#567187}
+.academic-entry .staff-login :is(input:not([type=checkbox]),select) {min-height:44px; border-color:#bfcfe0}
+#gateSavedAccounts {display:grid; gap:8px}
+#gateSavedAccounts li {margin:0!important}
+#gateSavedAccounts button:first-child {min-height:48px;overflow-wrap:anywhere}
+#gateSavedAccounts [data-remove-saved-login] {width:52px;min-height:44px}
+.academic-entry #lecturerGoogleLogin {text-decoration:none}
+.academic-entry #lecturerGoogleLogin:hover {text-decoration:underline}
+.academic-entry #gateDemoSection {padding-top:12px}
+@media(max-width:850px){.academic-brand-scope{display:none}.academic-brand::before{width:4px}.academic-brand{padding-block:16px}}
+/* A single actionable overview, with a meaningful distinction between live exams and owned classes. */
+#lecturerMain .dashboard-stats {border:1px solid var(--academic-line); border-radius:12px; overflow:hidden}
+#lecturerMain .dashboard-stat {padding:16px 20px; min-height:82px; justify-content:center}
+#lecturerMain .dashboard-stat + .dashboard-stat {border-inline-start:1px solid var(--academic-line)}
+#lecturerMain .dashboard-stat-label {font-size:13px;color:#496178}
+#lecturerMain .dashboard-stat-value {font-size:28px; font-weight:750; line-height:1.15}
+#lecturerMain .dashboard-stat:last-child .dashboard-stat-value {color:#9c3527}
+.academic-desk section {border:1px solid var(--academic-line); border-radius:12px; overflow:hidden}
+.academic-desk section.desk-priority {border-top:3px solid #155eaa}
+.academic-desk section.desk-priority header {background:#eef6ff}
+.academic-desk section:not(.desk-priority) header {background:#f6f9fc}
+.academic-desk header {padding:15px 18px; min-height:58px}
+.academic-desk li {align-items:flex-start; min-height:52px; padding:12px 18px}
+.academic-desk li:last-child {border-bottom:0}
+.academic-desk button {border-radius:6px; padding:6px 8px}
+.academic-desk button:hover {background:#eaf2fc;text-decoration:none}
+.academic-desk li strong {font-size:14px; line-height:1.5}
+@media(max-width:640px){#lecturerMain .dashboard-stat{padding:12px;min-height:78px}#lecturerMain .dashboard-stat:nth-child(3){border-inline-start:0}#lecturerMain .dashboard-stat:nth-child(n+3){border-top:1px solid var(--academic-line)}.academic-desk li,.academic-desk header{padding-inline:12px}.academic-desk li{gap:8px}}
+/* Exam operations: real per-session OTP summary followed by the working list. */
+#openExams:not([hidden]) {border:1px solid #bdd9f0;border-radius:10px;padding:12px 16px;max-height:none;position:static}
+#openExamRows li {padding:8px 0;gap:10px;border-color:#d6e5f4}
+#openExamRows li:last-child {padding-bottom:0}
+#openExamRows li[data-exam-id] > div:first-child {min-width:0}
+#openExamRows .room-renew {gap:6px}
+#tab-exams .exam-subject {border-top:1px solid #bfd2e5;margin-top:12px}
+#tab-exams .exam-subject > div:first-child {padding:10px 12px;border-radius:7px;background:#edf3f9}
+#tab-exams .exam-line {padding:10px 0;align-items:center}
+#tab-exams .exam-line > div:first-child {min-width:0;line-height:1.35}
+#tab-exams .exam-line h5 {font-weight:650;line-height:1.35}
+#tab-exams .exam-line > div:last-child {align-items:center;row-gap:5px}
+#tab-exams .exam-line button {min-height:34px;white-space:normal}
+#tab-exams .exam-line > div:last-child > div:last-child .ui-btn-secondary {background:transparent}
+#tab-exams .exam-line .toolbar-field {gap:5px}
+@media(max-width:640px){
+ #openExams:not([hidden]) {padding:12px}
+ #tab-exams .exam-line > div:last-child {display:grid;grid-template-columns:minmax(0,1fr)}
+ #tab-exams .exam-line > div:last-child > div {gap:6px;align-items:stretch}
+ #tab-exams .exam-line > div:last-child > div:first-child button {flex:1 1 auto}
+ #tab-exams .exam-line > div:last-child > div:last-child button {flex:1 1 0}
+ #tab-exams .exam-line button {min-height:44px}
+ #tab-exams .exam-line .toolbar-field {display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,1fr);width:100%;align-items:center}
+}
+/* Studio: an actual split configuration/authoring area; preserve source order
+   (setup first, authoring second) for keyboard and narrow screens. */
+#lecturerMain #tab-exam-creator .studio-config,
+#lecturerMain #tab-exam-creator .studio-editor {border:1px solid var(--academic-line);border-radius:12px;min-width:0}
+#lecturerMain #tab-exam-creator .studio-config .ui-card-header,
+#lecturerMain #tab-exam-creator .studio-editor .ui-card-header {align-items:flex-start;flex-wrap:wrap;gap:12px}
+#tab-exam-creator .studio-config #createExamForm > .grid {display:grid;min-width:0;gap:12px}
+#tab-exam-creator .studio-config #createExamForm > .grid > div {min-width:0}
+#tab-exam-creator .studio-config #studioExamSettings {border:1px solid #dce6f0;background:#f5f8fc;border-radius:8px}
+#tab-exam-creator .studio-editor .ui-toolbar {flex-wrap:wrap;gap:8px;min-width:0}
+#tab-exam-creator .studio-editor .ui-card-title {color:var(--academic-ink)}
+#tab-exam-creator .studio-editor #aiResultCard {min-width:0}
+#tab-exam-creator .studio-editor #generatedQuestionsList > * {border-radius:8px;overflow-wrap:anywhere}
+#tab-exam-creator .studio-editor > details {border-radius:8px}
+#tab-exam-creator .studio-editor #studioMatrixDrawer,
+#tab-exam-creator .studio-editor #studioBankPicker {border:1px solid #c8dcec;border-radius:9px;background:#f5f9fd}
+@media(min-width:1260px){
+ #lecturerMain #tab-exam-creator:not(.hidden) {grid-template-columns:minmax(310px,35%) minmax(0,1fr);align-items:start}
+ #lecturerMain #tab-exam-creator .studio-config {padding:18px}
+ #tab-exam-creator .studio-config #createExamForm > .grid {grid-template-columns:minmax(0,1fr)}
+ #tab-exam-creator .studio-config #studioExamSettings,
+ #tab-exam-creator .studio-config #studioHomeFields,
+ #tab-exam-creator .studio-config .monitoring-policy-grid {grid-template-columns:minmax(0,1fr)}
+ #tab-exam-creator .studio-config #studioMonitoringPolicy {grid-column:1/-1}
+ #tab-exam-creator .studio-config #studioHomeFields > * {grid-column:1/-1}
+ #tab-exam-creator .studio-config #studioHomeFields textarea {min-height:96px}
+ #tab-exam-creator .studio-config .monitoring-policy-picker {grid-template-columns:minmax(0,1fr) auto}
+ #tab-exam-creator .studio-editor > .ui-card-header .ui-toolbar {width:100%;justify-content:flex-start}
+}
+/* Operational content surfaces: consistent borders, grouped controls and readable tables. */
+#lecturerMain :is(#tab-schedule,#tab-classes,#tab-question-bank,#tab-documents,#tab-monitoring,#tab-reports,#tab-settings,#tab-help) .ui-card {
+ border:1px solid var(--academic-line); border-radius:10px;
+}
+#lecturerMain :is(#tab-schedule,#tab-classes,#tab-question-bank,#tab-documents,#tab-monitoring,#tab-reports) .ui-card-header {gap:12px;flex-wrap:wrap}
+#lecturerMain :is(#tab-question-bank,#tab-schedule,#tab-reports) .ui-table-wrap {border-top:1px solid var(--academic-line);border-bottom:1px solid var(--academic-line)}
+#lecturerMain :is(#tab-question-bank,#tab-schedule,#tab-reports,#tab-monitoring) table th {background:#f3f7fb;color:#304e68}
+#lecturerMain :is(#tab-question-bank,#tab-schedule,#tab-reports,#tab-monitoring) table td {vertical-align:middle;overflow-wrap:anywhere}
+#lecturerMain #tab-monitoring > div:nth-of-type(2) > .ui-card {background:#f6f9fd;border-color:#d3e2f0}
+#lecturerMain #tab-monitoring > div:nth-of-type(2) h3 {font-weight:700;color:var(--academic-ink);margin-bottom:4px}
+#lecturerMain #tab-monitoring #monitorConnectionStatus {font-weight:600;white-space:normal}
+#lecturerMain #tab-reports #classAttendanceBanner {border-color:#c8dced;background:#f5f9fd}
+#lecturerMain #reportSummaryBox:not(:empty) {padding:2px 0}
+#lecturerMain #tab-documents #uploadDocForm {border-radius:8px}
+#lecturerMain #tab-documents #aiRubricCard {border:1px solid var(--academic-line);border-radius:10px}
+@media(min-width:1260px){#lecturerMain #tab-monitoring > div:nth-of-type(2){grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+/* Admin compact workspace, active section uses an accessible blue marker. */
+.admin-portal .tabs {border-bottom:1px solid var(--academic-line);background:#f6f9fc;border-radius:11px 11px 0 0}
+.admin-portal .tabs button {min-height:46px}
+.admin-portal .panel {border:1px solid var(--academic-line);border-top:none}
+.admin-portal .subject-layout {gap:20px}
+.admin-portal .subject-delete-card {border:1px solid #d1e0ed!important;border-radius:8px!important;background:#f4f8fc}
+.admin-portal .subject-delete-card #subjectSelection{margin-top:6px}
+.admin-portal .class-action select {border-color:#bccfe0}
+.admin-portal .class-action button {white-space:normal}
+@media(max-width:760px){.admin-portal .tabs button{min-height:44px}.admin-portal .subject-layout{gap:12px}.admin-portal .class-action button{min-height:44px}}
+
+/* V3 / ICTU Workspace. The user approved the structural comp, retaining ICTU blue.
+   Operate: prioritize live work, use real data, not a decorative KPI card grid. */
+:is(.lecturer-portal,.admin-portal) {
+ --workspace-blue:#0055a5; --workspace-dark:#082f57; --workspace-ink:#112d47;
+ --workspace-muted:#526986; --workspace-paper:#fff; --workspace-canvas:#f6f8fb;
+ --workspace-line:#dce5ee; --workspace-selected:#e8f2fd;
+ background:var(--workspace-canvas);
+}
+.workspace-rail {display:none}
+@media(min-width:1280px){
+ .lecturer-portal .workspace-rail {
+  position:sticky;top:0;height:100dvh;flex:none;width:64px;display:flex;align-items:center;flex-direction:column;gap:14px;
+  background:var(--workspace-dark);color:#c7ddf1;padding:18px 7px;z-index:41;
+ }
+ .workspace-rail button {display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid transparent;border-radius:9px;color:inherit;background:transparent;cursor:pointer}
+ .workspace-rail button:hover,.workspace-rail button[aria-current=page] {background:#12528a;color:white;border-color:#4279ac}
+ .workspace-rail button:focus-visible {outline:2px solid white;outline-offset:2px}
+ .workspace-rail .ui-icon {width:22px;height:22px}
+ .workspace-rail .rail-brand {background:#fff;border-radius:50%;padding:3px;margin-bottom:6px}
+ .workspace-rail .rail-brand img {width:36px;height:36px;object-fit:contain}
+ .workspace-rail .rail-settings {margin-top:auto}
+ .lecturer-portal #mainSidebar:not(.w-20) {width:224px}
+ .lecturer-portal #mainSidebar:not(.w-20) .portal-brand img {display:none}
+}
+@media(min-width:1024px) and (max-width:1279px){.lecturer-portal #mainSidebar:not(.w-20){width:228px}}
+.lecturer-portal #mainSidebar {
+ background:var(--workspace-paper);color:var(--workspace-ink);border-right:1px solid var(--workspace-line);
+}
+#mainSidebar .portal-brand {border-color:var(--workspace-line);padding:18px 14px;gap:10px}
+#mainSidebar .portal-brand h2 {color:var(--workspace-ink);font-size:19px;letter-spacing:-.025em}
+#mainSidebar .portal-brand p {color:var(--workspace-muted);font-size:12px}
+#mainSidebar .sidebar-account {background:#f4f7fb;border-color:var(--workspace-line);padding:12px 13px}
+#mainSidebar .sidebar-account #sidebarUserName {color:var(--workspace-ink)}
+#mainSidebar .sidebar-account #sidebarUserEmail {color:#536983}
+#mainSidebar .sidebar-account button:first-child > span:first-child {background:#dceaf9;border-color:#c1d8ef;color:#0756a3}
+#mainSidebar .sidebar-account-actions button {color:#536983}
+#mainSidebar .sidebar-account-actions button:hover {background:#e4edf7;color:#0756a3}
+#mainSidebar #sidebarNav {padding:12px 10px}
+#mainSidebar .nav-group {margin-bottom:12px}
+#mainSidebar .nav-group-label {color:#607590;letter-spacing:.07em;font-size:10px;padding-block:8px}
+#mainSidebar #sidebarNav .side-nav-btn {color:#344b65;border-color:transparent;border-radius:6px;padding:8px 9px;line-height:1.25;font-size:13px;min-height:40px}
+#mainSidebar #sidebarNav .side-nav-btn .ui-icon {color:#527497}
+#mainSidebar #sidebarNav .side-nav-btn:hover {color:var(--workspace-blue);background:#f0f5fb}
+#mainSidebar #sidebarNav .side-nav-btn.active,#mainSidebar #sidebarNav .side-nav-btn[aria-current=page] {
+ background:var(--workspace-selected);color:#064d92;box-shadow:none;border-color:transparent;font-weight:700;
+}
+#mainSidebar #sidebarNav .side-nav-btn[aria-current=page] .ui-icon {color:#0055a5}
+#mainSidebar #badgeClassCount {background:#e0ecfa;color:#164f8c}
+#mainSidebar .sidebar-footer {background:#f7f9fc;border-color:var(--workspace-line);padding:9px}
+#mainSidebar .sidebar-footer button:first-child {background:white;color:#24517e;border:1px solid #c7d9e9}
+#mainSidebar .sidebar-footer button:last-child {background:#0055a5;color:white;border-color:#0055a5}
+#mainSidebar :focus-visible {outline-color:#0055a5}
+#mainSidebar .sidebar-close {color:#19466e;background:#eaf2fb;border-color:#c9d9eb}
+.portal-workspace .portal-topbar {background:#fff;border-color:var(--workspace-line)}
+#lecturerMain {background:var(--workspace-canvas)}
+#lecturerMain #tab-dashboard {max-width:1480px;margin-inline:auto;gap:22px}
+#lecturerMain #tab-dashboard .academic-banner {align-items:end;gap:18px}
+#tab-dashboard .dashboard-greeting {margin:0;color:var(--workspace-ink);font-size:clamp(26px,3vw,38px);font-weight:700;line-height:1.15;letter-spacing:-.035em;text-wrap:balance}
+#tab-dashboard .dashboard-intro {font-size:14px;color:var(--workspace-muted);margin-top:7px;line-height:1.5}
+#tab-dashboard .academic-banner .ui-toolbar {flex-wrap:wrap}
+#tab-dashboard .academic-banner .ui-btn-primary {background:var(--workspace-blue);min-height:44px}
+#tab-dashboard .academic-banner .ui-btn-secondary {min-height:44px}
+#deskExams,#deskClasses,#deskExams .desk-queue ul {list-style:none;padding:0;margin:0}
+#deskExams {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:stretch}
+#deskExams > li {min-width:0}
+#deskExams .desk-hero {display:flex;flex-direction:column;justify-content:space-between;gap:22px;background:#083c70;color:white;border:1px solid #083c70;border-radius:11px;padding:22px 26px;position:relative;overflow:hidden;min-height:222px;isolation:isolate}
+#deskExams .desk-hero > * {z-index:1;position:relative;min-width:0}
+#deskExams .desk-hero-top {display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;color:#d3e7ff;font-size:12px;font-weight:650}
+#deskExams .desk-live-indicator {color:#d4efdf;white-space:nowrap;display:flex;align-items:center;gap:7px}
+#deskExams .desk-live-indicator::before {content:"";width:8px;height:8px;border-radius:50%;background:#a0edb8}
+#deskExams .desk-hero-title strong {display:block;font-size:clamp(21px,2.2vw,32px);font-weight:700;line-height:1.18;letter-spacing:-.025em;overflow-wrap:anywhere;text-wrap:balance}
+#deskExams .desk-hero-title small {display:block;font-size:13px;color:#d6e6f9;margin-top:8px;line-height:1.45;overflow-wrap:anywhere}
+#deskExams .desk-hero-action {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+#deskExams .desk-hero-timer {display:flex;align-items:center;gap:10px;min-width:0}
+#deskExams .desk-hero-timer svg {width:24px;height:24px;color:#c4dffb;flex:none}
+#deskExams .hero-timer-value {display:block;font-size:28px;font-weight:650;color:white;font-variant-numeric:tabular-nums;line-height:1.1}
+#deskExams .hero-timer-fixed {font-size:17px}
+#deskExams .hero-timer-label {display:block;color:#d5e6fa;font-size:12px;line-height:1.35;margin-top:4px}
+#deskExams .desk-hero button {background:white;color:#084780;border:1px solid #e5f0fb;padding:10px 16px;border-radius:6px;min-height:44px;font-size:13px;font-weight:700;cursor:pointer}
+#deskExams .desk-hero button:hover {background:#e7f1fd}
+#deskExams .desk-hero button:focus-visible {outline:2px solid white;outline-offset:3px}
+#deskExams .desk-queue {background:white;border:1px solid var(--workspace-line);border-radius:11px;padding:19px 20px;display:flex;flex-direction:column;gap:7px}
+#deskExams .desk-queue header {display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:4px}
+#deskExams .desk-queue h3 {font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-.015em;color:var(--workspace-ink)}
+#deskExams .desk-queue header span {color:var(--workspace-muted);font-size:12px;white-space:nowrap}
+#deskExams .desk-queue li {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--workspace-line);min-width:0}
+#deskExams .desk-queue li:last-child {border-bottom:0}
+#deskExams .desk-queue li strong {font-size:14px;line-height:1.35;font-weight:650;color:var(--workspace-ink);overflow-wrap:anywhere}
+#deskExams .desk-queue li small {display:block;font-size:12px;line-height:1.45;color:var(--workspace-muted);margin-top:4px;overflow-wrap:anywhere}
+#deskExams .desk-queue li button {flex:none;width:40px;height:40px;border:0;background:#eef5fc;border-radius:6px;color:var(--workspace-blue);display:grid;place-items:center;cursor:pointer}
+#deskExams .desk-queue li button:hover {background:#dceafb}
+#deskExams .desk-queue .desk-queue-empty {color:var(--workspace-muted);padding:16px 0;font-size:13px}
+#deskExams .desk-all-exams,#deskExams .desk-empty button,#tab-dashboard .desk-classes-section header button,#deskClasses button {display:inline-flex;gap:6px;align-items:center;justify-content:center;color:var(--workspace-blue);font-size:13px;font-weight:650;min-height:44px;background:transparent;cursor:pointer;border:0;border-radius:6px;padding:6px 9px}
+#deskExams .desk-all-exams {margin-top:auto;align-self:start;padding-inline:0}
+#tab-dashboard .desk-classes-section header button:hover,#deskClasses button:hover,#deskExams .desk-all-exams:hover,#deskExams .desk-empty button:hover {background:var(--workspace-selected)}
+#deskExams .desk-empty {grid-column:1/-1;display:flex;justify-content:space-between;gap:16px;align-items:center;border:1px solid var(--workspace-line);padding:22px;background:white;border-radius:10px;color:var(--workspace-muted);flex-wrap:wrap}
+#deskExams .desk-empty strong {display:block;font-size:18px;color:var(--workspace-ink);font-weight:650;margin-bottom:6px}
+#deskExams .desk-empty p {color:var(--workspace-muted);font-size:13px;margin:0}
+#lecturerMain #tab-dashboard .dashboard-stats {background:transparent;border:0;border-block:1px solid var(--workspace-line);border-radius:0;padding:11px 0;gap:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+#lecturerMain #tab-dashboard .dashboard-stat {display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;min-height:52px;padding:6px 16px;gap:12px;background:transparent;border:0;border-inline-start:1px solid var(--workspace-line);border-radius:0}
+#lecturerMain #tab-dashboard .dashboard-stat:first-child {border:0;padding-inline-start:0}
+#lecturerMain #tab-dashboard .dashboard-stat-top {min-width:0;display:flex;align-items:center}
+#lecturerMain #tab-dashboard .dashboard-stat-label {font-size:12px;color:#526887;line-height:1.35;font-weight:500}
+#lecturerMain #tab-dashboard .dashboard-stat-value {font-size:32px;line-height:1;letter-spacing:-.02em;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--workspace-ink)}
+#lecturerMain #tab-dashboard #statCheats:not(:empty) {color:#a12d2d}
+#tab-dashboard .desk-classes-section header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+#tab-dashboard .desk-classes-section h3 {font-size:23px;font-weight:700;color:var(--workspace-ink);letter-spacing:-.02em}
+#tab-dashboard .desk-classes-section header p {font-size:13px;color:var(--workspace-muted);margin-top:4px}
+#deskClasses {border:1px solid var(--workspace-line);border-radius:10px;background:white}
+#deskClasses > li {display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,13%) auto;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--workspace-line);min-height:57px;color:var(--workspace-muted);font-size:13px}
+#deskClasses > li:last-child {border-bottom:0}
+#deskClasses .desk-class-name {display:flex;align-items:center;gap:12px;min-width:0}
+#deskClasses .desk-class-name .ui-icon {box-sizing:content-box;width:20px;height:20px;padding:9px;border-radius:7px;background:#e7f1fd;color:#145a99;flex:none}
+#deskClasses strong {font-size:14px;color:var(--workspace-ink);font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+#deskClasses small {font-size:12px;overflow-wrap:anywhere;color:var(--workspace-muted)}
+#deskClasses .desk-list-empty {display:block;padding:20px}
+@media(max-width:1100px){
+ #deskExams {grid-template-columns:minmax(0,1fr)}
+ #lecturerMain #tab-dashboard .dashboard-stats {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:9px}
+ #lecturerMain #tab-dashboard .dashboard-stat:nth-child(3) {border-inline-start:0;padding-inline-start:0}
+}
+@media(max-width:640px){
+ #tab-dashboard .dashboard-greeting{font-size:27px}
+ #lecturerMain #tab-dashboard{gap:18px}
+ #deskExams .desk-hero{padding:18px;min-height:0;gap:18px}
+ #deskExams .desk-queue{padding:16px}
+ #deskExams .desk-hero-title strong{font-size:23px}
+ #deskExams .desk-queue li button{width:44px;height:44px}
+ #lecturerMain #tab-dashboard .dashboard-stat{padding-inline:10px;gap:8px}
+ #lecturerMain #tab-dashboard .dashboard-stat-value{font-size:25px}
+ #deskClasses>li{grid-template-columns:minmax(0,1fr) auto;padding:10px;gap:7px}
+ #deskClasses>li>small{grid-column:1;grid-row:2;padding-inline-start:48px}
+ #deskClasses>li>button{grid-column:2;grid-row:1/span 2;padding-inline:5px}
+ #deskClasses .desk-class-name .ui-icon{padding:7px}
+ #deskClasses .desk-class-name{gap:9px}
+}
+/* Admin: a separate, task-focused navigation and full-width working surface.
+   Preserve the original tab controls and editor/confirmation semantics. */
+.admin-portal:has(#adminWorkspace:not([hidden])) #content {max-width:none;width:100%;padding:0;margin:0}
+.admin-portal:has(#adminWorkspace:not([hidden])) .topbar {max-width:none;background:white;border-color:var(--workspace-line);padding-inline:24px}
+.admin-portal #adminWorkspace:not([hidden]) {display:grid;grid-template-columns:224px minmax(0,1fr);align-items:start;gap:0}
+.admin-worknav {position:sticky;top:66px;align-self:start;background:white;border-right:1px solid var(--workspace-line);min-height:calc(100dvh - 66px);padding:21px 12px}
+.admin-worklabel {display:flex;flex-direction:column;gap:5px;padding:6px 9px 23px;border-bottom:1px solid var(--workspace-line)}
+.admin-worklabel strong {font-size:18px;letter-spacing:-.025em;color:var(--workspace-ink)}
+.admin-worklabel span {font-size:12px;color:var(--workspace-muted)}
+.admin-portal .admin-worknav .tabs {display:flex;flex-direction:column;gap:5px;background:transparent;border:0;border-radius:0;padding:18px 0 0;margin:0;overflow:visible}
+.admin-portal .admin-worknav .tabs button {display:flex;align-items:center;justify-content:flex-start;gap:11px;text-align:left;color:#425b75;background:transparent;border:0;border-radius:6px;padding:12px 10px;width:100%;font-size:14px;min-height:44px}
+.admin-portal .admin-worknav .tabs button[aria-current=page] {color:#0756a3;font-weight:700;background:var(--workspace-selected)}
+.admin-portal .admin-worknav .tabs button[aria-current=page]::after {display:none}
+.admin-portal .admin-worknav .tabs button:hover {background:#f0f5fc;color:#0756a3}
+.admin-portal .admin-workarea {padding:28px clamp(16px,3vw,42px) 60px;max-width:1580px;width:100%;min-width:0;margin-inline:auto}
+.admin-portal .admin-workarea .page-heading {margin-bottom:22px;align-items:end}
+.admin-portal .admin-workarea .page-heading h1 {font-size:clamp(26px,3vw,36px);letter-spacing:-.035em;line-height:1.2;color:var(--workspace-ink)}
+.admin-portal .admin-workarea .page-heading p {font-size:14px;color:var(--workspace-muted);line-height:1.5;margin-top:8px}
+.admin-portal .admin-workarea .panel {border:1px solid var(--workspace-line);border-radius:11px;padding:22px;margin-bottom:16px}
+.admin-portal .admin-workarea .section-heading h2 {font-size:20px;letter-spacing:-.02em;color:var(--workspace-ink)}
+.admin-portal .admin-workarea .section-heading p {font-size:13px;color:var(--workspace-muted)}
+.admin-portal .admin-workarea thead th {background:#edf3fa;color:#395a7c;font-size:12px}
+.admin-portal .admin-workarea .role-tabs {gap:5px;background:#edf3fa;border:1px solid var(--workspace-line);border-radius:7px;padding:5px;width:fit-content;max-width:100%}
+.admin-portal .admin-workarea .role-tab {border:0;background:transparent;border-radius:5px;color:#4c6580}
+.admin-portal .admin-workarea .role-tab.active {background:white;color:#0756a3;font-weight:700}
+@media(max-width:1040px){
+ .admin-portal #adminWorkspace:not([hidden]) {grid-template-columns:minmax(0,1fr)}
+ .admin-worknav {position:static;min-height:0;border-right:0;border-bottom:1px solid var(--workspace-line);padding:0 16px}
+ .admin-worklabel {display:none}
+ .admin-portal .admin-worknav .tabs {flex-direction:row;padding:8px 0;gap:5px}
+ .admin-portal .admin-worknav .tabs button {justify-content:center;padding:10px 8px}
+ .admin-portal .admin-workarea {padding:20px 18px 50px}
+}
+@media(max-width:640px){
+ .admin-portal .admin-workarea {padding:17px 12px 40px}
+ .admin-portal .admin-workarea .panel{padding:14px}
+ .admin-portal .admin-worknav .tabs button {font-size:12px}
+ .admin-portal:has(#adminWorkspace:not([hidden])) .topbar{padding-inline:14px}
+}
+/* Login remains a dedicated route view; blue identity only, no gimmicks. */
+.academic-brand {background:var(--workspace-dark)}
+.academic-brand-scope span {color:#a2c8ee}
+
+/* V3 QA: tabs must shrink when the admin navigation changes from vertical to horizontal. */
+@media(max-width:1040px){
+ .admin-portal .admin-worknav .tabs button {flex:1 1 0;min-width:0;width:auto}
+}
+/* V3 QA: expanded/compact live room summary must not crop a long third row. */
+#tab-exams #openExams:not([hidden]):not(:has([aria-expanded=true])) {
+ position:static;top:auto;max-height:none;overflow:visible;
+}
+#tab-exams #openExams {overflow:visible}
+#tab-exams #openExamsTitle {font-size:17px;color:#083c70}
+#tab-exams .open-exams-heading {padding-bottom:6px}
+#tab-exams #openExamRows li {overflow-wrap:anywhere}
+.academic-brand .brand-task-icon {width:20px;height:20px;flex:none;fill:none;stroke:#b9d9fb;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.academic-brand-scope li {gap:12px}
+/* V3.1: choose the active exam in context; title accommodates varied course names. */
+#deskExams .desk-hero-top {align-items:center;flex-wrap:wrap;gap:10px 14px}
+#deskExams .desk-hero-top label {color:#d5e6fa;font-size:12px;font-weight:650}
+#deskExams .desk-hero-top select {box-sizing:border-box;min-width:0;max-width:100%;width:min(58%,360px);height:36px;padding:5px 10px;color:#fff;background:#195083;border:1px solid #6f97bb;border-radius:6px;font-size:12px;cursor:pointer;color-scheme:dark}
+#deskExams .desk-hero-top select option {background:#fff;color:#112d47}
+#deskExams .desk-hero-top select:focus-visible {outline:2px solid white;outline-offset:2px}
+#deskExams .desk-hero-title strong {font-size:clamp(19px,1.65vw,26px);line-height:1.28;letter-spacing:-.018em;text-wrap:initial}
+#deskExams .desk-hero-title .desk-hero-meta {display:flex;align-items:center;gap:7px 12px;flex-wrap:wrap}
+#deskExams .desk-hero-title .desk-live-indicator {display:inline-flex;gap:6px;align-items:center;color:#d4efdf;font-weight:650}
+#deskExams .desk-hero-title .desk-live-indicator::before {width:7px;height:7px}
+@media(max-width:640px){
+ #deskExams .desk-hero-top select {width:100%;height:44px}
+ #deskExams .desk-hero-title strong {font-size:20px}
+}
+/* V3.2 | Desktop rail selects a work group; the secondary menu discloses its tasks. */
+@media(min-width:1280px){
+ .lecturer-portal #mainSidebar {transition:width 210ms cubic-bezier(.2,.7,.25,1),opacity 160ms ease,visibility 0s;overflow:hidden}
+ .lecturer-portal.workspace-panel-collapsed #mainSidebar {width:0!important;min-width:0;opacity:0;visibility:hidden;pointer-events:none;border:0;transition:width 210ms cubic-bezier(.2,.7,.25,1),opacity 140ms ease,visibility 0s 210ms}
+ #sidebarNav .nav-group:not(.workspace-group-visible) {display:none}
+ #sidebarNav .nav-group.workspace-group-visible {animation:workspace-menu-reveal 170ms ease-out}
+ .workspace-rail [data-rail-group][aria-current=page]:not([aria-expanded=true]) {background:#0c3d6b;border-color:#4175a5}
+ .workspace-rail [data-rail-group][aria-expanded=true] {background:#24649c;border-color:#699bc4;color:white}
+ .workspace-rail [data-rail-group] {transition:background-color 150ms ease,border-color 150ms ease}
+}
+@keyframes workspace-menu-reveal {from{opacity:0;transform:translateX(-7px)}to{opacity:1;transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){
+ .lecturer-portal #mainSidebar,.lecturer-portal.workspace-panel-collapsed #mainSidebar,.workspace-rail [data-rail-group] {transition:none!important}
+ #sidebarNav .nav-group.workspace-group-visible {animation:none!important}
+}
+/* V3.3 | Authentication: aligned identity and a single saved-account list. */
+@media(min-width:851px) {
+ .academic-brand {padding:clamp(32px,4vw,78px);justify-content:center}
+ .academic-brand > div,.academic-brand > strong,.academic-brand > p,.academic-brand > .academic-brand-scope {width:min(100%,390px);max-width:none;margin-inline:auto}
+ .academic-brand > div {gap:14px;font-size:19px;letter-spacing:.025em}
+ .academic-brand > div img {width:64px;height:64px;padding:4px}
+ .academic-brand > strong {margin-block:34px 12px;font-size:clamp(34px,3.25vw,59px);line-height:1.15;letter-spacing:-.025em;text-wrap:balance}
+ .academic-brand > p {font-size:17px;line-height:1.55;max-width:390px}
+ .academic-brand > .academic-brand-scope {margin-block:27px 0;padding-block:17px 0;border-top:1px solid #5b7e9f;display:grid;gap:3px}
+ .academic-brand-scope li {border:0;padding:10px 0;gap:13px;font-size:14px}
+ .academic-brand-scope .brand-task-icon {width:22px;height:22px}
+}
+#gateSavedAccounts:not(:empty) {border:1px solid #ccd9e5;border-radius:10px;gap:0;overflow:hidden;background:white}
+#gateSavedAccounts li {grid-template-columns:minmax(0,1fr) 62px;gap:0;align-items:stretch;border-bottom:1px solid #e3ebf3}
+#gateSavedAccounts li:last-child {border-bottom:0}
+#gateSavedAccounts button:first-child {display:flex;align-items:center;gap:10px;min-width:0;min-height:55px;border:0;border-radius:0;padding:10px 12px;text-align:left;background:white}
+#gateSavedAccounts button:first-child:hover {background:#f0f6fd}
+#gateSavedAccounts .saved-account-icon {width:34px;height:34px;padding:8px;box-sizing:border-box;flex:none;fill:none;stroke:#1b659f;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;background:#e8f2fc;border-radius:8px}
+#gateSavedAccounts .saved-account-identity {display:block;min-width:0;flex:1}
+#gateSavedAccounts .saved-account-email {display:block;color:#142d47;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45}
+#gateSavedAccounts .saved-account-method {font-size:11px;color:#526986;margin-top:3px;line-height:1.3}
+#gateSavedAccounts [data-remove-saved-login] {border:0;border-radius:0;width:62px;min-width:44px;background:white;align-self:stretch;font-size:12px;text-decoration:none;color:#991b1b}
+#gateSavedAccounts [data-remove-saved-login]:hover {background:#fef2f2;text-decoration:underline}
+#gateSavedAccounts button:focus-visible {outline:2px solid #0756a3;outline-offset:-3px}
+#gateSavedAccounts button:disabled {cursor:default;opacity:.62}
+@media(max-width:520px){
+ #gateSavedAccounts li {grid-template-columns:minmax(0,1fr) 48px}
+ #gateSavedAccounts [data-remove-saved-login] {width:48px}
+ #gateSavedAccounts button:first-child {padding:10px 8px;gap:8px}
+ #gateSavedAccounts .saved-account-icon {width:30px;height:30px;padding:6px}
+}
+#lecturerMain #deskExams #deskExamSelect {appearance:auto;background-color:#195083;background-image:none;color:#fff;border-color:#6f97bb}
+/* Clear three-part brand hierarchy: university identity, role, real capabilities. */
+@media(min-width:851px){
+ .academic-brand {display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-content:stretch;align-items:start;gap:28px;padding-block:clamp(32px,6vh,64px)}
+ .academic-brand > div.academic-brand-copy {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;align-self:center;gap:13px;min-width:0}
+ .academic-brand-copy strong {display:block;width:100%;font-size:clamp(35px,3.7vw,64px);line-height:1.12;letter-spacing:-.035em;margin:0;text-wrap:balance}
+ .academic-brand-copy p {font-size:17px;line-height:1.55;font-weight:400;letter-spacing:0;color:#d3e7fa;width:100%;margin:0}
+ .academic-brand > .academic-brand-scope {align-self:end;margin-block:0;max-width:390px;padding-top:17px}
+}
+@media(max-width:850px){.academic-brand > .academic-brand-copy {display:none}}

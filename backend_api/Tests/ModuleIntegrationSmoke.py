@@ -83,7 +83,7 @@ try:
                     {'AI_UPLOAD_DIR': str(runtime / 'uploads')})
         wait(ai_url + '/', ai)
     db_path = runtime / 'active.db'
-    backend_args = ['dotnet', str(published / 'backend_api.dll'), '--AiService:PrimaryUrl=',
+    backend_args = ['dotnet', str(published / 'backend_api.dll'), '--AiService:PrimaryUrl=http://127.0.0.1:1',
                     '--AiService:LocalFallbackUrl=' + (ai_url if ai else '')]
     if args.legacy_db:
         db_path = runtime / 'legacy.db'

@@ -7,6 +7,11 @@
         const res = await fetch(url);
         const list = await res.json();
         currentClassesList = list;
+        const desk = document.getElementById('deskClasses');
+        if (desk) desk.innerHTML = list.slice(0,6).map(c =>
+          `<li><div class="desk-class-name"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-book-open"></use></svg><strong>${escapeNotificationHtml(c.className)}</strong></div><small>${escapeNotificationHtml(c.classCode)}</small>
+          <button type="button" onclick="switchTab('classes');showClassDetail(${Number(c.id)})">Mở lớp <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button></li>`
+        ).join('') || '<li class="desk-list-empty">Chưa có lớp được phân công.</li>';
         document.getElementById('statClasses').innerText = list.length;
         document.getElementById('badgeClassCount').innerText = list.length;
 
@@ -74,6 +79,8 @@
           </div>
         `).join("");
       } catch (e) {
+        const desk = document.getElementById('deskClasses');
+        if (desk) desk.innerHTML = '<li class="desk-list-empty">Không tải được danh sách lớp.</li>';
         console.error("Load classes error: ", e);
       }
     }
@@ -117,7 +124,7 @@
         card.classList.remove('hidden');
         card.scrollIntoView({ behavior: 'smooth' });
       } catch (err) {
-        alert("Lỗi tải thông tin lớp: " + err.message);
+        showFloatingToast('Không tải được thông tin lớp. Hãy chọn lại lớp.', 'danger');
       }
     }
 
@@ -146,19 +153,19 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert("Khởi tạo lớp học phần thành công!");
+          showFloatingToast('Đã tạo lớp học phần.', 'success');
           closeCreateClassModal();
           loadClasses();
         } else {
-          alert("Lỗi: " + (data.message || "Không thể tạo lớp"));
+          showFloatingToast('Không tạo được lớp. Kiểm tra mã lớp và học phần.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Không xác nhận được việc tạo lớp. Hãy kiểm tra danh sách lớp.', 'danger');
       }
     }
 
     function openEnrollStudentModal() {
-      if (!selectedClassId) return alert("Vui lòng chọn lớp học phần trước.");
+      if (!selectedClassId) return showFloatingToast('Chọn lớp học phần trước khi ghi danh.', 'danger');
       document.getElementById('enrollStudentModal').classList.remove('hidden');
     }
     function closeEnrollStudentModal() { document.getElementById('enrollStudentModal').classList.add('hidden'); }
@@ -180,29 +187,34 @@
         });
         const data = await res.json();
         if (data.success) {
-          alert("Đã thêm sinh viên vào lớp học phần!");
+          showFloatingToast('Đã ghi danh sinh viên.', 'success');
           closeEnrollStudentModal();
           showClassDetail(selectedClassId);
           loadClasses();
         } else {
-          alert("Lỗi: " + (data.message || "Không thể thêm"));
+          showFloatingToast('Không ghi danh được. Kiểm tra mã sinh viên và lớp.', 'danger');
         }
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Chưa xác nhận được việc ghi danh. Kiểm tra danh sách lớp.', 'danger');
       }
     }
 
     async function removeStudentFromClass(classId, studentCode) {
-      if (!confirm(`Bạn có chắc muốn xóa sinh viên ${studentCode} khỏi lớp?`)) return;
+      return confirmStaffAction('Gỡ sinh viên khỏi lớp?', `Gỡ sinh viên ${studentCode} khỏi lớp #${classId}. Tài khoản vẫn được giữ.`, 'Gỡ khỏi lớp',
+        () => unenrollStudent(classId, studentCode));
+    }
+
+    async function unenrollStudent(classId, studentCode) {
       try {
         const res = await fetch(`/api/lecturer/classes/${classId}/students/${studentCode}`, { method: "DELETE" });
         const data = await res.json();
-        if (data.success) {
+        if (res.ok && data.success) {
+          showFloatingToast('Đã gỡ sinh viên khỏi lớp.', 'success');
           showClassDetail(classId);
           loadClasses();
-        }
+        } else showFloatingToast('Không thể gỡ sinh viên khỏi lớp.', 'danger');
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Kiểm tra lại danh sách lớp trước khi thử lại.', 'danger');
       }
     }
 
@@ -214,7 +226,7 @@
       const btn = document.getElementById('btnUploadDoc');
       const box = document.getElementById('uploadStatusBox');
       if (!subjectId || !fileInput.files || fileInput.files.length === 0) {
-        alert('Chọn học phần và tệp tài liệu trước khi tải lên.');
+        showFloatingToast('Chọn học phần và tệp tài liệu trước khi tải lên.', 'danger');
         return;
       }
 
@@ -250,23 +262,24 @@
 async function handleImportStudentsExcel(input) {
   const file = input.files?.[0];
   input.value = '';
-  if (!file || !currentClassId) return;
+  const classId = selectedClassId;
+  if (!file || !classId) return;
   const formData = new FormData();
   formData.append('file', file);
   try {
-    const res = await fetch(`/api/Lecturer/classes/${currentClassId}/import-students`, {
+    const res = await fetch(`/api/Lecturer/classes/${classId}/import-students`, {
       method: 'POST',
       body: formData
     });
     const data = await res.json();
     if (res.ok && data.success) {
-      alert(data.message || 'Đã import danh sách sinh viên.');
-      await viewClassDetails(currentClassId);
+      showFloatingToast('Đã nhập danh sách sinh viên.', 'success');
+      if (classId === selectedClassId) await showClassDetail(classId);
       await loadClasses();
     } else {
-      alert('Lỗi: ' + (data.message || 'Không thể import danh sách sinh viên.'));
+      showFloatingToast('Không nhập được danh sách. Kiểm tra định dạng tệp.', 'danger');
     }
   } catch (err) {
-    alert('Lỗi kết nối: ' + err.message);
+    showFloatingToast('Mất kết nối. Kiểm tra danh sách sinh viên trước khi nhập lại.', 'danger');
   }
 }

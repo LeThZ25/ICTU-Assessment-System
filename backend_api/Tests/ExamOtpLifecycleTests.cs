@@ -43,9 +43,22 @@ internal static class ExamOtpLifecycleTests
             "OTP: another lecturer cannot open the room");
         check(Status(await owner.ToggleExamStatus(650, 7)) == 400 && !db.Exams.Local.Single(e => e.Id == 650).IsActive,
             "OTP: only supported five, ten or fifteen minute lifetimes are accepted");
+        var occupied = owner.GenerateExamOtp();
+        db.Exams.Add(new Exam { Id = 651, SubjectId = 1, CourseClassId = 650, Title = "Parallel",
+            IsActive = true, RequiresOtp = true, AccessCode = occupied, OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(15) });
+        await db.SaveChangesAsync();
+        var random = owner.GenerateExamOtp;
+        owner.GenerateExamOtp = () => occupied;
+        check(Status(await owner.ToggleExamStatus(650, 5)) == 503 &&
+            !await db.Exams.AsNoTracking().AnyAsync(e => e.Id == 650 && e.IsActive) &&
+            !await db.ExamOtpAudits.AnyAsync(a => a.ExamId == 650),
+            "QA09 exhausted candidates leave room closed without false audit");
+        var collide = true;
+        owner.GenerateExamOtp = () => { if (!collide) return random(); collide = false; return occupied; };
         var beforeOpen = DateTime.UtcNow;
         var opened = Value(await owner.ToggleExamStatus(650, 5));
         var firstCode = opened.GetProperty("accessCode").GetString()!;
+        check(firstCode != occupied, "QA09 open skips occupied candidate");
         var expires = opened.GetProperty("otpExpiresAtUtc").GetDateTime();
         check(firstCode.Length == 6 && firstCode.All(char.IsAsciiDigit) &&
             expires >= beforeOpen.AddMinutes(5) && expires <= DateTime.UtcNow.AddMinutes(5),
@@ -62,7 +75,9 @@ internal static class ExamOtpLifecycleTests
         check(Status(await student.StartExam(Join(650, "SV650", "123NOT"))) == 400,
             "OTP: an invalid code is rejected and counted");
 
+        collide = true;
         var reissued = Value(await owner.ReissueExamOtp(650, 10));
+        check(reissued.GetProperty("accessCode").GetString() != occupied, "QA09 rotation skips occupied candidate");
         var secondCode = reissued.GetProperty("accessCode").GetString()!;
         check(secondCode.Length == 6 && secondCode != firstCode &&
             reissued.GetProperty("otpExpiresAtUtc").GetDateTime() > DateTime.UtcNow.AddMinutes(9),

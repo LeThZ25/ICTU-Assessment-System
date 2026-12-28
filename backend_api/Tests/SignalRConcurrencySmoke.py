@@ -115,7 +115,7 @@ def login(url, email):
 def create_exam(lecturer, course_class_id, question_id, title):
     exam = checked(lecturer.post("/api/Lecturer/create-exam", json={
         "subjectId": 0, "courseClassId": course_class_id, "title": title,
-        "durationMinutes": 15, "examMode": "monitoring", "questionIds": [question_id]}))
+        "durationMinutes": 15, "examMode": "monitoring", "monitoringAllowedApps": ["code"], "monitoringBlockedApps": ["calculator"], "questionIds": [question_id]}))
     opened = checked(lecturer.post(f"/api/Lecturer/exams/{exam['examId']}/toggle-status", json={}))
     return exam["examId"], opened["accessCode"]
 
@@ -173,7 +173,7 @@ def main():
         log_file = runtime / "server.log"
         with log_file.open("w", encoding="utf-8") as log:
             server = subprocess.Popen(["dotnet", str(published / "backend_api.dll"),
-                                       "--AiService:PrimaryUrl=", "--AiService:LocalFallbackUrl="],
+                                       "--AiService:PrimaryUrl=http://127.0.0.1:1", "--AiService:LocalFallbackUrl=http://127.0.0.1:1"],
                                       cwd=published, env=env, stdout=log, stderr=log)
         peers = []
         clients = []
@@ -243,10 +243,22 @@ def main():
             spy.invoke("JoinExamRoom", exam1, "DTC205122001", allowed=False)
             spy.invoke("JoinExamRoom", exam2, "DTC205122002", allowed=False)
 
-            checked(student1.post("/api/AntiCheat/log-violation", json={
+            ignored = checked(student1.post("/api/AntiCheat/log-violation", json={
                 "sessionId": session_id, "studentCode": "DTC205122001",
                 "violationType": "WindowBlur", "details": "T10 synthetic alert"}))
+            verify(ignored.get("ignored") is True, "WindowBlur ignored")
+            with closing(sqlite3.connect(db_path)) as db:
+                verify(db.execute("SELECT COUNT(*) FROM CheatingLogs WHERE ExamSessionId=?", (session_id,)).fetchone()[0] == 0, "Ignored event logged")
+            for listener in (monitor1, monitor2, monitor3, spy):
+                listener.expect_quiet(["OnViolationAlert"])
+            checked(student1.post("/api/AntiCheat/log-violation", json={
+                "sessionId": session_id, "studentCode": "DTC205122001",
+                "violationType": "MonitoringBlockedApp", "monitoringApp": "calculator",
+                "details": "T10 synthetic blocked app"}))
+            with closing(sqlite3.connect(db_path)) as db:
+                verify(db.execute("SELECT COUNT(*) FROM CheatingLogs WHERE ExamSessionId=?", (session_id,)).fetchone()[0] == 1, "Blocked log count")
             monitor1.expect_event("OnViolationAlert", session_id)
+            monitor1.expect_quiet(["OnViolationAlert"])
             monitor2.expect_quiet(["OnViolationAlert"])
             monitor3.expect_quiet(["OnViolationAlert"])
             spy.expect_quiet(["OnViolationAlert"])

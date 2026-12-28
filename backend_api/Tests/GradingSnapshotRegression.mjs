@@ -11,7 +11,7 @@ let roomMode = 'rubric';
 let historicalSuggestions = {};
 const context = vm.createContext({
   document: { getElementById: element },
-  fetch: async () => ({ ok: true, json: async () => ({ session: { status: 'Closed' },
+  fetch: async () => ({ ok: true, json: async () => ({ session: { id: 1, status: 'Closed' },
     hasApprovedRubric: true, gradingMode: roomMode, submissions, previousAiSuggestions: historicalSuggestions }) })
 });
 for (const file of ['schedule', 'lcms-flows']) {

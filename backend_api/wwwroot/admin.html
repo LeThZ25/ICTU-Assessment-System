@@ -4,10 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị Hệ thống LCMS · ICTU</title>
-  <link rel="stylesheet" href="/css/admin.css?v=2">
-  <script src="/js/admin.js?v=password-login-5" defer></script>
+  <link rel="stylesheet" href="/css/admin.css?v=staff-2">
+  <script src="/js/admin.js?v=academic2" defer></script>
+  <link rel="stylesheet" href="/css/staff.css?v=academic2">
+  <link rel="stylesheet" href="/css/academic.css?v=3.3">
 </head>
-<body>
+<body class="admin-portal">
   <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <symbol id="adm-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.36L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.36L21 16"/><path d="M16 16h5v5"/></symbol>
@@ -35,10 +37,19 @@
   </header>
 
   <main id="content" class="container">
-    <section id="loginPanel" class="login-card">
-      <div class="eyebrow">Quản trị hệ thống</div>
-      <h1>Đăng nhập Quản trị viên</h1>
-      <p>Quản lý tài khoản giảng viên, sinh viên, phân công phụ trách lớp học phần và tra cứu nhật ký kiểm toán.</p>
+    <section id="loginPanel" class="academic-entry">
+      <header class="academic-brand">
+        <div><img src="/images/ictu_logo.png" alt="" width="56" height="56">ICTU · LCMS</div>
+        <div class="academic-brand-copy"><strong>Quản trị hệ thống</strong><p>Không gian quản trị và phân quyền dành cho ICTU.</p></div>
+        <ul class="academic-brand-scope" aria-label="Tác vụ quản trị">
+          <li><svg class="brand-task-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-users"></use></svg>Tài khoản và phân quyền</li>
+          <li><svg class="brand-task-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-book"></use></svg>Học phần và phân công</li>
+          <li><svg class="brand-task-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-shield"></use></svg>Nhật ký kiểm toán</li>
+        </ul>
+      </header>
+      <div class="login-card staff-login">
+      <h1>Đăng nhập quản trị viên</h1>
+      <p>Trường Đại học Công nghệ Thông tin và Truyền thông</p>
       <form id="adminPasswordForm" method="post" action="/api/auth/password-login" class="demo-login" aria-label="Đăng nhập quản trị bằng mật khẩu">
         <label for="adminLoginEmail">Email tài khoản</label>
         <input id="adminLoginEmail" name="email" type="email" autocomplete="username" spellcheck="false" maxlength="254" required>
@@ -49,8 +60,8 @@
         <p class="footnote">Quên mật khẩu? Nhờ quản trị viên khác đặt lại hoặc dùng Google.</p>
         <p id="adminLoginError" role="alert"></p>
       </form>
-      <a class="button primary" href="/api/auth/sso/google?portal=admin">Đăng nhập bằng Google (@ictu.edu.vn)</a>
-      <form id="demoLoginForm" class="demo-login">
+      <a class="button secondary" href="/api/auth/sso/google?portal=admin">Đăng nhập bằng Google ICTU</a>
+      <form id="demoLoginForm" class="demo-login" hidden>
         <label for="demoEmail">Tài khoản trải nghiệm trên localhost (Development)</label>
         <div class="inline-fields">
           <input id="demoEmail" name="email" type="email" value="admin_lcms@ictu.edu.vn" autocomplete="username" required>
@@ -58,14 +69,31 @@
         </div>
       </form>
       <p class="footnote">Tài khoản quản trị được đối chiếu danh tính trực tiếp tại máy chủ.</p>
+      </div>
     </section>
 
     <div id="adminWorkspace" hidden>
+      <aside class="admin-worknav">
+        <div class="admin-worklabel"><strong>ICTU Workspace</strong><span>Cổng quản trị</span></div>
+      <nav class="tabs" aria-label="Danh mục quản trị">
+        <button type="button" data-panel="usersPanel" aria-current="page">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-users"></use></svg>
+          <span>Tài khoản</span>
+        </button>
+        <button type="button" data-panel="classesPanel">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-book"></use></svg>
+          <span>Phân công</span>
+        </button>
+        <button type="button" data-panel="auditPanel">
+          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-shield"></use></svg>
+          <span>Nhật ký</span>
+        </button>
+      </nav>
+      </aside>
+      <div class="admin-workarea">
       <div class="page-heading">
         <div>
-          <div class="eyebrow">Quản trị đào tạo · ICTU</div>
-          <h1>Quản lý Người dùng &amp; Phân công Lớp học</h1>
-          <p>Mọi thao tác phân quyền và điều chuyển lớp đều được ghi vết kiểm toán tự động.</p>
+          <h1>Quản trị hệ thống</h1><p>Quản lý tài khoản, phân công học phần và truy xuất nhật ký.</p>
         </div>
         <button id="reloadButton" type="button" class="secondary">
           <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-refresh"></use></svg>
@@ -73,20 +101,7 @@
         </button>
       </div>
 
-      <nav class="tabs" aria-label="Danh mục quản trị">
-        <button type="button" data-panel="usersPanel" aria-current="page">
-          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-users"></use></svg>
-          <span>Tài khoản người dùng</span>
-        </button>
-        <button type="button" data-panel="classesPanel">
-          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-book"></use></svg>
-          <span>Phân công giảng viên</span>
-        </button>
-        <button type="button" data-panel="auditPanel">
-          <svg class="adm-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#adm-shield"></use></svg>
-          <span>Nhật ký kiểm toán</span>
-        </button>
-      </nav>
+
 
       <section id="usersPanel" class="panel">
         <div class="section-heading">
@@ -97,16 +112,16 @@
           </button>
         </div>
         <div id="userRoleTabs" class="role-tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-          <button type="button" class="role-tab active" data-role="ALL">Tất cả (<span data-count="ALL">0</span>)</button>
-          <button type="button" class="role-tab" data-role="Admin">Quản trị viên (<span data-count="Admin">0</span>)</button>
-          <button type="button" class="role-tab" data-role="Lecturer">Giảng viên (<span data-count="Lecturer">0</span>)</button>
-          <button type="button" class="role-tab" data-role="Student">Sinh viên (<span data-count="Student">0</span>)</button>
+          <button type="button" class="role-tab active" aria-pressed="true" data-role="ALL">Tất cả (<span data-count="ALL">0</span>)</button>
+          <button type="button" class="role-tab" aria-pressed="false" data-role="Admin">Quản trị viên (<span data-count="Admin">0</span>)</button>
+          <button type="button" class="role-tab" aria-pressed="false" data-role="Lecturer">Giảng viên (<span data-count="Lecturer">0</span>)</button>
+          <button type="button" class="role-tab" aria-pressed="false" data-role="Student">Sinh viên (<span data-count="Student">0</span>)</button>
         </div>
         <label class="search-label" for="userSearch">Tìm theo họ tên, email hoặc mã sinh viên</label>
         <input id="userSearch" type="search" placeholder="Nhập từ khóa tìm kiếm…">
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table>
-            <thead><tr><th>Người dùng</th><th>Vai trò</th><th>Mã sinh viên</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th scope="col">Người dùng</th><th scope="col">Vai trò</th><th scope="col">Mã sinh viên</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
             <tbody id="usersBody"></tbody>
           </table>
         </div>
@@ -136,26 +151,63 @@
 
       <section id="classesPanel" class="panel" hidden>
         <div class="section-heading"><div><h2>Phân công lớp học phần</h2><p>Chỉ giảng viên đang hoạt động mới có thể được gán phụ trách lớp.</p></div></div>
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table>
-            <thead><tr><th>Lớp học phần</th><th>Học phần</th><th>Giảng viên hiện tại</th><th>Phân công mới</th></tr></thead>
+            <thead><tr><th scope="col">Lớp học phần</th><th scope="col">Học phần</th><th scope="col">Giảng viên hiện tại</th><th scope="col">Phân công mới</th></tr></thead>
             <tbody id="classesBody"></tbody>
           </table>
         </div>
         <p id="classesEmpty" class="empty" hidden>Chưa có lớp học phần.</p>
+        <section class="subject-section" aria-labelledby="subjectsHeading">
+          <h2 id="subjectsHeading">Học phần</h2>
+          <div class="subject-layout">
+            <div class="table-scroll" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Tên học phần</th><th scope="col">Thao tác</th></tr></thead>
+                <tbody id="subjectsBody"></tbody>
+              </table>
+            </div>
+            <div class="subject-delete-card" aria-labelledby="subjectManagementTitle">
+              <div>
+                <h3 id="subjectManagementTitle">Chi tiết học phần</h3>
+                <p id="subjectSelection" aria-live="polite"></p>
+                <p id="subjectDeleteHelp">Chỉ xóa được học phần chưa có lớp, tài liệu, câu hỏi, bài đánh giá hoặc dữ liệu liên quan.</p>
+              </div>
+              <div class="subject-delete-fields">
+                <div>
+                  <select id="subjectToDelete" hidden aria-label="Học phần đã chọn">
+                    <option value="">Chọn học phần</option>
+                  </select>
+                </div>
+                <button type="button" id="openSubjectDelete" class="danger-outline" disabled>Xóa học phần</button>
+              </div>
+              <p id="subjectDeleteState" role="status"></p>
+            </div>
+          </div>
+        </section>
       </section>
 
       <section id="auditPanel" class="panel" hidden>
         <div class="section-heading"><div><h2>Nhật ký thay đổi hệ thống</h2><p>Ghi nhận người thực hiện, thời điểm và dữ liệu trước/sau khi thay đổi.</p></div></div>
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table>
-            <thead><tr><th>Thời gian</th><th>Thao tác</th><th>Người thực hiện</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead>
+            <thead><tr><th scope="col">Thời gian</th><th scope="col">Thao tác</th><th scope="col">Người thực hiện</th><th scope="col">Đối tượng</th><th scope="col">Chi tiết</th></tr></thead>
             <tbody id="auditBody"></tbody>
           </table>
         </div>
         <p id="auditEmpty" class="empty" hidden>Chưa có thay đổi nào được ghi nhận.</p>
       </section>
+      </div>
     </div>
+    <dialog id="subjectDeleteDialog" aria-labelledby="subjectDeleteTitle" aria-describedby="subjectDeleteDescription">
+      <h2 id="subjectDeleteTitle">Xóa học phần?</h2>
+      <p id="subjectDeleteDescription">Học phần <strong id="subjectDeleteName"></strong> sẽ bị xóa vĩnh viễn.</p>
+      <p id="subjectDeleteError" role="status"></p>
+      <div class="form-actions">
+        <form method="dialog"><button type="submit" id="cancelSubjectDelete" class="secondary" autofocus>Hủy</button></form>
+        <button type="button" id="confirmSubjectDelete" class="danger-solid">Xóa học phần</button>
+      </div>
+    </dialog>
     <div role="status" aria-live="polite" class="toast" id="statusToast" hidden></div>
   </main>
 </body>

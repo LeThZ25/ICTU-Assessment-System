@@ -1,0 +1,127 @@
+:is(.admin-portal, .lecturer-portal) {
+  --staff-blue: #0055a5;
+  --staff-rule: #dbe2ea;
+  --staff-muted: #475569;
+  --staff-surface: #f4f6f9;
+  --staff-field: 44px;
+}
+
+.lecturer-portal:has(> #loginGateOverlay:not([hidden])) {
+  display: block;
+  margin: 0;
+  background: var(--staff-surface);
+  height: auto;
+  overflow: auto;
+}
+.lecturer-portal:has(> #loginGateOverlay:not([hidden])) > :not(#loginGateOverlay),
+#loginGateOverlay .hidden, #loginGateOverlay [hidden] { display: none !important; }
+
+.staff-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: white;
+  padding: 14px max(16px, (100% - 1152px)/2);
+  border-bottom: 1px solid var(--staff-rule);
+}
+.staff-brand strong, .staff-brand span { display: block; }
+.staff-brand span { font-size: 14px; color: var(--staff-muted); }
+.staff-brand img { width: 44px; height: 44px; }
+.staff-login, .staff-login * { box-sizing: border-box; }
+.staff-login {
+  width: min(100%, 480px);
+  margin: clamp(24px, 6vh, 72px) auto;
+  padding: clamp(18px, 4vw, 32px);
+  background: white;
+  border: 1px solid var(--staff-rule);
+  border-radius: 12px;
+  color: #0f172a;
+  font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif;
+}
+#loginGateOverlay .staff-login { width: min(480px, 100% - 32px); }
+.staff-login h1 { font-size: 24px; line-height: 1.33; margin: 0 0 6px; font-weight: 700; }
+.staff-login p { margin: 0; color: var(--staff-muted); font-size: 14px; }
+.staff-login form, #gateDemoAccounts { display: grid; gap: 12px; margin: 20px 0 0; }
+.staff-login label { display: block; font-weight: 600; margin-bottom: 4px; }
+.staff-login :is(input:not([type=checkbox]),button,.button,.ui-btn) { min-height: var(--staff-field); font-size: 14px; }
+.staff-login :is(input:not([type=checkbox]),a.button,a.ui-btn), .staff-login form > button { width:100%; min-width:0; }
+.staff-login input[type=checkbox] { width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: middle; }
+.staff-login a, .staff-login details, #gateReturn, #gateDemoSection { margin-top: 16px; }
+.staff-login summary { cursor: pointer; color: var(--staff-blue); }
+.staff-login svg { width: 18px; height: 18px; flex: none; }
+.staff-login [role=alert]:not(:empty) { margin-top: 14px; padding: 12px; background: #fff1f2; border-left: 3px solid #b91c1c; }
+.staff-login [role=alert], .staff-login [role=alert] p { color: #991b1b; }
+.staff-login section:has(#gateSavedAccounts:empty):has(#gateSavedStatus:empty) { display: none; }
+#gateSavedTitle { font-size: 15px; margin: 20px 0 4px; }
+#gateSavedAccounts { list-style: none; padding: 0; margin: 8px 0; }
+#gateSavedAccounts li { display: flex; gap: 8px; }
+#gateSavedAccounts button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+#gateSavedAccounts [data-remove-saved-login] { width: 52px; flex: none; color: #991b1b; }
+:is(.staff-login,.admin-portal) :focus-visible { outline: 3px solid var(--staff-blue); outline-offset: 2px; }
+
+.admin-portal .tabs { margin-bottom: 0; }
+.admin-portal .panel { border: 0; border-radius: 0 0 10px 10px; }
+.admin-portal .table-scroll { border-radius: 0; border-inline: 0; }
+.admin-portal th { text-transform: none; font-size: 14px; color: var(--staff-muted); letter-spacing: normal; }
+.admin-portal td { font-size: 14px; }
+.admin-portal .subject-section { margin-top: 32px; }
+.admin-portal :is(.section-heading, .subject-section) h2 { margin: 0; font-size: 18px; }
+.admin-portal .subject-layout .subject-delete-card { min-width: 0; grid-template-columns: minmax(0,1fr); }
+.admin-portal .subject-delete-fields > div { min-width: 0; }
+.admin-portal #subjectSelection { overflow-wrap: anywhere; color: #0f172a; font-weight: 600; }
+.subject-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 24px; margin-top: 16px; align-items: start; }
+.subject-layout .subject-delete-card { grid-template-columns: 1fr; margin: 0; border: 0; border-radius: 0; background: #f8fafc; }
+.subject-layout .subject-delete-fields { grid-template-columns: minmax(0,1fr); gap: 16px; }
+.subject-delete-fields button { justify-self: start; }
+.subject-layout tr:has([aria-pressed=true]) { background: #eff6ff; }
+.subject-layout table { min-width: 0; }
+.subject-layout td { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .subject-layout { grid-template-columns: minmax(0,1fr); }
+  .admin-portal .tabs { padding: 0; }
+  .admin-portal .tabs button { flex: 1; padding: 10px 4px; }
+  .admin-portal button { min-height: var(--staff-field); }
+}
+@media (max-width: 480px) {
+  .admin-portal .tabs svg, .admin-portal .page-heading svg { display: none; }
+  .admin-portal .page-heading, .admin-portal .section-heading { flex-wrap: wrap; gap: 12px; }
+  .admin-portal .login-card { margin: 0 auto; }
+  .subject-layout td, .subject-layout th { padding: 10px 5px; }
+}
+
+.admin-portal .role-tab { background: transparent; color: var(--staff-muted); border: 1px solid var(--staff-rule); }
+.admin-portal .role-tab.active { background: #eff6ff; color: var(--staff-blue); border-color: var(--staff-blue); }
+.admin-portal .toast { top: 16px; bottom: auto; right: 16px; }
+.admin-portal .toast button { margin-left: 12px; }
+.admin-portal .details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.subject-layout td:first-child { white-space: nowrap; }
+@media (max-width: 760px) {
+  .admin-portal .table-scroll:not(.subject-layout .table-scroll) table,
+  .admin-portal :is(#usersBody, #classesBody, #auditBody) { display: block; }
+  .admin-portal :is(#usersPanel, #auditPanel, #classesPanel) > .table-scroll thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .admin-portal :is(#usersBody, #classesBody, #auditBody) tr {
+    display: block;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--staff-rule);
+  }
+  .admin-portal :is(#usersBody, #classesBody, #auditBody) td {
+    display: block;
+    padding: 4px 0;
+    border: none;
+    overflow-wrap: anywhere;
+  }
+  .admin-portal td[data-heading]:not(:last-child)::before {
+    content: attr(data-heading);
+    display: block;
+    color: var(--staff-muted);
+    font-size: 13px;
+  }
+  .admin-portal .class-action select { min-width: 0; flex: 1 0 100%; min-height: 44px; }
+  .admin-portal .form-actions { flex-wrap: wrap; }
+}

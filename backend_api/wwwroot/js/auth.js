@@ -60,6 +60,24 @@ function renderSavedLecturers() {
     const row = document.createElement('li');
     row.className = 'flex items-stretch gap-2';
     const button = lecturerLoginButton(account.email, account.method === 'google' ? 'Google' : account.method === 'password' ? 'Mật khẩu' : 'Trải nghiệm');
+    const identity = document.createElement('span');
+    identity.className = 'saved-account-identity';
+    const emailLabel = document.createElement('span');
+    emailLabel.className = 'saved-account-email';
+    emailLabel.textContent = account.email;
+    emailLabel.title = account.email;
+    const method = button.querySelector('span');
+    method.className = 'saved-account-method';
+    identity.append(emailLabel, method);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    icon.setAttribute('viewBox','0 0 24 24');
+    icon.setAttribute('aria-hidden','true');
+    icon.setAttribute('class','saved-account-icon');
+    const use = document.createElementNS('http://www.w3.org/2000/svg','use');
+    use.setAttribute('href','#ic-user-cog');
+    icon.append(use);
+    button.replaceChildren(icon, identity);
+    button.setAttribute('aria-label', `Chọn tài khoản ${account.email} · ${method.textContent}`);
     if (account.method === 'demo') {
       button.dataset.demoSignIn = '';
       button.disabled = !lecturerDemoEnabled || lecturerSignInPending;
@@ -163,6 +181,7 @@ async function loginAsLecturer(rawEmail) {
     if (!user || user.email?.toLowerCase() !== email)
       throw new Error('Không xác nhận được phiên giảng viên. Hãy kiểm tra cài đặt cookie của trình duyệt rồi thử lại.');
     rememberLecturer(user);
+    resetExamOtpChoices();
     clearLecturerTabSession();
     window.location.reload();
     return true;
@@ -205,10 +224,14 @@ function clearLecturerTabSession() {
 }
 
 async function logoutLecturer() {
-  if (!confirm('Đăng xuất khỏi Cổng Khảo thí ICTU?')) return;
+  return confirmStaffAction('Đăng xuất cổng giảng viên?', 'Phiên hiện tại sẽ kết thúc. Hãy lưu nội dung đang soạn trước khi đăng xuất.', 'Đăng xuất', endLecturerSession);
+}
+
+async function endLecturerSession() {
   try {
     const { response, data } = await authRequest('/api/auth/logout', { method: 'POST' });
     if (!response.ok && response.status !== 401) throw new Error(data?.message || 'Vui lòng thử lại.');
+    resetExamOtpChoices();
     clearLecturerTabSession();
     window.location.reload();
   } catch (error) {

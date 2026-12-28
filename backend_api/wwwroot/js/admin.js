@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   let users = [];
   let classes = [];
+  let subjects = [];
   let audits = [];
   let currentUserEmail = '';
   let toastTimer;
@@ -27,7 +28,14 @@
     toast.classList.toggle('error', isError);
     toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+    if (isError) {
+      const close = element('button', 'Đóng', 'secondary');
+      close.type = 'button';
+      close.onclick = () => { toast.hidden = true; };
+      toast.append(close);
+    } else {
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+    }
   }
 
   function element(tag, text, className) {
@@ -66,10 +74,20 @@
   document.querySelectorAll('#userRoleTabs .role-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       activeRoleFilter = btn.getAttribute('data-role') || 'ALL';
-      document.querySelectorAll('#userRoleTabs .role-tab').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('#userRoleTabs .role-tab').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
       renderUsers();
     });
   });
+
+  function labelRows(body) {
+    const headings = body.closest('table').tHead.rows[0].cells;
+    for (const row of body.rows) {
+      for (const td of row.cells) td.dataset.heading = headings[td.cellIndex].textContent;
+    }
+  }
 
   function renderUsers() {
     updateRoleCounts();
@@ -98,6 +116,7 @@
       action.append(button);
       body.append(row);
     }
+    labelRows(body);
   }
 
   function renderClasses() {
@@ -142,6 +161,89 @@
       action.append(wrapper);
       body.append(row);
     }
+    labelRows(body);
+  }
+
+  function selectedSubject() {
+    return subjects.find(subject => String(subject.id) === $('subjectToDelete').value);
+  }
+
+  function updateSubjectAction() {
+    const subject = selectedSubject();
+    $('subjectSelection').textContent = subject ? [subject.code, subject.name].filter(Boolean).join(' · ') : '';
+    for (const button of $('subjectsBody').querySelectorAll('button')) {
+      const active = button.value === String(subject?.id);
+      button.setAttribute('aria-pressed', String(active));
+      button.textContent = active ? 'Đã chọn' : 'Chọn';
+    }
+    $('openSubjectDelete').disabled = !subject?.canDelete;
+    $('subjectDeleteState').textContent = subject && !subject.canDelete
+      ? 'Học phần này đang được sử dụng nên không thể xóa.' : subjects.length ? '' : 'Chưa có học phần.';
+  }
+
+  function renderSubjects() {
+    const selector = $('subjectToDelete');
+    const previous = selector.value;
+    const placeholder = element('option', 'Chọn học phần');
+    placeholder.value = '';
+    selector.replaceChildren();
+    selector.append(placeholder);
+    const body = $('subjectsBody');
+    body.replaceChildren();
+    for (const subject of subjects) {
+      const row = element('tr');
+      cell(row).textContent = subject.code;
+      cell(row).textContent = subject.name;
+      const choose = element('button', 'Chọn', 'secondary');
+      choose.type = 'button';
+      choose.value = String(subject.id);
+      choose.setAttribute('aria-label', 'Chọn học phần ' + subject.code);
+      choose.addEventListener('click', () => {
+        selector.value = choose.value;
+        updateSubjectAction();
+        choose.focus();
+      });
+      cell(row).append(choose);
+      body.append(row);
+      const option = element('option', [subject.code, subject.name].filter(Boolean).join(' · '));
+      option.value = String(subject.id);
+      selector.append(option);
+    }
+    selector.value = subjects.some(subject => String(subject.id) === previous) ? previous : '';
+    updateSubjectAction();
+  }
+
+  function openSubjectDeleteDialog() {
+    const subject = selectedSubject();
+    if (!subject?.canDelete) return;
+    const dialog = $('subjectDeleteDialog');
+    dialog.dataset.subjectId = String(subject.id);
+    $('subjectDeleteName').textContent = [subject.code, subject.name].filter(Boolean).join(' · ');
+    $('subjectDeleteError').textContent = '';
+    dialog.showModal();
+  }
+
+  async function deleteSubject() {
+    const dialog = $('subjectDeleteDialog');
+    const button = $('confirmSubjectDelete');
+    const cancel = $('cancelSubjectDelete');
+    const subject = subjects.find(item => String(item.id) === dialog.dataset.subjectId);
+    if (!dialog.open || button.disabled || !subject?.canDelete) return;
+    button.disabled = cancel.disabled = true;
+    $('subjectDeleteError').textContent = 'Đang xóa học phần…';
+    try {
+      await api('/api/admin/subjects/' + subject.id, { method: 'DELETE' });
+      dialog.close();
+      subjects = subjects.filter(item => item.id !== subject.id);
+      renderSubjects();
+      document.querySelector('#subjectsBody button')?.focus();
+      notify('Đã xóa học phần ' + subject.code + '.');
+      refresh().catch(() => notify('Đã xóa học phần. Chưa tải lại được nhật ký, vui lòng bấm Tải lại.', true));
+    } catch (error) {
+      $('subjectDeleteError').textContent = error.message;
+    } finally {
+      button.disabled = cancel.disabled = false;
+    }
   }
 
   function renderAudits() {
@@ -152,7 +254,7 @@
       const row = document.createElement('tr');
       cell(row, new Date(entry.changedAtUtc).toLocaleString('vi-VN'));
       cell(row, { CreateAccount: 'Thêm tài khoản', UpdateAccount: 'Cập nhật tài khoản',
-        ResetPassword: 'Đặt lại mật khẩu', AssignLecturer: 'Phân công giảng viên' }[entry.action] || entry.action);
+        ResetPassword: 'Đặt lại mật khẩu', AssignLecturer: 'Phân công giảng viên', DeleteSubject: 'Xóa học phần' }[entry.action] || entry.action);
       cell(row, entry.actorEmail);
       cell(row, `${entry.targetType} #${entry.targetId}`);
       const detailsCell = cell(row);
@@ -162,6 +264,7 @@
       detailsCell.append(details);
       body.append(row);
     }
+    labelRows(body);
   }
 
   function updateStudentField() {
@@ -222,11 +325,12 @@
   }
 
   async function refresh() {
-    [users, classes, audits] = await Promise.all([
-      api('/api/admin/users'), api('/api/admin/classes'), api('/api/admin/audit?limit=100')
+    [users, classes, subjects, audits] = await Promise.all([
+      api('/api/admin/users'), api('/api/admin/classes'), api('/api/admin/subjects'), api('/api/admin/audit?limit=100')
     ]);
     renderUsers();
     renderClasses();
+    renderSubjects();
     renderAudits();
   }
 
@@ -235,10 +339,13 @@
     if (session.user?.role !== 'Admin') throw new Error('Tài khoản hiện tại không có quyền quản trị.');
     currentUserEmail = session.user.email;
     $('signedInAs').textContent = currentUserEmail;
-    await refresh();
     $('loginPanel').hidden = true;
     $('adminWorkspace').hidden = false;
     $('logoutButton').hidden = false;
+    $('adminWorkspace').setAttribute('aria-busy', 'true');
+    try { await refresh(); }
+    catch (error) { notify('Không tải được dữ liệu. Bấm Tải lại dữ liệu để thử lại. ' + error.message, true); }
+    finally { $('adminWorkspace').removeAttribute('aria-busy'); }
   }
 
   function selectPanel(panelId) {
@@ -253,6 +360,12 @@
   document.querySelectorAll('.tabs button').forEach(button =>
     button.addEventListener('click', () => selectPanel(button.dataset.panel)));
   $('userSearch').addEventListener('input', renderUsers);
+  $('subjectToDelete').addEventListener('change', updateSubjectAction);
+  $('openSubjectDelete').addEventListener('click', openSubjectDeleteDialog);
+  $('confirmSubjectDelete').addEventListener('click', deleteSubject);
+  $('subjectDeleteDialog').addEventListener('cancel', event => {
+    if ($('confirmSubjectDelete').disabled) event.preventDefault();
+  });
   $('newUserButton').addEventListener('click', () => openEditor());
   $('cancelEditButton').addEventListener('click', closeEditor);
   $('cancelEditBottom').addEventListener('click', closeEditor);
@@ -298,5 +411,11 @@
   showWorkspace().catch(() => {
     $('loginPanel').hidden = false;
     $('adminWorkspace').hidden = true;
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      // The local demo capability is unavailable in Production, even on loopback.
+      api('/api/auth/lecturer-demo-accounts').then(data => {
+        $('demoLoginForm').hidden = !Array.isArray(data?.accounts);
+      }).catch(() => { $('demoLoginForm').hidden = true; });
+    }
   });
 })();

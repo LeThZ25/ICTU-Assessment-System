@@ -165,3 +165,46 @@ td small { color: #64748b; margin-top: 2px; font-size: 0.75rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+.subject-delete-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: .6rem 1rem;
+  align-items: end;
+  margin-bottom: 1.125rem;
+  padding: 1rem;
+  border: 1px solid #dbe5f1;
+  border-radius: .75rem;
+  background: #f7faff;
+}
+.subject-delete-card h3 { margin: 0; font-size: .95rem; color: #163f6a; }
+.subject-delete-card p { margin: .25rem 0 0; color: #475569; font-size: .85rem; }
+.subject-delete-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
+.subject-delete-fields label { display: block; margin-bottom: .25rem; font-size: .85rem; font-weight: 600; }
+.subject-delete-fields select { width: 100%; min-width: 0; }
+#subjectDeleteState { grid-column: 1 / -1; }
+#subjectDeleteState:empty { display: none; }
+.danger-outline { background: #fff; border-color: #e7b4b1; color: #a32424; }
+.danger-outline:hover:not(:disabled) { background: #fff2f2; }
+.danger-solid { background: #a32424; border-color: #a32424; color: #fff; }
+.danger-solid:hover:not(:disabled) { background: #861c1c; }
+#subjectDeleteDialog {
+  width: min(29rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid #dbe5f1;
+  border-radius: .75rem;
+  box-shadow: 0 15px 38px #122b4c35;
+  color: #172a43;
+}
+#subjectDeleteDialog::backdrop { background: #122b4c73; }
+#subjectDeleteDialog h2 { margin: 0; font-size: 1.1rem; }
+#subjectDeleteDialog p { overflow-wrap: anywhere; }
+#subjectDeleteError { color: #912525; }
+#subjectDeleteError:empty { display: none; }
+#subjectDeleteDialog .form-actions { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .subject-delete-card { grid-template-columns: minmax(0, 1fr); align-items: start; }
+}
+@media (max-width: 390px) {
+  .subject-delete-fields { grid-template-columns: minmax(0, 1fr); }
+}

@@ -102,6 +102,7 @@ def verify_code_room(url, lecturer, student, fixture, db_path):
         assert first['studentCode'] == fixture['accounts']['studentCode']
         result(upload(room_id, 'again.py', b'print(2)'), 409, 'ALREADY_SUBMITTED')
         submitted_status = result(student.get(student_status))
+        assert submitted_status['roomAttempt'] == 1
         assert submitted_status['submission']['id'] == sub_id and not submitted_status['canSubmit']
         all_subs = result(lecturer.get(f'{room_path}/code-submissions'))['submissions']
         assert len(all_subs) == 1 and all_subs[0]['id'] == sub_id
@@ -118,9 +119,11 @@ def verify_code_room(url, lecturer, student, fixture, db_path):
         result(lecturer.post(grade_url + '/confirm', json={'score': 7}), 409, 'SCORE_LOCKED')
         assert result(student.get(student_status))['submission']['score'] == 8.5
         result(lecturer.post(grade_url + '/reopen'))
+        assert result(student.get(student_status))['roomAttempt'] == 2
         assert result(student.get(student_status))['canSubmit']
         second = result(upload(room_id, 'revised.py', b'print("revised")\n'))['submission']
         assert second['id'] != sub_id
+        assert result(student.get(student_status))['roomAttempt'] == 2
         history = result(lecturer.get(f'{room_path}/code-submissions'))['submissions']
         assert len(history) == 2 and {s['status'] for s in history} == {'Reopened', 'PendingGrading'}
         assert any(s['id'] == sub_id and s['score'] == 8.5 for s in history)

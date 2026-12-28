@@ -45,11 +45,11 @@ namespace backend_api.Services
             _log = log;
         }
 
-        public async Task<HomeworkAiGradeResult> GradeAsync(int submissionId, CancellationToken ct = default)
+        public async Task<HomeworkAiGradeResult> GradeAsync(int submissionId, CancellationToken ct = default, bool queued = false)
         {
             var sub = await _db.HomeSubmissions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == submissionId, ct);
             if (sub == null) return new(HomeworkAiOutcome.NotFound);
-            if (sub.Result != "Pending" || sub.Status != "Submitted") return new(HomeworkAiOutcome.NotPending);
+            if (sub.Result != "Pending" || sub.Status != "Submitted" || sub.GradedBy != null || (queued && sub.AiSuggestedResult != null)) return new(HomeworkAiOutcome.NotPending);
 
             var rubric = AiRubricSnapshot.Read<AiRubricSnapshot>(sub.AiRubricSnapshotJson);
             if (rubric?.GradingRubric() is not { } rubricObj) return new(HomeworkAiOutcome.NoApprovedRubric);
@@ -90,7 +90,7 @@ namespace backend_api.Services
             if (flags.Length == 0 && Module3Payloads.Str(body["status"]) != "final") flags = "needs_review";
 
             var updated = await _db.HomeSubmissions
-                .Where(s => s.Id == submissionId && s.Result == "Pending" && s.Status == "Submitted")
+                .Where(s => s.Id == submissionId && s.Result == "Pending" && s.Status == "Submitted" && s.GradedBy == null && (!queued || s.AiSuggestedResult == null))
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(s => s.RawPercent, metPercent)
                     .SetProperty(s => s.AiSuggestedResult, suggested)
@@ -123,7 +123,7 @@ namespace backend_api.Services
         private async Task<HomeworkAiGradeResult> FailAsync(int submissionId, string error)
         {
             if (error.Length > 500) error = error[..500];
-            await _db.HomeSubmissions.Where(s => s.Id == submissionId && s.Result == "Pending")
+            await _db.HomeSubmissions.Where(s => s.Id == submissionId && s.Result == "Pending" && s.AiSuggestedResult == null && s.GradedBy == null)
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.AiError, error));
             _log.LogWarning("Homework submission {Id} AI grading failed: {Error}", submissionId, error);
             return new(HomeworkAiOutcome.AiFailed, Message: error);
@@ -137,8 +137,21 @@ namespace backend_api.Services
             // Nonblocking TryWrite must return false at capacity. DropWrite reports success even when it discards the ID.
             new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.Wait });
 
-        public bool Enqueue(int submissionId) => _channel.Writer.TryWrite(submissionId);
-        public IAsyncEnumerable<int> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> _claimed = new();
+
+        public bool Enqueue(int submissionId)
+        {
+            if (!_claimed.TryAdd(submissionId, 0)) return false;
+            if (_channel.Writer.TryWrite(submissionId)) return true;
+            Complete(submissionId);
+            return false;
+        }
+
+        internal bool IsClaimed(int id) => _claimed.ContainsKey(id);
+        internal void Complete(int id) => _claimed.TryRemove(id, out _);
+        internal bool TryRead(out int id) => _channel.Reader.TryRead(out id);
+        internal ValueTask<bool> WaitAsync(CancellationToken ct) => _channel.Reader.WaitToReadAsync(ct);
+
     }
 
     public class HomeworkAiGradingWorker : BackgroundService
@@ -157,15 +170,26 @@ namespace backend_api.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            await RequeueLeftoversAsync(stoppingToken);
-            // Sequential on purpose: keeps Gemini quota usage predictable on the free tier.
-            await foreach (var id in _queue.ReadAllAsync(stoppingToken))
+            // SQLite is the source of pending work. A full channel only delays discovery.
+            while (!stoppingToken.IsCancellationRequested)
             {
+                if (!_queue.TryRead(out var id))
+                {
+                    await RequeueLeftoversAsync(stoppingToken);
+                    if (!_queue.TryRead(out id))
+                    {
+                        using var wake = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        wake.CancelAfter(TimeSpan.FromSeconds(30));
+                        try { await _queue.WaitAsync(wake.Token); }
+                        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
+                        continue;
+                    }
+                }
                 try
                 {
                     using var scope = _scopes.CreateScope();
                     var grader = scope.ServiceProvider.GetRequiredService<HomeworkAiGrader>();
-                    await grader.GradeAsync(id, stoppingToken);
+                    await grader.GradeAsync(id, stoppingToken, queued: true);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -174,7 +198,9 @@ namespace backend_api.Services
                 catch (Exception ex)
                 {
                     _log.LogError(ex, "Homework AI grading crashed for submission {Id}", id);
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
                 }
+                finally { _queue.Complete(id); }
             }
         }
 
@@ -185,13 +211,18 @@ namespace backend_api.Services
             {
                 using var scope = _scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var ids = await db.HomeSubmissions.AsNoTracking()
+                // Skip malformed legacy snapshots before counting the batch, so they cannot block later IDs.
+                var pending = db.HomeSubmissions.AsNoTracking()
                     .Where(s => s.Result == "Pending" && s.Status == "Submitted" && s.GradedBy == null &&
-                                s.AiError == null && s.AiSuggestedResult == null &&
-                                s.AiRubricSnapshotJson != null)
-                    .OrderBy(s => s.Id).Select(s => s.Id).Take(500).ToListAsync(ct);
-                foreach (var id in ids) _queue.Enqueue(id);
-                if (ids.Count > 0) _log.LogInformation("Re-queued {Count} homework submissions for AI grading", ids.Count);
+                                s.AiError == null && s.AiSuggestedResult == null && s.AiRubricSnapshotJson != null)
+                    .OrderBy(s => s.Id).Select(s => new { s.Id, s.AiRubricSnapshotJson });
+                var count = 0;
+                await foreach (var row in pending.AsAsyncEnumerable().WithCancellation(ct))
+                {
+                    if (!AiRubricSnapshot.CanGrade(row.AiRubricSnapshotJson)) continue;
+                    if (_queue.Enqueue(row.Id) && ++count == 500) break;
+                }
+
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

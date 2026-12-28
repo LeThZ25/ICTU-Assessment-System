@@ -214,14 +214,16 @@ async function loadHomeSubmissions(assignmentId) {
       const field = card.querySelector('[data-home-percent]');
       const percent = Number(field.value);
       if (!field.value || !Number.isFinite(percent) || percent < 0 || percent > 100) {
-        alert('Nhập điểm phần trăm từ 0 đến 100.'); return;
+        showFloatingToast('Nhập điểm phần trăm từ 0 đến 100.', 'danger'); field.focus(); return;
       }
       await updateHomeSubmission(assignmentId, Number(button.dataset.homeGrade), 'grade',
         { correctPercent: percent, note: card.querySelector('[data-home-note]').value });
     }));
     panel.querySelectorAll('[data-home-retake]').forEach(button => button.addEventListener('click', async () => {
-      if (confirm('Duyệt sinh viên làm lại bài này?'))
-        await updateHomeSubmission(assignmentId, Number(button.dataset.homeRetake), 'approve-retake');
+      const id = Number(button.dataset.homeRetake);
+      await confirmStaffAction('Duyệt làm lại bài tập #' + assignmentId + '?',
+        'Sinh viên có bài nộp #' + id + ' sẽ được phép làm lại.', 'Duyệt làm lại',
+        () => updateHomeSubmission(assignmentId, id, 'approve-retake'));
     }));
   } catch (error) {
     panel.textContent = `Lỗi tải bài nộp: ${error.message}`;
@@ -262,9 +264,9 @@ function bindHomeAiAll(panel, assignmentId) {
       const response = await fetch(`/api/lecturer/home-assignments/${assignmentId}/grade-pending-by-ai`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok || data.success === false) throw new Error(data.message || 'Không gửi được yêu cầu.');
-      alert(`${data.message} Bấm "Xem bài nộp" lại sau ít phút để xem kết quả.`);
+      showFloatingToast('Đã gửi yêu cầu AI. Mở lại mục Xem bài nộp sau ít phút để kiểm tra.', 'success');
     } catch (error) {
-      alert(`Không gửi được yêu cầu AI chấm: ${error.message}`);
+      showFloatingToast('Không gửi được yêu cầu AI. Hãy kiểm tra lại trạng thái bài nộp.', 'danger');
     } finally {
       button.disabled = false;
     }
@@ -282,7 +284,7 @@ async function updateHomeSubmission(assignmentId, submissionId, action, body) {
     await loadHomeSubmissions(assignmentId);
     if (currentProgressClassId) await loadClassProgressAndEligibility(currentProgressClassId);
   } catch (error) {
-    alert(`Không cập nhật được bài nộp: ${error.message}`);
+    showFloatingToast('Không cập nhật được bài nộp. Tải lại danh sách để kiểm tra.', 'danger');
   }
 }
 
@@ -427,14 +429,14 @@ async function handleSaveOverrideEligibility(e) {
 
     const json = await res.json();
     if (res.ok) {
-      alert(`Đã cập nhật quyết định cho sinh viên ${currentOverrideStudent.studentName}: ${decision === 'Allow' ? 'Cho phép dự thi' : 'Cấm thi'}`);
+      showFloatingToast('Đã cập nhật quyết định dự thi.', 'success');
       closeOverrideEligibilityModal();
       if (currentProgressClassId === classId) await loadClassProgressAndEligibility(classId);
     } else {
-      alert('Lỗi cập nhật: ' + (json.message || 'Không thể lưu quyết định'));
+      showFloatingToast('Không lưu được quyết định dự thi.', 'danger');
     }
   } catch (err) {
-    alert('Lỗi kết nối: ' + err.message);
+    showFloatingToast('Chưa xác nhận được quyết định dự thi. Kiểm tra sổ tiến độ.', 'danger');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Lưu quyết định';
@@ -452,9 +454,10 @@ async function syncFromPortal() {
       })
     });
     const data = await res.json();
-    alert(data.message);
+    if (!res.ok || data.success === false) throw new Error();
+    showFloatingToast('Đã hoàn tất đồng bộ.', 'success');
     loadClasses();
   } catch (e) {
-    alert("Lỗi kết nối đồng bộ: " + e.message);
+    showFloatingToast('Không đồng bộ được dữ liệu. Kiểm tra kết nối.', 'danger');
   }
 }

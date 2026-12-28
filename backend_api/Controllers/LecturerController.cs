@@ -66,7 +66,7 @@ namespace backend_api.Controllers
         private static string GenerateExamAccessCode() =>
             Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
 
-        private static string GenerateExamOtp() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        internal Func<string> GenerateExamOtp { get; set; } = () => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 
         private static bool ValidOtpLifetime(int minutes) => minutes is 5 or 10 or 15;
 
@@ -2438,9 +2438,29 @@ namespace backend_api.Controllers
             });
         }
 
+        // Called inside the SQLite write transaction shared with issuance and audit.
+        private async Task<string?> AvailableExamOtpAsync(string? previous)
+        {
+            var now = DateTime.UtcNow;
+            for (var attempt = 0; attempt < 16; attempt++)
+            {
+                var candidate = GenerateExamOtp();
+                if (candidate != previous && !await _db.Exams.AnyAsync(e => e.IsActive &&
+                    e.RequiresOtp && e.OtpExpiresAtUtc > now && e.AccessCode == candidate))
+                    return candidate;
+            }
+            return null;
+        }
+
+        private IActionResult OtpUnavailable() => StatusCode(503, new
+        {
+            success = false, code = "OTP_UNAVAILABLE", message = "Chưa cấp được OTP. Vui lòng thử lại."
+        });
+
         [HttpPost("exams/{id}/toggle-status")]
         public async Task<IActionResult> ToggleExamStatus(int id, [FromQuery] int otpMinutes = 15)
         {
+            await using var tx = await _db.Database.BeginTransactionAsync();
             var exam = await _db.Exams.FindAsync(id);
             if (exam == null)
                 return NotFound(new { success = false, message = "Không tìm thấy kỳ thi." });
@@ -2449,10 +2469,12 @@ namespace backend_api.Controllers
             if (!exam.IsActive && exam.RequiresOtp && !ValidOtpLifetime(otpMinutes))
                 return BadRequest(new { success = false, message = "Thời hạn OTP chỉ được chọn 5, 10 hoặc 15 phút." });
 
+            var next = exam.RequiresOtp && !exam.IsActive ? await AvailableExamOtpAsync(null) : string.Empty;
+            if (next == null) return OtpUnavailable();
             exam.IsActive = !exam.IsActive;
             if (exam.RequiresOtp)
             {
-                exam.AccessCode = exam.IsActive ? GenerateExamOtp() : string.Empty;
+                exam.AccessCode = next;
                 exam.OtpIssuedAtUtc = exam.IsActive ? DateTime.UtcNow : null;
                 exam.OtpExpiresAtUtc = exam.IsActive ? DateTime.UtcNow.AddMinutes(otpMinutes) : null;
                 _db.ExamOtpAudits.Add(new ExamOtpAudit
@@ -2464,6 +2486,7 @@ namespace backend_api.Controllers
                 });
             }
             await _db.SaveChangesAsync();
+            await tx.CommitAsync();
 
             return Ok(new
             {
@@ -2479,6 +2502,7 @@ namespace backend_api.Controllers
         [HttpPost("exams/{id}/reissue-otp")]
         public async Task<IActionResult> ReissueExamOtp(int id, [FromQuery] int otpMinutes = 15)
         {
+            await using var tx = await _db.Database.BeginTransactionAsync();
             if (!await CanManageExam(id)) return Forbid();
             var exam = await _db.Exams.FindAsync(id);
             if (exam == null) return NotFound();
@@ -2487,8 +2511,9 @@ namespace backend_api.Controllers
             if (!ValidOtpLifetime(otpMinutes))
                 return BadRequest(new { success = false, message = "Thời hạn OTP chỉ được chọn 5, 10 hoặc 15 phút." });
 
-            var previousOtp = exam.AccessCode;
-            do { exam.AccessCode = GenerateExamOtp(); } while (exam.AccessCode == previousOtp);
+            var next = await AvailableExamOtpAsync(exam.AccessCode);
+            if (next == null) return OtpUnavailable();
+            exam.AccessCode = next;
             exam.OtpIssuedAtUtc = DateTime.UtcNow;
             exam.OtpExpiresAtUtc = exam.OtpIssuedAtUtc.Value.AddMinutes(otpMinutes);
             _db.ExamOtpAudits.Add(new ExamOtpAudit
@@ -2499,6 +2524,7 @@ namespace backend_api.Controllers
                 OtpExpiresAtUtc = exam.OtpExpiresAtUtc
             });
             await _db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Ok(new { success = true, accessCode = exam.AccessCode, otpExpiresAtUtc = exam.OtpExpiresAtUtc,
                 message = "Đã cấp lại OTP. Mã trước đó hết hiệu lực ngay lập tức." });
         }

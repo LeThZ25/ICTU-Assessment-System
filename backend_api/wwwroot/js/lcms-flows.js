@@ -291,7 +291,11 @@ async function useStudioDocument(subjectId, documentId) {
 }
 
 async function deleteSubjectDocument(subjectId, documentId) {
-  if (!confirm('Xóa tài liệu này khỏi học phần?')) return;
+  return confirmStaffAction('Xóa tài liệu #' + documentId + '?', 'Tài liệu sẽ bị gỡ khỏi học phần #' + subjectId + '.', 'Xóa tài liệu',
+    () => removeSubjectDocument(subjectId, documentId));
+}
+
+async function removeSubjectDocument(subjectId, documentId) {
   try {
     await lcmsJson(`/api/lecturer/subjects/${Number(subjectId)}/documents/${Number(documentId)}`, { method: 'DELETE' });
     await loadRubricDocuments();
@@ -300,7 +304,7 @@ async function deleteSubjectDocument(subjectId, documentId) {
       if (Number(studioSubj) === Number(subjectId)) await loadStudioSubjectDocuments(studioSubj);
     }
   } catch (error) {
-    alert('Không thể xóa tài liệu: ' + error.message);
+    showFloatingToast('Không xác nhận được việc xóa. Hãy kiểm tra kho tài liệu.', 'danger');
   }
 }
 
@@ -510,40 +514,86 @@ async function approveLcmsRubricDraft() {
   }
 }
 
-async function loadLcmsRoomSessions() {
-  const list = document.getElementById('lcmsCodeSubmissionList');
-  try {
-    const sessions = await lcmsJson('/api/lecturer/exam-room-sessions');
-    lcmsFillSelect(document.getElementById('monitorRoomSessionSelect'), sessions,
-      '-- Chọn ca thi LCMS --', s => `#${s.id} · ${s.classCode} · ${s.assessmentTitle} · ${s.status}`);
-    await loadLcmsCodeSubmissions();
-  } catch (error) {
-    if (list) list.textContent = `Không tải được ca thi: ${error.message}`;
+let roomListVersion = 0;
+let roomViewVersion = 0;
+let roomWritePending = false;
+let roomExpiryTimer;
+
+function roomControls(message, available = false) {
+  document.getElementById('lcmsRoomState').textContent = message;
+  for (const id of ['lcmsCloseRoomButton', 'lcmsReissueRoomOtpButton']) {
+    document.getElementById(id).disabled = roomWritePending || !available;
   }
 }
 
-async function loadLcmsCodeSubmissions() {
+function updateRoomStatus(room, version) {
+  if (version !== roomViewVersion) return;
+  const utc = value => Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : value + 'Z');
+  const deadline = room.submissionDeadlineUtc ? utc(room.submissionDeadlineUtc) : Infinity;
+  const expiry = utc(room.otpExpiresAtUtc || '');
+  const now = Date.now();
+  const open = ['Published','InProgress'].includes(room.status) && deadline > now;
+  const status = document.getElementById('lcmsRoomOtpStatus');
+  if (!open) {
+    roomControls('Ca thi không còn mở hoặc đã hết hạn nộp.');
+    status.textContent = 'Trạng thái ca thi: ' + room.status;
+    return;
+  }
+  roomControls('Đang mở phòng #' + room.id + '.', true);
+  const valid = expiry > now && /^\d{6}$/.test(room.sessionOtp);
+  status.textContent = (valid ? 'OTP hiện tại: ' + room.sessionOtp + ' · Hết hạn mã: ' +
+    new Date(expiry).toLocaleString('vi-VN') : 'OTP đã hết hạn hoặc chưa được cấp.') +
+    ' · Hạn nộp: ' + (Number.isFinite(deadline) ? new Date(deadline).toLocaleString('vi-VN') : 'Chưa thiết lập');
+  const next = valid ? Math.min(deadline, expiry) : deadline;
+  if (Number.isFinite(next)) roomExpiryTimer = setTimeout(() => updateRoomStatus(room, version), Math.min(next-now, 2147483647));
+}
+
+async function loadLcmsRoomSessions(preserveDraftsFor = 0) {
+  const version = ++roomListVersion;
+  ++roomViewVersion;
+  if (roomExpiryTimer) clearTimeout(roomExpiryTimer);
+  roomControls('Đang tải danh sách phòng…');
+  document.getElementById('lcmsRoomOtpStatus').textContent = '';
+  const list = document.getElementById('lcmsCodeSubmissionList');
+  try {
+    const sessions = await lcmsJson('/api/lecturer/exam-room-sessions');
+    if (version !== roomListVersion) return;
+    lcmsFillSelect(document.getElementById('monitorRoomSessionSelect'), sessions,
+      '-- Chọn ca thi LCMS --', s => `#${s.id} · ${s.classCode} · ${s.assessmentTitle} · ${s.status}`);
+    await loadLcmsCodeSubmissions(preserveDraftsFor);
+  } catch (error) {
+    if (version !== roomListVersion) return;
+    roomControls('Không tải được danh sách phòng. Hãy mở lại mục Giám sát.');
+    if (list && !preserveDraftsFor) list.textContent = 'Không tải được ca thi.';
+  }
+}
+
+async function loadLcmsCodeSubmissions(preserveDraftsFor = 0) {
+  const version = ++roomViewVersion;
+  if (roomExpiryTimer) clearTimeout(roomExpiryTimer);
   const sessionId = Number(document.getElementById('monitorRoomSessionSelect')?.value);
   const list = document.getElementById('lcmsCodeSubmissionList');
   if (!list) return;
+  const current = () => version === roomViewVersion && Number(document.getElementById('monitorRoomSessionSelect').value) === sessionId;
+  roomControls(sessionId ? 'Đang kiểm tra phòng…' : 'Chọn phòng thực hành để quản lý ca thi.');
+  const keepDrafts = sessionId > 0 && sessionId === preserveDraftsFor;
+  if (!keepDrafts) list.textContent = 'Đang tải bài nộp…';
+  document.getElementById('lcmsRoomOtpStatus').textContent = '';
   if (!sessionId) {
-    list.textContent = 'Chưa có ca thi LCMS để chọn.';
+    list.textContent = 'Chọn phòng để xem bài nộp.';
     document.getElementById('lcmsRoomOtpStatus').textContent = 'Chọn ca thi để xem mã OTP và hạn dùng.';
     document.getElementById('lcmsReissueRoomOtpButton').disabled = true;
     return;
   }
   try {
     const detail = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}`);
-    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
+    if (!current()) return;
     const room = detail.session;
-    const open = ['Published', 'InProgress'].includes(room.status) &&
-      (!room.submissionDeadlineUtc || Date.parse(room.submissionDeadlineUtc) > Date.now());
-    document.getElementById('lcmsReissueRoomOtpButton').disabled = !open;
-    document.getElementById('lcmsRoomOtpStatus').textContent = open
-      ? `OTP hiện tại: ${room.sessionOtp} · Hết hạn mã: ${new Date(room.otpExpiresAtUtc).toLocaleString('vi-VN')} · Hạn nộp: ${room.submissionDeadlineUtc ? new Date(room.submissionDeadlineUtc).toLocaleString('vi-VN') : 'Chưa thiết lập'}`
-      : `Trạng thái ca thi: ${room.status}. Đã đóng hoặc hết hạn nộp.`;
+    if (Number(room.id) !== sessionId) throw new Error();
+    updateRoomStatus(room, version);
+    if (keepDrafts) return;
     const data = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/code-submissions`);
-    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) !== sessionId) return;
+    if (!current()) return;
     const submissions = data.submissions || [];
     const roomRubric = {
       rubric: 'Phòng dùng rubric AI đã duyệt và được cố định khi phát hành.',
@@ -579,28 +629,50 @@ async function loadLcmsCodeSubmissions() {
     list.querySelectorAll('button[data-code-action]').forEach(button => button.addEventListener('click',
       () => performLcmsCodeAction(button.closest('[data-code-submission]'), button.dataset.codeAction)));
   } catch (error) {
-    list.textContent = `Không tải được bài lập trình: ${error.message}`;
-    document.getElementById('lcmsReissueRoomOtpButton').disabled = true;
-    document.getElementById('lcmsRoomOtpStatus').textContent = `Không tải được thông tin OTP: ${error.message}`;
+    if (!current()) return;
+    if (roomExpiryTimer) clearTimeout(roomExpiryTimer);
+    if (!keepDrafts) list.textContent = 'Không tải được bài lập trình.';
+    roomControls('Không xác minh được phòng. Hãy chọn lại phòng.');
+    document.getElementById('lcmsRoomOtpStatus').textContent = '';
   }
 }
 
 async function reissueLcmsRoomOtp() {
-  const sessionId = Number(document.getElementById('monitorRoomSessionSelect')?.value);
-  const button = document.getElementById('lcmsReissueRoomOtpButton');
-  if (!sessionId || button.disabled || !confirm('Cấp OTP mới sẽ vô hiệu hóa mã cũ ngay. Tiếp tục?')) return;
-  button.disabled = true;
-  try {
-    const result = await lcmsJson(`/api/lecturer/exam-room-sessions/${sessionId}/reissue-otp`, { method: 'POST' });
-    if (Number(document.getElementById('monitorRoomSessionSelect')?.value) === sessionId) {
-      document.getElementById('lcmsRoomOtpStatus').textContent =
-        `OTP mới: ${result.sessionOtp} · Hết hạn mã: ${new Date(result.otpExpiresAtUtc).toLocaleString('vi-VN')} · Hạn nộp: ${new Date(result.submissionDeadlineUtc).toLocaleString('vi-VN')}`;
-    }
-  } catch (error) {
-    document.getElementById('lcmsRoomOtpStatus').textContent = `Không cấp lại được OTP: ${error.message}`;
-  } finally {
-    button.disabled = false;
-  }
+  return requestRoomChange('reissue-otp');
+}
+
+function requestRoomChange(action) {
+  const select = document.getElementById('monitorRoomSessionSelect');
+  const id = Number(select.value);
+  const close = action === 'close';
+  const button = document.getElementById(close ? 'lcmsCloseRoomButton' : 'lcmsReissueRoomOtpButton');
+  if (!id || button.disabled || roomWritePending) return;
+  const version = roomViewVersion;
+  return confirmStaffAction(close ? 'Đóng ca thi LCMS?' : 'Cấp lại OTP?',
+    select.selectedOptions[0].textContent + '. ' + (close
+      ? 'Phòng sẽ ngừng nhận lượt tham gia mới. Các bài đã nộp vẫn được lưu.'
+      : 'Mã cũ sẽ mất hiệu lực ngay.'),
+    close ? 'Đóng ca thi' : 'Cấp lại OTP', async () => {
+      if (version !== roomViewVersion || id !== Number(select.value) || button.disabled) return;
+      roomWritePending = true;
+      select.disabled = true;
+      ++roomViewVersion;
+      ++roomListVersion;
+      roomControls(close ? 'Đang đóng ca thi…' : 'Đang cấp lại OTP…');
+      document.getElementById('lcmsRoomOtpStatus').textContent = '';
+      try {
+        const data = await lcmsJson(`/api/lecturer/exam-room-sessions/${id}/${action}`, {method:'POST'});
+        if (data.success !== true) throw new Error();
+        showFloatingToast(close ? 'Đã đóng ca thi LCMS.' : 'Đã cấp lại OTP.', 'success');
+      } catch {
+        showFloatingToast('Không xác nhận được thay đổi. Kiểm tra trạng thái phòng trước khi thử lại.', 'danger');
+      } finally {
+        roomWritePending = false;
+        select.disabled = false;
+        await loadLcmsRoomSessions(close ? 0 : id);
+        if (document.activeElement === document.body) select.focus({preventScroll:true});
+      }
+    });
 }
 
 async function performLcmsCodeAction(row, action) {
@@ -615,16 +687,21 @@ async function performLcmsCodeAction(row, action) {
     const scoreField = row.querySelector('[data-code-score]');
     const score = Number(scoreField.value);
     if (!scoreField.value || !Number.isFinite(score) || score < 0 || score > 10) {
-      alert('Điểm xác nhận phải nằm trong thang 0–10.'); return;
+      showFloatingToast('Điểm xác nhận phải nằm trong thang 0–10.', 'danger'); scoreField.focus(); return;
     }
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify({ score, feedback: row.querySelector('[data-code-feedback]').value });
   }
-  if (action === 'reopen' && !confirm('Mở lại quyền chấm điểm bài lập trình này?')) return;
+  if (action === 'reopen') return confirmStaffAction('Mở lại bài lập trình #' + id + '?',
+    'Giảng viên sẽ có thể chấm lại bài nộp này.', 'Mở lại', () => sendCodeAction(id,path,options));
+  return sendCodeAction(id,path,options);
+}
+
+async function sendCodeAction(id,path,options) {
   try {
     await lcmsJson(`/api/lecturer/code-submissions/${id}/${path}`, options);
     await loadLcmsCodeSubmissions();
   } catch (error) {
-    alert(`Không thực hiện được: ${error.message}`);
+    showFloatingToast('Không cập nhật được bài lập trình. Hãy tải lại danh sách bài nộp.', 'danger');
   }
 }

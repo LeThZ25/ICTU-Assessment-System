@@ -52,7 +52,11 @@ internal static class ExamGroupATests
                     AccessCode = "ACCESS", DurationMinutes = 30, IsActive = true
                 });
                 foreach (var questionId in questionIds)
-                    db.ExamQuestions.Add(new ExamQuestion { ExamId = examId, QuestionId = questionId });
+                    db.ExamQuestions.Add(new ExamQuestion
+                    {
+                        ExamId = examId, QuestionId = questionId,
+                        SnapshotJson = ExamQuestion.Capture(db.Questions.Local.Single(q => q.Id == questionId))
+                    });
             }
             await db.SaveChangesAsync();
 

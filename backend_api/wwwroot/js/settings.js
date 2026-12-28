@@ -49,7 +49,7 @@
         if (tb) tb.innerText = name;
       }
 
-      alert("Đã lưu cấu hình hệ thống và thông tin giảng viên.");
+      showFloatingToast('Đã lưu cài đặt giảng viên.', 'success');
     }
 
     function loadSystemSettings() {

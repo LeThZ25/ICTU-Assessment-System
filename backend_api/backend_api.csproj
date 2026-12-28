@@ -24,6 +24,8 @@
     <Compile Remove=".dotnet-cli/**/*.cs" />
     <Content Remove="Tests/**" />
     <None Remove="Tests/**" />
+    <Content Remove="uat-results/**" />
+    <None Remove="uat-results/**" />
   </ItemGroup>
 
 </Project>

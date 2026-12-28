@@ -83,8 +83,14 @@ try {
     socket.addEventListener('open', resolve, { once: true });
     socket.addEventListener('error', reject, { once: true });
   });
+  let observeHomeworkAlerts = false, rejectedEmpty = false, rejectedSubmission = false;
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
+    if (observeHomeworkAlerts && message.method === 'Page.javascriptDialogOpening' && message.params.type === 'alert') {
+      rejectedEmpty ||= message.params.message.includes('Trả lời đầy đủ');
+      rejectedSubmission ||= message.params.message.startsWith('Không nộp được bài');
+      void command('Page.handleJavaScriptDialog', {accept:true});
+    }
     if (!message.id) return;
     const task = pending.get(message.id);
     if (!task) return;
@@ -94,6 +100,8 @@ try {
   });
 
   await command('Page.enable');
+  await command('Network.enable');
+  await command('Network.setBlockedURLs', { urls: ['https://*'] });
   await command('Runtime.enable');
   await navigate('/index.html', `document.readyState === 'complete' && typeof loginAsLecturer === 'function'`);
   if (!await evaluate(`!document.getElementById('loginGateOverlay').classList.contains('hidden')`)) {
@@ -396,8 +404,8 @@ try {
       title: titleField.value
     };
     const originalFetch = window.fetch;
-    const originalAlert = window.alert;
-    const alerts = [];
+    const notifications = document.getElementById('floatingToastContainer');
+    notifications.replaceChildren();
     let requests = 0;
     try {
       currentClassesList = [{ id: 998, subjectId: 997 }];
@@ -410,17 +418,16 @@ try {
       }];
       renderGeneratedQuestions(tempGeneratedQuestions);
       window.fetch = async () => { requests++; throw new Error('Unexpected network request'); };
-      window.alert = message => alerts.push(String(message));
       await publishStudioExamNow();
       const invalidOption = document.getElementById('staged-option-0-C');
-      return requests === 0 && alerts.some(message => message.includes('bốn đáp án')) &&
+      return requests === 0 && notifications.querySelector('[data-toast-type=danger]')?.textContent.includes('bốn đáp án') &&
         document.activeElement === invalidOption &&
         invalidOption.getAttribute('aria-invalid') === 'true' &&
         invalidOption.getAttribute('aria-describedby') === 'staged-feedback-0' &&
         !document.getElementById('staged-feedback-0').hidden;
     } finally {
       window.fetch = originalFetch;
-      window.alert = originalAlert;
+      notifications.replaceChildren();
       currentClassesList = originalClasses;
       tempGeneratedQuestions = originalQuestions;
       subjectSelect.innerHTML = originalForm.subjectHtml;
@@ -454,7 +461,9 @@ try {
     return accounts.length === 1 && accounts[0].email === ${JSON.stringify(fixture.accounts.lecturer)} && accounts[0].method === 'demo' && Object.keys(accounts[0]).length === 2;
   })()`);
   if (!savedEmail) throw new Error('Quick sign-in persisted more than the verified email and sign-in method or failed to remember the account.');
-  await evaluate(`window.confirm = () => true; document.querySelector('button[onclick="logoutLecturer()"]').click()`);
+  await evaluate(`document.querySelector('button[onclick="logoutLecturer()"]').click()`);
+  await waitUntil(() => evaluate(`!!document.querySelector('#staffConfirm[open] #staffCancel:focus')`), 'logout cancel focus');
+  await evaluate(`document.getElementById('staffAccept').click()`);
   await waitUntil(() => evaluate(`(${demoReady}) && document.querySelector('#gateSavedAccounts button[data-demo-sign-in]:enabled') !== null`), 'quick account after logout');
   const signedOut = await evaluate(`fetch('/api/auth/session').then(response => response.status === 401)`);
   if (!signedOut) throw new Error('Browser logout did not invalidate the cookie.');
@@ -605,6 +614,7 @@ try {
   if (!homeDeepLink) throw new Error('Home assignment deep link failed to open the actual class assignment.');
   recordPass('Home assignment and classroom exam categories render API data and homework deep link works');
 
+  observeHomeworkAlerts = true;
   const multiQuestionHomework = await evaluate(`(async () => {
     const course = cachedDashboardData.classes.find(c =>
       c.homeAssignments?.some(a => a.title === ${JSON.stringify(mixedTitle)}));
@@ -619,21 +629,12 @@ try {
         !questionNodes[1].querySelector('textarea') || !questionNodes[2].querySelector('textarea')) {
       throw new Error('MCQ, essay, and code inputs are not available');
     }
-    const originalAlert = window.alert;
-    const messages = [];
-    window.alert = message => messages.push(message);
-    try {
+    {
       await submitStudentHomeAssignment(assignment.id, course.courseClassId);
-      if (!messages.some(message => message.includes('Trả lời đầy đủ'))) {
-        throw new Error('Incomplete answers were not rejected by the UI');
-      }
       questionNodes[0].querySelector('input[value="A"]').checked = true;
       questionNodes[1].querySelector('textarea').value = 'Normalization reduces duplication';
       questionNodes[2].querySelector('textarea').value = 'SELECT 1;';
       await submitStudentHomeAssignment(assignment.id, course.courseClassId);
-      if (messages.some(message => message.startsWith('Không nộp được bài'))) {
-        throw new Error('Homework API rejected submitted answers: ' + messages.join(' | '));
-      }
       const updated = cachedDashboardData.classes.find(c => c.courseClassId === course.courseClassId)
         ?.homeAssignments.find(a => a.id === assignment.id);
       const updatedCard = document.getElementById('home-assignment-' + assignment.id);
@@ -643,10 +644,10 @@ try {
         throw new Error('Submitted homework did not enter pending review state');
       }
       return true;
-    } finally {
-      window.alert = originalAlert;
     }
   })()`);
+  observeHomeworkAlerts = false;
+  if (!rejectedEmpty || rejectedSubmission) throw new Error('Unexpected homework validation result');
   if (!multiQuestionHomework) throw new Error('Multi-question homework browser submission failed.');
   recordPass('MCQ, essay, and code answers submit through browser and await grading');
 

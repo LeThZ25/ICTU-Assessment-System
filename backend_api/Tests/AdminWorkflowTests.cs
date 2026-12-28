@@ -97,6 +97,30 @@ internal static class AdminWorkflowTests
             await db.AdminAudits.CountAsync() == 3 &&
             await db.AdminAudits.AllAsync(a => a.ActorEmail == "admin@ictu.edu.vn"),
             "Admin: user, class and audit views expose persisted administrator changes");
+
+        db.Subjects.AddRange(
+            new Subject { Id = 910, Code = "ADMIN-EMPTY", Name = "Empty test subject" },
+            new Subject { Id = 911, Code = "ADMIN-DRAFT", Name = "Subject with a rubric draft" });
+        db.RubricDrafts.Add(new RubricDraft { Id = "admin-subject-test", SubjectId = 911 });
+        await db.SaveChangesAsync();
+
+        var items = (OkObjectResult)await controller.ListSubjects();
+        using var listed = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(items.Value));
+        bool CanDelete(int id) => listed.RootElement.EnumerateArray()
+            .Single(item => item.GetProperty("Id").GetInt32() == id).GetProperty("CanDelete").GetBoolean();
+        check(CanDelete(910) && !CanDelete(1) && !CanDelete(911),
+            "Admin subject list includes empty subjects and blocks classes and rubric drafts");
+        check(Status(await controller.DeleteSubject(1)) == 409 &&
+            Status(await controller.DeleteSubject(911)) == 409 &&
+            await db.CourseClasses.AnyAsync(c => c.Id == 901) &&
+            await db.RubricDrafts.AnyAsync(r => r.Id == "admin-subject-test"),
+            "Admin subject deletion refuses linked records without cascading");
+        check(Status(await controller.DeleteSubject(910)) == 200 &&
+            Status(await controller.DeleteSubject(910)) == 404 &&
+            !await db.Subjects.AnyAsync(s => s.Id == 910) &&
+            await db.AdminAudits.CountAsync(a => a.Action == "DeleteSubject" &&
+                a.TargetType == "Subject" && a.TargetId == 910 && a.ActorEmail == admin.Email) == 1,
+            "Admin empty subject is deleted once and audited");
     }
 
     private static int Status(IActionResult result) => result switch

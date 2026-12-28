@@ -54,7 +54,7 @@
           message: blocked ? `${data.studentCode} · ${data.details}. Cần đối chiếu tín hiệu Desktop.` : `Thí sinh ${data.studentCode} (${data.studentName || 'Sinh viên'}) vi phạm quy chế thi.`,
           timestamp: Date.now()
         });
-        showFloatingToast(`Cảnh báo: Thí sinh ${data.studentCode} — ${blocked ? data.details : data.violationType}`, 'danger');
+        showFloatingToast('Có cảnh báo mới. Xem nhật ký giám sát để kiểm tra.', 'danger');
       });
 
       connection.on("OnStudentSubmitted", function (data) {
@@ -68,7 +68,7 @@
           message: `Thí sinh ${data.studentName || ''} (${data.studentCode}) đã nộp bài thi. Kết quả: ${scoreLabel}.`,
           timestamp: Date.now()
         });
-        showFloatingToast(`Thí sinh ${data.studentName || data.studentCode} đã nộp bài (${scoreLabel}).`, 'success');
+        showFloatingToast('Đã nhận bài nộp mới.', 'success');
         loadExams();
       });
 
@@ -156,49 +156,33 @@
     }
 
     async function reopenCurrentSession() {
-      if (!currentTimelineSessionId) return;
-      if (!confirm("Xác nhận mở lại phiên thi cho thí sinh này? Thí sinh sẽ có thể tiếp tục làm bài.")) return;
-      try {
-        const res = await fetch(`/api/lecturer/sessions/${currentTimelineSessionId}/reopen`, { method: "POST" });
-        const data = await res.json();
-        alert(data.message);
-        if (currentExamId) loadReport(currentExamId);
-      } catch (err) {
-        alert("Lỗi: " + err.message);
-      }
+      const id = currentTimelineSessionId;
+      if (!id) return;
+      return confirmStaffAction('Mở lại phiên #' + id + '?', 'Thí sinh sẽ có thể tiếp tục làm bài.', 'Mở lại',
+        () => changeTimelineSession(id,'reopen'));
     }
 
     async function forceSubmitCurrentSession() {
-      if (!currentTimelineSessionId) return;
-      if (!confirm("Cảnh báo: Thí sinh sẽ bị đình chỉ và thu bài thi ngay lập tức. Xác nhận?")) return;
+      const id = currentTimelineSessionId;
+      if (!id) return;
+      return confirmStaffAction('Thu bài phiên #' + id + '?', 'Thí sinh sẽ bị đình chỉ và thu bài thi ngay lập tức.', 'Thu bài',
+        () => changeTimelineSession(id,'force-submit'));
+    }
+
+    async function changeTimelineSession(id, action) {
+      if (id !== currentTimelineSessionId) return;
       try {
-        const res = await fetch(`/api/lecturer/sessions/${currentTimelineSessionId}/force-submit`, { method: "POST" });
+        const res = await fetch(`/api/lecturer/sessions/${id}/${action}`, { method: "POST" });
         const data = await res.json();
-        alert(data.message);
-        closeViolationsTimeline();
+        if (!res.ok || !data.success) throw new Error();
+        showFloatingToast(action === 'reopen' ? 'Đã mở lại phiên thi.' : 'Đã thu bài.', 'success');
+        if (id === currentTimelineSessionId && action === 'force-submit') closeViolationsTimeline();
         if (currentExamId) loadReport(currentExamId);
-      } catch (err) {
-        alert("Lỗi: " + err.message);
+      } catch {
+        showFloatingToast('Không xác nhận được thay đổi. Hãy kiểm tra lại phiên thi.', 'danger');
       }
     }
 
     async function forceCloseEntireRoom() {
-      const sessionId = Number(document.getElementById('monitorRoomSessionSelect')?.value);
-      if (!sessionId) {
-        alert('Chọn ca thi LCMS cần đóng.');
-        return;
-      }
-      if (!confirm('Đóng ca thi LCMS này? Ca thi sẽ ngừng nhận lượt tham gia mới. Các bài đã nộp vẫn được lưu.')) return;
-      try {
-        const res = await fetch(`/api/lecturer/exam-room-sessions/${sessionId}/close`, { method: 'POST' });
-        const data = await res.json();
-        if (res.ok) {
-          alert(data.message || 'Đã đóng ca thi.');
-          await loadLcmsRoomSessions();
-        } else {
-          alert(data.message || 'Không đóng được ca thi.');
-        }
-      } catch (err) {
-        alert("Lỗi thực hiện: " + err.message);
-      }
+      return requestRoomChange('close');
     }

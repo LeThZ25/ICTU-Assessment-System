@@ -1,28 +1,140 @@
+const monitoringAppLabels = new Map([
+  ['code', 'Visual Studio Code'], ['devenv', 'Visual Studio'], ['ssms', 'SQL Server Management Studio'],
+  ['notepad', 'Notepad'], ['winword', 'Microsoft Word'], ['excel', 'Microsoft Excel'],
+  ['chrome', 'Google Chrome'], ['msedge', 'Microsoft Edge'], ['firefox', 'Mozilla Firefox'], ['calculator', 'Calculator']
+]);
+
+function monitoringAppId(value) {
+  const id = value.trim().toLowerCase().replace(/\.exe$/, '');
+  const aliases = { 'vscode': 'code', 'visual studio code': 'code', 'visual studio': 'devenv',
+    'calc': 'calculator', 'calculatorapp': 'calculator' };
+  return Object.hasOwn(aliases, id) ? aliases[id] : id;
+}
+
+function monitoringProcessLines(prefix, group) {
+  return [...new Set((document.getElementById(prefix + group)?.value || '')
+    .split(/\r?\n/).map(v => v.trim()).filter(Boolean).map(monitoringAppId))];
+}
+
+function monitoringPolicyMessage(prefix, message, isError = false) {
+  const field = document.getElementById(prefix + 'Message');
+  if (!field) return;
+  field.classList.toggle('is-error', isError);
+  field.textContent = message;
+}
+
 function readMonitoringPolicy(mode, prefix) {
-  const names = id => (document.getElementById(id)?.value || '').split(/\r?\n/).map(v => v.trim()).filter(Boolean);
-  return mode === 'monitoring' ? {
-    monitoringRemindUnknownApps: !!document.getElementById(prefix + 'Remind')?.checked,
-    monitoringAllowedApps: names(prefix + 'Allowed'),
-    monitoringBlockedApps: names(prefix + 'Blocked')
-  } : {};
+  if (mode !== 'monitoring') return {};
+  const allowed = monitoringProcessLines(prefix, 'Allowed');
+  const blocked = monitoringProcessLines(prefix, 'Blocked');
+  const invalid = [...allowed, ...blocked].some(id =>
+    !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) || id.endsWith('.exe'));
+  const countInvalid = allowed.length > 25 || blocked.length > 25;
+  const overlap = allowed.find(id => blocked.includes(id));
+  if (invalid || countInvalid || overlap) {
+    const error = invalid ? 'Có tên tiến trình không hợp lệ. Hãy dùng tên tệp tiến trình, không dùng đường dẫn.'
+      : countInvalid ? 'Mỗi danh sách chỉ được có tối đa 25 ứng dụng.'
+      : (monitoringAppLabels.get(overlap) || overlap) + ' đang có ở cả hai danh sách. Hãy bỏ ứng dụng khỏi một nhóm.';
+    monitoringPolicyMessage(prefix, error, true);
+    const details = document.getElementById(prefix + 'Advanced');
+    if (details) {
+      details.open = true;
+      const first = (allowed.length > 25 || allowed.includes(overlap) ||
+        allowed.some(id => !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) || id.endsWith('.exe'))) ? 'Allowed' : 'Blocked';
+      document.getElementById(prefix + first)?.focus();
+    }
+    return null;
+  }
+  return {
+    monitoringRemindUnknownApps: (allowed.length + blocked.length > 0) &&
+      !!document.getElementById(prefix + 'Remind')?.checked,
+    monitoringAllowedApps: allowed,
+    monitoringBlockedApps: blocked
+  };
 }
 
 function bindMonitoringPolicyFields() {
   for (const [modeId, prefix] of [['examExecutionMode', 'studioMonitoring'], ['pkgExamMode', 'packageMonitoring']]) {
+    const get = suffix => document.getElementById(prefix + suffix);
     const mode = document.getElementById(modeId);
-    const fields = document.getElementById(prefix + 'Policy');
-    if (!mode || !fields) continue;
-    const sync = () => { fields.hidden = mode.value !== 'monitoring'; fields.disabled = fields.hidden; };
-    document.getElementById(prefix + 'CSharp')?.addEventListener('click', () => {
-      const allowed = document.getElementById(prefix + 'Allowed');
-      const lines = allowed.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-      const ids = lines.map(x => x.toLowerCase().replace(/\.exe$/, ''));
-      if (!ids.some(id => ['code', 'vscode', 'visual studio code'].includes(id))) lines.push('code');
-      if (!ids.some(id => ['devenv', 'visual studio'].includes(id))) lines.push('devenv');
-      allowed.value = lines.join('\n');
-      allowed.focus();
-    });
+    const fields = get('Policy');
+    if (!mode || !fields || fields.dataset.bound) continue;
+    fields.dataset.bound = 'true';
+
+    function paint() {
+      let total = 0;
+      for (const group of ['Allowed', 'Blocked']) {
+        const ids = monitoringProcessLines(prefix, group);
+        const list = get(group + 'Apps');
+        if (!list) continue;
+        total += ids.length;
+        list.replaceChildren(...ids.map(id => {
+          const li = document.createElement('li');
+          const name = document.createElement('span');
+          name.textContent = monitoringAppLabels.get(id) || id;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = '×';
+          remove.setAttribute('aria-label', 'Bỏ ' + name.textContent +
+            (group === 'Allowed' ? ' khỏi danh sách được phép' : ' khỏi danh sách bị cấm'));
+          remove.addEventListener('click', () => {
+            get(group).value = ids.filter(value => value !== id).join('\n');
+            paint();
+            monitoringPolicyMessage(prefix, 'Đã bỏ ' + name.textContent + '.');
+            get(group + 'Pick').focus();
+          });
+          li.append(name, remove);
+          return li;
+        }));
+        get(group + 'Empty').hidden = ids.length > 0;
+      }
+      if (get('State')) get('State').textContent = total
+        ? 'Đã chọn ' + total + ' ứng dụng' : 'Chưa theo dõi ứng dụng';
+    }
+
+    function append(group, ids) {
+      const existing = monitoringProcessLines(prefix, group);
+      const other = monitoringProcessLines(prefix, group === 'Allowed' ? 'Blocked' : 'Allowed');
+      const overlap = ids.find(id => other.includes(id));
+      if (overlap) {
+        monitoringPolicyMessage(prefix, (monitoringAppLabels.get(overlap) || overlap) +
+          ' đã ở nhóm còn lại. Hãy bỏ ứng dụng khỏi nhóm đó trước.', true);
+        return false;
+      }
+      const updated = [...new Set([...existing, ...ids])];
+      if (updated.length > 25) {
+        monitoringPolicyMessage(prefix, 'Mỗi danh sách chỉ được có tối đa 25 ứng dụng.', true);
+        return false;
+      }
+      get(group).value = updated.join('\n');
+      paint();
+      monitoringPolicyMessage(prefix, updated.length === existing.length
+        ? 'Ứng dụng đã có trong danh sách.' : 'Đã thêm ' + (updated.length - existing.length) + ' ứng dụng.');
+      return true;
+    }
+
+    for (const group of ['Allowed', 'Blocked']) {
+      const select = get(group + 'Pick');
+      const add = get(group + 'Add');
+      if (!select || !add) continue;
+      select.replaceChildren(new Option('Chọn ứng dụng…', ''), ...[...monitoringAppLabels]
+        .map(([id, label]) => new Option(label, id)));
+      add.disabled = true;
+      select.addEventListener('change', () => { add.disabled = !select.value; });
+      add.addEventListener('click', () => {
+        if (select.value && append(group, [select.value])) {
+          select.value = '';
+          select.focus();
+          add.disabled = true;
+        }
+      });
+      get(group)?.addEventListener('input', () => { paint(); monitoringPolicyMessage(prefix, ''); });
+    }
+    get('CSharp')?.addEventListener('click', () => append('Allowed', ['code', 'devenv']));
+    get('Sql')?.addEventListener('click', () => append('Allowed', ['ssms']));
+    function sync() { fields.hidden = mode.value !== 'monitoring'; fields.disabled = fields.hidden; }
     mode.addEventListener('change', sync);
+    paint();
     sync();
   }
 }
@@ -418,11 +530,11 @@ else bindMonitoringPolicyFields();
       const btn = document.getElementById('btnApproveAll');
       const unsaved = tempGeneratedQuestions.map((q, index) => ({ q, index })).filter(item => !item.q.bankId);
       if (!subjectId || !courseClassId) {
-        alert('Chọn học phần và lớp học phần trước khi lưu câu hỏi.');
+        showFloatingToast('Chọn học phần và lớp học phần trước khi lưu câu hỏi.', 'danger');
         return;
       }
       if (!unsaved.length) {
-        alert('Các câu hỏi trong đề đã có trong ngân hàng.');
+        showFloatingToast('Các câu hỏi trong đề đã có trong ngân hàng.');
         return;
       }
       btn.disabled = true;
@@ -445,19 +557,14 @@ else bindMonitoringPolicyFields();
           body: JSON.stringify({ subjectId, courseClassId, questions })
         });
         const data = await res.json();
-        if (data.success) {
-          alert(`Đã phê duyệt thành công ${data.addedCount} câu hỏi vào Ngân hàng Đề!`);
-          document.getElementById('aiResultCard').classList.add('hidden');
-          loadGroupedQuestionBank();
-        } else {
-          alert("Lỗi: " + (data.message || "Không thể phê duyệt câu hỏi"));
-        }
+        if (!res.ok || !data.success) throw new Error();
+        document.getElementById('aiResultCard').classList.add('hidden');
         renderGeneratedQuestions(tempGeneratedQuestions);
         if (typeof loadGroupedQuestionBank === 'function') loadGroupedQuestionBank();
-        alert(`Đã lưu ${unsaved.length} câu hỏi vào ngân hàng và giữ chúng trong bài đang soạn.`);
+        showFloatingToast('Đã lưu câu hỏi vào ngân hàng.', 'success');
       } catch (err) {
         renderGeneratedQuestions(tempGeneratedQuestions);
-        alert("Lỗi duyệt câu hỏi: " + err.message);
+        showFloatingToast('Không xác nhận được việc lưu. Kiểm tra ngân hàng trước khi thử lại.', 'danger');
       } finally {
         btn.disabled = false;
         btn.innerHTML = `${uiIcon('save', 'text-ictu')} <span>Lưu tất cả vào ngân hàng</span>`;
@@ -466,7 +573,7 @@ else bindMonitoringPolicyFields();
 
     function openPackageExamModal() {
       if (!tempGeneratedQuestions || tempGeneratedQuestions.length === 0) {
-        alert("Vui lòng sinh hoặc thêm câu hỏi vào danh sách trước khi đóng gói đề thi.");
+        showFloatingToast('Thêm câu hỏi trước khi đóng gói đề thi.', 'danger');
         return;
       }
       const subSelect = document.getElementById('matrixSubjectSelect');
@@ -500,8 +607,9 @@ else bindMonitoringPolicyFields();
       const classVal = document.getElementById('pkgExamClass').value;
       const courseClassId = classVal ? parseInt(classVal) : null;
       const durationMinutes = parseInt(document.getElementById('pkgExamDuration').value) || 30;
-      const accessCode = document.getElementById('pkgExamCode').value.trim() || "ICTU2026";
       const examMode = document.getElementById('pkgExamMode').value;
+      const monitoringPolicy = readMonitoringPolicy(examMode, 'packageMonitoring');
+      if (!monitoringPolicy) return;
       const autoVariants = document.getElementById('pkgAutoVariants').checked;
       const isFinalExam = document.getElementById('pkgIsFinalExam')?.checked === true;
 
@@ -515,9 +623,8 @@ else bindMonitoringPolicyFields();
           courseClassId,
           title,
           durationMinutes,
-          accessCode,
           examMode,
-          ...readMonitoringPolicy(examMode, "packageMonitoring"),
+          ...monitoringPolicy,
           isFinalExam,
           questions: tempGeneratedQuestions
         };
@@ -529,12 +636,12 @@ else bindMonitoringPolicyFields();
         });
         const data = await res.json();
         if (!data.success) {
-          alert("Lỗi đóng gói đề thi: " + (data.message || "Không xác định"));
+          showFloatingToast('Không tạo được đề thi. Kiểm tra lớp và danh sách câu hỏi.', 'danger');
           return;
         }
 
         const createdExamId = data.examId;
-        let variantMsg = "";
+        let variantsCreated = false;
         if (autoVariants && createdExamId) {
           try {
             const varRes = await fetch(`/api/lecturer/exams/${createdExamId}/generate-variants`, {
@@ -543,21 +650,23 @@ else bindMonitoringPolicyFields();
               body: JSON.stringify({ variantCount: 4 })
             });
             const varData = await varRes.json();
-            if (varData.success) {
-              variantMsg = `\nĐồng thời sinh thành công 4 mã đề hoán vị: ${varData.variantExamCodes.join(", ")}`;
-            }
+            variantsCreated = varRes.ok && varData.success === true;
           } catch (errVar) {
-            console.warn("Lỗi sinh biến thể:", errVar);
+            variantsCreated = false;
           }
         }
 
-        alert(`Đã tạo đề thi mới với ${data.questionCount} câu.${variantMsg}\nĐề đang đóng. Hãy mở phòng trong mục Đề thi để cấp mã OTP cho sinh viên.`);
+        if (autoVariants && !variantsCreated) {
+          showFloatingToast('Đã tạo đề nhưng chưa xác nhận được các mã hoán vị. Kiểm tra đề trước khi mở phòng.', 'danger');
+        } else {
+          showFloatingToast(variantsCreated ? 'Đã tạo đề và các mã hoán vị.' : 'Đã tạo đề thi. Phòng đang đóng.', 'success');
+        }
         closePackageExamModal();
         document.getElementById('aiResultCard').classList.add('hidden');
         await loadExams();
         switchTab('exams');
       } catch (err) {
-        alert("Lỗi: " + err.message);
+        showFloatingToast('Chưa xác nhận được việc tạo đề. Kiểm tra danh sách đề trước khi thử lại.', 'danger');
       } finally {
         btn.disabled = false;
         btn.textContent = "Xác nhận tạo đề";
@@ -791,7 +900,7 @@ else bindMonitoringPolicyFields();
     function removeCqOptionRow(btn) {
       const container = document.getElementById('cqOptionsList');
       if (container.children.length <= 2) {
-        alert("Câu hỏi trắc nghiệm cần tối thiểu 2 phương án lựa chọn.");
+        showFloatingToast('Câu hỏi trắc nghiệm cần ít nhất hai phương án.', 'danger');
         return;
       }
       btn.closest('div').remove();
@@ -915,7 +1024,7 @@ else bindMonitoringPolicyFields();
       try {
         studioValidateQuestion(qObj, editingQuestionIdx === null ? tempGeneratedQuestions.length + 1 : editingQuestionIdx + 1);
       } catch (err) {
-        alert(err.message);
+        showFloatingToast(err.message, 'danger');
         return;
       }
 
@@ -923,7 +1032,7 @@ else bindMonitoringPolicyFields();
         const subId = parseInt(document.getElementById('examSubjectSelect').value);
         const clsVal = document.getElementById('examClassSelect').value;
         if (!subId || !clsVal) {
-          alert('Chọn học phần và lớp học phần trước khi lưu vào ngân hàng.');
+          showFloatingToast('Chọn học phần và lớp học phần trước khi lưu vào ngân hàng.', 'danger');
           return;
         }
         try {
@@ -938,9 +1047,9 @@ else bindMonitoringPolicyFields();
           qObj.bankId = data.questionId;
           qObj.bankClassId = Number(clsVal);
           if (typeof loadGroupedQuestionBank === 'function') loadGroupedQuestionBank();
-          alert('Đã lưu câu hỏi vào ngân hàng.');
+          showFloatingToast('Đã lưu câu hỏi vào ngân hàng.', 'success');
         } catch (err) {
-          alert('Không lưu được câu hỏi: ' + err.message);
+          showFloatingToast('Không lưu được câu hỏi. Kiểm tra nội dung và lớp đã chọn.', 'danger');
           return;
         }
       }
@@ -957,7 +1066,7 @@ else bindMonitoringPolicyFields();
 
     function previewStudioExam() {
       if (!tempGeneratedQuestions || tempGeneratedQuestions.length === 0) {
-        alert("Vui lòng thêm ít nhất một câu hỏi vào đề trước khi xem thử.");
+        showFloatingToast('Thêm ít nhất một câu hỏi trước khi xem thử.', 'danger');
         return;
       }
       document.getElementById('studioPreviewDialog')?.remove();
@@ -993,7 +1102,7 @@ else bindMonitoringPolicyFields();
 
     async function publishStudioExamNow() {
       if (!tempGeneratedQuestions.length || tempGeneratedQuestions.length > 100) {
-        alert('Bài đánh giá cần từ 1 đến 100 câu hỏi.');
+        showFloatingToast('Bài đánh giá cần từ 1 đến 100 câu hỏi.', 'danger');
         return;
       }
 
@@ -1003,7 +1112,7 @@ else bindMonitoringPolicyFields();
       const category = document.getElementById('studioAssessmentCategory').value;
       if (!subjectId || !courseClassId || !title ||
           !currentClassesList.some(c => Number(c.id) === courseClassId && Number(c.subjectId) === subjectId)) {
-        alert('Chọn đúng học phần, lớp học phần và nhập tiêu đề bài đánh giá.');
+        showFloatingToast('Chọn học phần, lớp học phần và nhập tiêu đề bài đánh giá.', 'danger');
         return;
       }
       let questionIds = [];
@@ -1030,7 +1139,7 @@ else bindMonitoringPolicyFields();
         if (new Set(questionIds).size !== questionIds.length)
           throw new Error('Có câu hỏi ngân hàng được chọn trùng lặp.');
       } catch (err) {
-        alert(err.message);
+        showFloatingToast(err.message, 'danger');
         if (Number.isInteger(err.stagedQuestionIndex)) {
           studioSyncQuestionStatus(err.stagedQuestionIndex);
           studioInvalidQuestionField(err.stagedQuestionIndex)?.focus();
@@ -1047,7 +1156,7 @@ else bindMonitoringPolicyFields();
         const passThreshold = Number(passThresholdField.value);
         if (!deadlineValue || !Number.isFinite(deadline.getTime()) || deadline.getTime() <= Date.now() ||
             !passThresholdField.value || !Number.isFinite(passThreshold) || passThreshold < 0 || passThreshold > 100) {
-          alert('Nhập hạn nộp trong tương lai và ngưỡng đạt từ 0 đến 100%.');
+          showFloatingToast('Nhập hạn nộp trong tương lai và ngưỡng đạt từ 0 đến 100%.', 'danger');
           return;
         }
         url = `/api/lecturer/classes/${courseClassId}/home-assignments`;
@@ -1058,13 +1167,14 @@ else bindMonitoringPolicyFields();
         const durationField = document.getElementById('examDuration');
         const durationMinutes = Number(durationField.value);
         if (!durationField.value || !Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 180) {
-          alert('Thời lượng kiểm tra cần từ 5 đến 180 phút.');
+          showFloatingToast('Thời lượng kiểm tra cần từ 5 đến 180 phút.', 'danger');
           return;
         }
-        request = { ...request, durationMinutes,
-          accessCode: document.getElementById('examAccessCode').value.trim(),
-          examMode: document.getElementById('examExecutionMode').value,
-          ...readMonitoringPolicy(document.getElementById('examExecutionMode').value, 'studioMonitoring'),
+        const examMode = document.getElementById('examExecutionMode').value;
+        const monitoringPolicy = readMonitoringPolicy(examMode, 'studioMonitoring');
+        if (!monitoringPolicy) return;
+        request = { ...request, durationMinutes, examMode,
+          ...monitoringPolicy,
           isFinalExam: category === 'final_exam' };
       }
 
@@ -1082,9 +1192,7 @@ else bindMonitoringPolicyFields();
         if (!res.ok || !data.success) throw new Error(data.message || `HTTP ${res.status}`);
         tempGeneratedQuestions = [];
         renderGeneratedQuestions(tempGeneratedQuestions);
-        alert(category === 'home'
-          ? `Đã giao bài tập "${title}" với ${questionIds.length + newQuestions.length} câu hỏi.`
-          : `Đã phát hành bài kiểm tra "${title}" với ${questionIds.length + newQuestions.length} câu hỏi.`);
+        showFloatingToast(category === 'home' ? 'Đã giao bài tập.' : 'Đã tạo bài kiểm tra.', 'success');
         if (category === 'home') {
           if (typeof loadSchedule === 'function') await loadSchedule();
           switchTab('schedule');
@@ -1093,7 +1201,7 @@ else bindMonitoringPolicyFields();
           switchTab('exams');
         }
       } catch (err) {
-        alert('Không tạo được bài đánh giá: ' + err.message);
+        showFloatingToast('Không xác nhận được việc tạo bài đánh giá. Kiểm tra danh sách trước khi thử lại.', 'danger');
       } finally {
         btn.disabled = false;
         onAssessmentCategoryChanged(category);
@@ -1111,7 +1219,7 @@ else bindMonitoringPolicyFields();
       const subjectId = Number(document.getElementById('examSubjectSelect').value);
       const classId = Number(document.getElementById('examClassSelect').value);
       if (!subjectId || !classId) {
-        alert('Chọn học phần và lớp học phần trước khi lấy câu hỏi.');
+        showFloatingToast('Chọn học phần và lớp học phần trước khi lấy câu hỏi.', 'danger');
         return;
       }
       const picker = document.getElementById('studioBankPicker');

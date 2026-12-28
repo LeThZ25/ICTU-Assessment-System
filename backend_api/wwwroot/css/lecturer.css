@@ -1016,3 +1016,201 @@ dialog::backdrop {
 #loginGateOverlay[hidden] {
   display: none !important;
 }
+
+#examToastRegion {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  z-index: 10000;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+
+#examToastRegion > div {
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: white;
+  border-radius: 10px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 16px #12345024;
+  font-size: 14px;
+}
+
+#examToastRegion button {
+  pointer-events: auto;
+  color: var(--ictu-blue, #0056a6);
+  min-height: 28px;
+  min-width: 28px;
+}
+
+
+#openExams {
+  padding: 10px 14px;
+  background: #f1f7ff;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid #0056a6;
+  border-radius: 10px;
+  color: #17375b;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.open-exams-heading, #openExamRows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+#openExamsTitle { font-weight: 700; color: #004686; }
+#openExamRows { list-style: none; margin: 0; padding: 0; }
+#openExamRows li { border-top: 1px solid #d6e6fa; padding-top: 8px; margin-top: 8px; }
+#openExamRows li > div { flex: 1 1 260px; }
+#openExamRows strong { display: block; }
+#openExamRows [data-otp-secret] b { font-size: 18px; letter-spacing: .1em; }
+#toggleOpenExams[hidden] { display: none; }
+
+.exam-policy-grid:not(.hidden) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px 16px;
+}
+.exam-policy-grid > p { grid-column: 1 / -1; }
+.exam-policy-grid :is(select, fieldset, input) { min-width: 0; max-width: 100%; }
+@media (max-width: 639px) {
+  .exam-policy-grid:not(.hidden) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Lecturer Monitoring controls use local CSS, including when Tailwind is unavailable. */
+.exam-policy-grid > .monitoring-policy {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  margin: 6px 0 0;
+  padding: 14px 16px 16px;
+  border: 1px solid #cfdeed;
+  border-radius: 10px;
+  background: #f5f9fd;
+  color: #263d57;
+}
+.monitoring-policy[hidden],
+.monitoring-policy [hidden] { display: none !important; }
+.monitoring-policy legend {
+  padding: 0 6px;
+  margin-inline-start: -6px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #143b65;
+}
+.monitoring-policy-intro, .monitoring-policy-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.monitoring-policy-intro { justify-content: space-between; }
+.monitoring-policy-intro p { margin: 0; max-width: 68ch; }
+.monitoring-policy-state {
+  padding: 4px 9px;
+  border: 1px solid #cbddef;
+  border-radius: 999px;
+  background: #edf5fc;
+  color: #164f84;
+  font-weight: 600;
+  font-size: .82rem;
+}
+.monitoring-policy-presets { margin-top: 12px; }
+.monitoring-policy-presets > span { font-weight: 600; }
+.monitoring-policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 12px;
+}
+.monitoring-policy-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #cddfeb;
+  border-radius: 8px;
+  background: #fff;
+}
+.monitoring-policy-blocked { border-color: #e4d8cf; }
+.monitoring-policy-card label, .monitoring-policy-advanced label { display: block; font-weight: 600; }
+.monitoring-policy-card p, .monitoring-policy-note, .monitoring-policy-advanced p {
+  margin: 4px 0 9px;
+  font-size: .86rem;
+  line-height: 1.4;
+}
+.monitoring-policy-picker { display: flex; align-items: stretch; gap: 8px; }
+.monitoring-policy-picker select { flex: 1 1 auto; width: min(100%, 14rem); }
+.monitoring-policy-picker button { flex: 0 0 auto; }
+.monitoring-policy button, .monitoring-policy select, .monitoring-policy summary { min-height: 36px; }
+.monitoring-policy-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+}
+.monitoring-policy-apps li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-inline: 9px 2px;
+  border: 1px solid #d1e2f3;
+  border-radius: 20px;
+  color: #174771;
+  background: #edf5ff;
+  overflow-wrap: anywhere;
+}
+.monitoring-policy-blocked li { color: #6f3b12; background: #fff4e9; border-color: #e8cfba; }
+.monitoring-policy-apps button {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  border-radius: 50%;
+}
+.monitoring-policy-apps button:hover { background: #dbe8f5; }
+.monitoring-policy :is(button, select, summary, textarea):focus-visible { outline: 2px solid #0055a5; outline-offset: 2px; }
+.monitoring-policy-message { margin: 5px 0; font-size: .88rem; color: #174771; }
+.monitoring-policy-message:empty { margin: 0; }
+.monitoring-policy-message.is-error { color: #912d24; font-weight: 600; }
+.monitoring-policy-advanced {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid #d7e4f0;
+}
+.monitoring-policy-advanced summary { padding: 7px 0; cursor: pointer; color: #164f84; font-weight: 600; }
+.monitoring-policy-advanced textarea { display: block; width: 100%; margin: 5px 0 9px; }
+.monitoring-policy-advanced label.monitoring-policy-remind { display: flex; align-items: start; gap: 8px; padding: 6px 0; font-weight: 500; }
+.monitoring-policy-remind input { flex: 0 0 auto; margin-top: .2em; }
+@media (pointer: coarse), (max-width: 639px) {
+  .monitoring-policy button, .monitoring-policy select, .monitoring-policy summary { min-height: 44px; }
+  .monitoring-policy-apps button { min-width: 44px; }
+}
+
+/* Keep the Matrix form's actions reachable when its app policy expands. */
+#packageExamModal > div {
+  max-inline-size: min(760px, 100%);
+  max-block-size: calc(100vh - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  min-inline-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 639px) {
+  #packageExamModal { padding: .5rem; }
+  #packageExamModal > div {
+    padding: 1rem;
+    max-block-size: calc(100vh - 1rem);
+    max-block-size: calc(100dvh - 1rem);
+  }
+}
