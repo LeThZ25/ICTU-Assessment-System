@@ -23,10 +23,31 @@
     }
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+  <link rel="stylesheet" href="/css/staff/tokens.css?v=1">
   <link rel="stylesheet" href="/css/lecturer.css?v=monitoring-picker-1">
   <link rel="stylesheet" href="/css/staff.css?v=academic2">
   <link rel="stylesheet" href="/css/lecturer-workspace.css?v=2">
-  <link rel="stylesheet" href="/css/academic.css?v=3.3">
+<link rel="stylesheet" href="/css/academic.css?v=3.3">
+<link rel="stylesheet" href="/css/workspace-p1.css?v=1">
+  <link rel="stylesheet" href="/css/staff/pages/login.css?v=1">
+  <link rel="stylesheet" href="/css/staff/base.css?v=1">
+  <link rel="stylesheet" href="/css/staff/shell.css?v=56p">
+  <link rel="stylesheet" href="/css/staff/lecturer-tour.css?v=2">
+  <link rel="stylesheet" href="/css/staff/pages/exams.css">
+  <link rel="stylesheet" href="/css/staff/pages/monitoring.css">
+  <link rel="stylesheet" href="/css/staff/pages/reports.css?v=56">
+  <link rel="stylesheet" href="/css/staff/pages/settings-help.css">
+  <link rel="stylesheet" href="/css/operations-p2.css?v=1">
+  <link rel="stylesheet" href="/css/staff/pages/bank.css">
+  <link rel="stylesheet" href="/css/authoring-p2.css?v=1">
+  <link rel="stylesheet" href="/css/staff-system.css?v=1">
+  <link rel="stylesheet" href="/css/staff/pages/dashboard.css?v=1">
+  <link rel="stylesheet" href="/css/staff/pages/classes.css?v=1">
+  <link rel="stylesheet" href="/css/staff/pages/progress.css?v=55">
+  <link rel="stylesheet" href="/css/staff/pages/studio.css?v=56">
+  <link rel="stylesheet" href="/css/staff/pages/materials.css?v=56">
+  <link rel="stylesheet" href="/css/staff/charts.css?v=1">
+  <link rel="stylesheet" href="/css/staff/motion.css?v=1">
 </head>
 <body class="lecturer-portal min-h-screen flex">
   <!-- ============================================================== -->
@@ -94,7 +115,8 @@
     <div class="academic-entry">
     <header class="academic-brand">
       <div><img src="/images/ictu_logo.png" alt="" width="56" height="56">ICTU · LCMS</div>
-      <div class="academic-brand-copy"><strong>Cổng giảng viên</strong><p>Không gian làm việc dành cho giảng viên ICTU.</p></div>
+      <div class="academic-brand-copy"><strong>Không gian giảng dạy ICTU</strong><p>Học liệu, lớp học và đánh giá.</p></div>
+      <img class="login-blueprint" src="/images/ictu-login-blueprint.webp" alt="" width="1000" height="750">
       <ul class="academic-brand-scope" aria-label="Tác vụ giảng viên">
         <li><svg class="brand-task-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-book-open"></use></svg>Học phần và học liệu</li>
         <li><svg class="brand-task-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-clipboard-list"></use></svg>Đề thi và giám sát ca thi</li>
@@ -182,6 +204,9 @@
           <h2 class="text-xs font-bold tracking-wide uppercase text-white truncate">ICTU · LCMS</h2>
           <p class="text-[11px] text-slate-300 truncate">Phân hệ Giảng viên</p>
         </div>
+        <button type="button" id="compactMenu" aria-controls="mainSidebar" aria-expanded="true" aria-label="Thu gọn menu" title="Thu gọn menu">
+          <svg class="ui-icon" aria-hidden="true"><use href="#ic-chevron-left"></use></svg>
+        </button>
         <button id="sidebarClose" type="button" class="sidebar-close" aria-label="Đóng điều hướng">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
         </button>
@@ -224,7 +249,7 @@
 
       <!-- Group 2: Classes & Courseware -->
       <div class="nav-group" data-workspace-menu="classes">
-        <span class="nav-group-label">Lớp học &amp; Tài liệu</span>
+        <span class="nav-group-label">Lớp &amp; học liệu</span>
         <button type="button" data-group="classes" onclick="switchTab('classes')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-users"></use></svg>
           <span class="truncate">Lớp học phần</span>
@@ -232,13 +257,13 @@
         </button>
         <button type="button" data-group="classes" onclick="switchTab('documents')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-book-open"></use></svg>
-          <span class="truncate">Đề cương &amp; Bài giảng</span>
+          <span class="truncate">Học liệu &amp; Bài giảng</span>
         </button>
       </div>
 
       <!-- Group 3: Assessments & Question Bank -->
       <div class="nav-group" data-workspace-menu="assessments">
-        <span class="nav-group-label">Đề thi &amp; Ngân hàng</span>
+        <span class="nav-group-label">Soạn &amp; giao bài</span>
         <button type="button" data-group="assessments" onclick="switchTab('exam-creator')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-edit"></use></svg>
           <span class="truncate">Soạn bài đánh giá</span>
@@ -255,7 +280,7 @@
 
       <!-- Group 4: Live Proctoring & Grading -->
       <div class="nav-group" data-workspace-menu="monitoring">
-        <span class="nav-group-label">Giám sát &amp; Chấm bài</span>
+        <span class="nav-group-label">Điều hành ca thi</span>
         <button type="button" data-group="monitoring" onclick="switchTab('monitoring')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-shield-check"></use></svg>
           <span class="truncate">Giám sát phòng thi</span>
@@ -265,10 +290,10 @@
 
       <!-- Group 5: Reports & System -->
       <div class="nav-group" data-workspace-menu="reports">
-        <span class="nav-group-label">Báo cáo &amp; Hệ thống</span>
+        <span class="nav-group-label">Kết quả &amp; hệ thống</span>
         <button type="button" data-group="reports" onclick="switchTab('reports')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-bar-chart"></use></svg>
-          <span class="truncate">Báo cáo &amp; Phúc khảo</span>
+          <span class="truncate">Chấm bài &amp; kết quả</span>
         </button>
         <button type="button" data-group="reports" onclick="switchTab('settings')" class="side-nav-btn">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-sliders"></use></svg>
@@ -282,11 +307,8 @@
     </nav>
 
     <div class="sidebar-footer flex-shrink-0">
-      <button type="button" onclick="syncFromPortal()" class="ui-btn-sm w-full bg-white/10 hover:bg-white/15 text-slate-100 border border-white/10">
-        <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-refresh"></use></svg>
-        <span>Đồng bộ Cổng đào tạo</span>
-      </button>
-      <button type="button" onclick="openQuickExamPreview()" class="ui-btn-sm w-full bg-[#0055A5] hover:bg-[#004488] text-white border border-sky-400/20">
+
+      <button type="button" onclick="openQuickExamPreview()" aria-label="Xem thử đề thi" title="Xem thử đề thi" class="ui-btn-sm w-full bg-[#0055A5] hover:bg-[#004488] text-white border border-sky-400/20">
         <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-play"></use></svg>
         <span>Xem thử đề thi</span>
       </button>
@@ -313,13 +335,18 @@
         </div>
       </div>
 
+      <div id="featureAnchor">
+        <button type="button" id="featureSearch" aria-label="Tìm chức năng" aria-expanded="false" aria-controls="featureDialog" aria-keyshortcuts="Control+k Meta+k"><svg class="ui-icon" aria-hidden="true"><use href="#ic-search"></use></svg></button>
+        <div id="featureField"><svg class="ui-icon" aria-hidden="true"><use href="#ic-search"></use></svg><input type="text" id="featureQuery" role="combobox" aria-label="Tìm chức năng" aria-autocomplete="list" aria-expanded="false" aria-controls="featureResults" placeholder="Tìm chức năng" aria-keyshortcuts="Control+k Meta+k" autocomplete="off"><kbd aria-hidden="true">Ctrl K</kbd></div>
+        <div id="featureDialog" hidden><p role="status" id="featureStatus"></p><div role="listbox" id="featureResults" aria-label="Chức năng"></div></div>
+      </div>
       <div class="portal-topbar-actions">
         <span class="portal-clock-pill font-mono tabular-nums" id="liveClock"></span>
 
         <div class="relative">
           <button type="button" onclick="toggleNotificationDropdown()" id="btnNotificationBell" aria-expanded="false" aria-controls="notificationDropdown" class="ui-btn-icon relative" aria-label="Thông báo khảo thí" title="Thông báo khảo thí &amp; Cảnh báo phòng thi">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-bell"></use></svg>
-            <span id="notifBadge" class="hidden absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">0</span>
+            <span id="notifBadge" class="hidden" aria-hidden="true">0</span>
           </button>
 
           <div id="notificationDropdown" class="hidden absolute right-0 mt-2 w-96 max-w-[92vw] bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden divide-y divide-slate-100">
@@ -360,6 +387,7 @@
     <div id="groupSubTabs" class="academic-subtabs" role="tablist" aria-label="Chức năng trong nhóm"></div>
 
     <!-- Main Content -->
+    <div class="lecturer-feedback"><div id="floatingToastContainer" role="region" aria-label="Thông báo thao tác"></div><div id="examToastRegion" role="status" aria-live="polite"></div></div>
     <main id="lecturerMain" tabindex="-1">
 
       <!-- ============================================================== -->
@@ -372,7 +400,8 @@
             <p class="dashboard-intro">Quản lý lớp học phần, ca thi và kết quả học tập.</p>
           </div>
           <div class="ui-toolbar">
-            <button type="button" onclick="switchTab('exam-creator')" class="ui-btn ui-btn-primary">
+            <button type="button" class="ui-btn ui-btn-secondary" onclick="switchTab('help')">Bắt đầu giảng dạy</button>
+            <button type="button" onclick="startNewAssessment()" class="ui-btn ui-btn-primary">
               <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
               <span>Soạn bài đánh giá</span>
             </button>
@@ -456,28 +485,30 @@
             </div>
           </div>
 
+          <div class="progress-overview">
           <!-- Home Assignments Grid -->
-          <div class="space-y-3">
+          <div class="progress-home-panel space-y-3">
             <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-2">
               <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-clipboard-list"></use></svg>
-              <span>1. Danh sách bài tập về nhà của lớp</span>
+              <span>Bài tập về nhà</span>
             </h3>
             <div id="homeAssignmentsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
               <p class="text-xs text-slate-500 py-4 text-center col-span-full">Đang tải danh sách bài tập về nhà...</p>
             </div>
           </div>
 
+          <section class="progress-summary"><h3>Điều kiện dự thi</h3><div id="eligibilitySummaryStats"></div></section>
+          </div>
           <!-- Exam Eligibility Table -->
-          <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="progress-eligibility space-y-3 pt-4 border-t border-slate-200">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-2">
                   <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-shield-check"></use></svg>
-                  <span>2. Bảng xét tư cách dự thi kết thúc học phần</span>
+                  <span>Xét tư cách dự thi</span>
                 </h3>
                 <p class="text-xs text-slate-500 mt-0.5">Quy chế: Sinh viên có tỷ lệ không đạt các bài về nhà đã hết hạn vượt quá 30% sẽ chuyển trạng thái Cấm thi (có hỗ trợ giảng viên xét duyệt ngoại lệ).</p>
               </div>
-              <div id="eligibilitySummaryStats" class="flex flex-wrap items-center gap-2 text-xs font-semibold"></div>
             </div>
 
             <div class="ui-table-wrap" role="region" tabindex="0" aria-label="Bảng tư cách dự thi sinh viên">
@@ -508,17 +539,13 @@
       <!-- TAB 3: LỚP HỌC PHẦN (COURSE CLASSES)                           -->
       <!-- ============================================================== -->
       <section id="tab-classes" class="tab-content hidden space-y-5">
-        <div class="ui-card">
-          <div class="ui-card-header">
+          <div class="class-workspace-heading">
             <div>
               <h2 class="ui-card-title">Lớp học phần phụ trách</h2>
               <p class="ui-card-subtitle">Quản lý thông tin lớp giảng dạy và danh sách sinh viên ghi danh trong học kỳ.</p>
             </div>
             <div class="ui-toolbar">
-              <button type="button" onclick="syncFromPortal()" class="ui-btn ui-btn-secondary">
-                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-refresh"></use></svg>
-                <span>Đồng bộ thời khóa biểu</span>
-              </button>
+              <button type="button" hidden id="sampleSync" onclick="syncFromPortal()" class="ui-btn ui-btn-secondary">Đồng bộ dữ liệu mẫu (chỉ phát triển)</button><span id="portalUnavailable">Chưa tích hợp Cổng đào tạo</span>
               <button type="button" onclick="openCreateClassModal()" class="ui-btn ui-btn-primary">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
                 <span>Thêm lớp học phần</span>
@@ -526,6 +553,16 @@
             </div>
           </div>
 
+        <div class="ui-card class-workspace-list">
+          <div class="class-list-heading"><h3>Danh sách lớp học phần</h3><span id="classListCount"></span></div>
+
+          <div class="class-list-filters"><div>
+          <label for="classWorkspaceSearch">Tìm lớp học phần</label>
+          <input id="classWorkspaceSearch" type="search" placeholder="Tên hoặc mã lớp" oninput="filterClassWorkspace(this.value)">
+          </div><div><label for="classWorkspaceSubject">Học phần</label>
+          <select id="classWorkspaceSubject" onchange="filterClassWorkspace(document.getElementById('classWorkspaceSearch').value)"><option value="">Tất cả học phần</option></select>
+          </div></div>
+          <div class="class-grid-head" aria-hidden="true"><span>Lớp học phần</span><span>Học kỳ</span><span>Sĩ số</span><span></span></div>
           <div id="classesListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <p class="text-xs text-slate-500 py-4 col-span-2">Đang tải danh sách lớp học phần...</p>
           </div>
@@ -533,6 +570,11 @@
 
         <!-- Class Student Roster -->
         <div id="classDetailsCard" class="hidden ui-card space-y-4">
+          <div class="class-context-bar">
+            <button type="button" onclick="closeClassDetails()" class="ui-btn ui-btn-secondary">← Danh sách lớp</button>
+            <label for="classContextSelect">Lớp đang xem</label>
+            <select id="classContextSelect" onchange="showClassDetail(Number(this.value))"></select>
+          </div>
           <div class="ui-card-header !mb-0">
             <div>
               <div class="flex flex-wrap items-center gap-2">
@@ -576,9 +618,9 @@
       <!-- ============================================================== -->
       <!-- TAB 4: SOẠN BÀI ĐÁNH GIÁ (EXAM & HOMEWORK STUDIO)              -->
       <!-- ============================================================== -->
-      <section id="tab-exam-creator" class="tab-content hidden space-y-5">
+      <section id="tab-exam-creator" class="tab-content hidden">
         <!-- Step 1: Assessment Configuration -->
-        <div class="ui-card studio-config space-y-4">
+        <details id="studioConfigPanel" open class="ui-card studio-config space-y-4"><summary>Thiết lập bài đánh giá</summary>
           <div class="ui-card-header !mb-0">
             <div>
               <h2 class="ui-card-title">Thiết lập bài đánh giá</h2>
@@ -605,21 +647,21 @@
           <form id="createExamForm" onsubmit="handleCreateExam(event)" class="space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
-                <label for="examSubjectSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">1. Học phần</label>
+                <label for="examSubjectSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">Học phần</label>
                 <select id="examSubjectSelect" onchange="onStudioSubjectChanged(this.value)" class="w-full font-medium">
                   <option value="">-- Chọn học phần --</option>
                 </select>
               </div>
 
               <div>
-                <label for="examClassSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">2. Lớp học phần áp dụng</label>
+                <label for="examClassSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">Lớp học phần áp dụng</label>
                 <select id="examClassSelect" onchange="onStudioClassChanged(this.value)" class="w-full">
                   <option value="">-- Chọn lớp học phần --</option>
                 </select>
               </div>
 
               <div>
-                <label for="studioAssessmentCategory" class="block text-xs font-semibold text-slate-700 mb-1.5">3. Hình thức đánh giá</label>
+                <label for="studioAssessmentCategory" class="block text-xs font-semibold text-slate-700 mb-1.5">Hình thức đánh giá</label>
                 <select id="studioAssessmentCategory" onchange="onAssessmentCategoryChanged(this.value)" class="w-full font-semibold text-ictu">
                   <option value="in_class">Kiểm tra trên lớp (Có giám sát)</option>
                   <option value="home">Bài tập về nhà (Tự học tuần)</option>
@@ -628,7 +670,7 @@
               </div>
 
               <div>
-                <label for="examTitle" class="block text-xs font-semibold text-slate-700 mb-1.5">4. Tiêu đề bài đánh giá</label>
+                <label for="examTitle" class="block text-xs font-semibold text-slate-700 mb-1.5">Tiêu đề bài đánh giá</label>
                 <input type="text" id="examTitle" placeholder="Ví dụ: Kiểm tra giữa kỳ — Cơ sở dữ liệu" required class="w-full font-medium">
               </div>
             </div>
@@ -726,7 +768,7 @@
               </div>
             </div>
           </form>
-        </div>
+        </details>
 
         <!-- Step 2: Question Workspace -->
         <div class="ui-card studio-editor space-y-5">
@@ -738,38 +780,39 @@
             <div class="ui-toolbar">
               <button type="button" onclick="openStudioCustomQuestionModal()" class="ui-btn ui-btn-primary">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
-                <span>Soạn câu hỏi mới</span>
+                <span>Soạn mới</span>
               </button>
               <button type="button" onclick="openStudioBankModal()" id="btnOpenStudioBank" aria-controls="studioBankPicker" aria-expanded="false" class="ui-btn ui-btn-secondary">
                 <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-layers"></use></svg>
-                <span>Chọn từ ngân hàng</span>
+                <span>Ngân hàng</span>
               </button>
               <button type="button" onclick="toggleStudioMatrixDrawer()" id="btnToggleMatrix" aria-controls="studioMatrixDrawer" aria-expanded="false" class="ui-btn ui-btn-blue-soft">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-sparkles"></use></svg>
-                <span>Tạo nháp theo ma trận CLO</span>
+                <span>Ma trận CLO</span>
               </button>
             </div>
           </div>
 
           <!-- Collapsible CLO Matrix Assistant -->
-          <div id="studioMatrixDrawer" role="region" aria-label="Cấu hình ma trận câu hỏi AI" class="hidden p-5 bg-slate-50 rounded-lg border border-slate-300 space-y-4">
+          <div id="studioMatrixDrawer" role="region" aria-label="Cấu hình ma trận câu hỏi AI" class="hidden">
             <div class="flex items-center justify-between pb-3 border-b border-slate-200">
               <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
                 <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-sparkles"></use></svg>
-                <span>Hỗ trợ sinh bản nháp câu hỏi theo Ma trận CLO &amp; Thang Bloom</span>
+                <span>Ma trận CLO &amp; thang Bloom</span>
               </h4>
               <button type="button" onclick="toggleStudioMatrixDrawer()" aria-label="Đóng ma trận AI" class="ui-btn-icon !w-7 !h-7">
                 <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
               </button>
             </div>
 
+            <p class="studio-ai-note">AI chỉ tạo bản nháp. Cần kiểm duyệt câu hỏi, đáp án và barem.</p>
             <form id="aiMatrixForm" onsubmit="handleGenerateQuestions(event)" class="space-y-4">
               <input type="hidden" id="matrixSubjectSelect" value="">
               <input type="hidden" id="matrixClassSelect" value="">
 
               <div class="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1.5 mb-3">
                 <span class="font-bold text-slate-700">Tài liệu tham khảo cho AI (không bắt buộc)</span>
-                <p class="text-[11px] text-slate-500">Chọn tài liệu để câu hỏi bám nội dung tài liệu. Không chọn: AI sinh câu hỏi từ tên học phần và chủ đề trọng tâm.</p>
+                <p class="text-[11px] text-slate-500">Nếu không chọn tài liệu, AI dựa vào tên học phần và chủ đề.</p>
                 <div id="matrixDocBox" class="flex flex-wrap gap-3 text-slate-700"></div>
                 <p id="matrixSourceNote" class="text-xs mt-1"></p>
               </div>
@@ -791,16 +834,16 @@
               <div class="bg-white p-4 rounded-lg border border-slate-200 space-y-3">
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label for="matrixNumMcq" class="block text-xs font-semibold text-slate-700 mb-1">Số câu Trắc nghiệm (A–D)</label>
+                    <label for="matrixNumMcq" class="block text-xs font-semibold text-slate-700 mb-1">Trắc nghiệm</label>
                     <input type="number" id="matrixNumMcq" value="2" min="0" max="30" class="w-full font-semibold">
                   </div>
                   <div>
-                    <label for="matrixNumEssay" class="block text-xs font-semibold text-slate-700 mb-1">Số câu Tự luận (kèm Barem)</label>
+                    <label for="matrixNumEssay" class="block text-xs font-semibold text-slate-700 mb-1">Tự luận</label>
                     <input type="number" id="matrixNumEssay" value="1" min="0" max="10" class="w-full font-semibold">
                     <p class="mt-1 text-xs text-slate-500">Mỗi câu có đáp án và rubric riêng theo thang 10 điểm; cần giảng viên kiểm duyệt.</p>
                   </div>
                   <div>
-                    <label for="matrixNumCode" class="block text-xs font-semibold text-slate-700 mb-1">Số câu Lập trình / SQL</label>
+                    <label for="matrixNumCode" class="block text-xs font-semibold text-slate-700 mb-1">Lập trình / SQL</label>
                     <input type="number" id="matrixNumCode" value="1" min="0" max="5" class="w-full font-semibold">
                   </div>
                 </div>
@@ -934,6 +977,12 @@
             </div>
           </div>
 
+          <search class="bank-filters" aria-label="Lọc ngân hàng câu hỏi">
+            <label>Tìm câu hỏi<input id="bankTextFilter" type="search" oninput="filterQuestionBank()" placeholder="Nội dung câu hỏi"></label>
+            <label>Học phần<select id="bankSubjectFilter" onchange="filterQuestionBank()"><option value="">Tất cả học phần</option></select></label>
+            <label>Loại câu<select id="bankTypeFilter" onchange="filterQuestionBank()"><option value="">Tất cả loại</option><option value="mcq">Trắc nghiệm</option><option value="essay">Tự luận</option><option value="code">Lập trình</option></select></label>
+          <p id="bankFilterStatus" role="status"></p>
+          </search>
           <div id="groupedQuestionBankContainer" class="space-y-5">
             <p class="text-xs text-slate-500 py-4">Đang tải ngân hàng câu hỏi...</p>
           </div>
@@ -951,7 +1000,7 @@
               <p class="ui-card-subtitle">Hạn OTP chỉ áp dụng khi vào phòng. Thời gian làm bài tính riêng.</p>
             </div>
             <div class="ui-toolbar">
-              <button type="button" onclick="switchTab('exam-creator')" class="ui-btn ui-btn-primary">
+              <button type="button" onclick="startNewAssessment()" class="ui-btn ui-btn-primary">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-plus"></use></svg>
                 <span>Tạo bài đánh giá mới</span>
               </button>
@@ -1001,65 +1050,42 @@
       <!-- ============================================================== -->
       <!-- TAB 7: GIÁM SÁT PHÒNG THI & CHẤM BÀI LẬP TRÌNH                 -->
       <!-- ============================================================== -->
-      <section id="tab-monitoring" class="tab-content hidden space-y-5">
-        <!-- Connection Status Header -->
-        <div class="ui-card !py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <span class="w-9 h-9 rounded-lg bg-blue-50 text-ictu grid place-items-center shrink-0">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-shield-check"></use></svg>
-            </span>
-            <div>
-              <h2 class="ui-card-title">Giám sát trực tiếp</h2>
-              <p class="ui-card-subtitle">Chọn ca thi hoặc phòng thực hành để điều khiển đúng phiên.</p>
-            </div>
-          </div>
-          <div class="ui-toolbar">
-            <span id="monitorConnectionStatus" role="status" aria-live="polite" class="text-xs px-2.5 py-1.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-md font-medium">
+      <section id="tab-monitoring" class="tab-content hidden">
+        <div class="monitor-heading">
+          <h2>Giám sát ca thi</h2>
+          <div class="monitor-connection">
+            <span id="monitorConnectionStatus" role="status" aria-live="polite" aria-atomic="true" class="text-xs px-2.5 py-1.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-md font-medium">
               Đang kết nối giám sát…
             </span>
-            <button type="button" onclick="clearViolationLogs()" class="ui-btn-sm ui-btn-secondary">Xóa nhật ký phiên</button>
+            <button type="button" id="monitorRetryButton" onclick="initSignalR()" class="ui-btn ui-btn-secondary" aria-describedby="monitorConnectionStatus">Thử lại</button>
           </div>
         </div>
-
-        <!-- Two Clean, Separated Control Toolbars (Zero colliding selects/buttons) -->
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <div class="ui-card !p-4 space-y-2.5">
-            <h3>Trắc nghiệm và tự luận</h3>
-            <div class="flex flex-wrap items-center gap-2">
+        <div class="monitor-live">
+          <section class="monitor-controls">
+            <div class="monitor-title"><h3>Điều khiển ca thi</h3><span id="monitorRoomBadge" hidden></span></div>
+            <div class="monitor-picker">
+              <span aria-hidden="true">Chọn ca thi</span>
               <select id="monitorExamSelect" onchange="syncExamDependentControls()" aria-label="Chọn ca thi để điều khiển" class="flex-1 min-w-[200px]">
                 <option value="">-- Chọn ca thi --</option>
               </select>
+            </div>
+            <div class="monitor-extend" role="group" aria-label="Gia hạn ca thi">
+              <span>Gia hạn ca thi</span>
               <button type="button" data-requires-exam onclick="extendExamTime(document.getElementById('monitorExamSelect').value, 5)" disabled class="ui-btn ui-btn-secondary">+5 phút</button>
               <button type="button" data-requires-exam onclick="extendExamTime(document.getElementById('monitorExamSelect').value, 10)" disabled class="ui-btn ui-btn-secondary">+10 phút</button>
-              <button type="button" data-requires-exam onclick="toggleExamActive(document.getElementById('monitorExamSelect').value)" disabled class="ui-btn ui-btn-amber-soft">
+            </div>
+            <button type="button" id="monitorToggle" data-requires-exam onclick="toggleExamActive(document.getElementById('monitorExamSelect').value)" disabled class="ui-btn ui-btn-amber-soft">
                 <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-lock"></use></svg>
-                <span>Khóa / Mở phòng</span>
+                <span aria-live="polite">Chọn ca thi</span>
               </button>
-            </div>
-          </div>
-
-          <div class="ui-card !p-4 space-y-2.5">
-            <h3>Phòng thực hành lập trình</h3>
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="monitorRoomSessionSelect" onchange="loadLcmsCodeSubmissions()" aria-label="Chọn ca thi LCMS" class="flex-1 min-w-[200px]">
-                <option value="">-- Chọn ca thi LCMS --</option>
-              </select>
-              <button type="button" id="lcmsReissueRoomOtpButton" onclick="reissueLcmsRoomOtp()" disabled class="ui-btn ui-btn-blue-soft">Cấp lại OTP</button>
-              <button type="button" id="lcmsCloseRoomButton" disabled aria-describedby="lcmsRoomState" onclick="forceCloseEntireRoom()" class="ui-btn ui-btn-danger">Đóng ca thi LCMS</button>
-            </div>
-            <p id="lcmsRoomState" role="status">Chọn phòng thực hành để quản lý ca thi.</p>
-          </div>
-        </div>
-
-        <!-- Violations Log & Active Examinees -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div class="lg:col-span-2 ui-card space-y-3">
-            <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700 flex items-center gap-2">
-              <svg class="ui-icon text-rose-600" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-shield-alert"></use></svg>
-              <span>Nhật ký cảnh báo quy chế thi</span>
-            </h3>
-            <div class="ui-table-wrap max-h-[420px] overflow-y-auto">
-              <table>
+            <button type="button" data-requires-exam disabled class="ui-btn ui-btn-secondary" onclick="openExamReport(document.getElementById('monitorExamSelect').value)">Chấm bài &amp; kết quả ca này</button>
+          </section>
+          <section class="monitor-alerts">
+            <h3><span class="monitor-log-title">Nhật ký cảnh báo</span> <span id="monitorAlertCount">0</span></h3>
+            <p id="monitorLogScope">Từ khi mở trang · Có thể gồm nhiều ca</p>
+            <p id="emptyViolationRow">Chưa ghi nhận cảnh báo trong phiên theo dõi này. Dữ liệu có thể chưa đầy đủ khi giám sát chưa kết nối.</p>
+            <div id="monitorViolationScroll" class="hidden" tabindex="0" role="region" aria-label="Cảnh báo đã nhận trong phiên theo dõi" aria-describedby="monitorLogScope">
+              <table role="table">
                 <thead>
                   <tr>
                     <th scope="col">Thời gian</th>
@@ -1069,28 +1095,35 @@
                     <th scope="col">Mức độ</th>
                   </tr>
                 </thead>
-                <tbody id="violationTableBody">
-                  <tr id="emptyViolationRow">
-                    <td colspan="5" class="py-8 text-center text-slate-400">Chưa ghi nhận cảnh báo trong phiên theo dõi hiện tại.</td>
-                  </tr>
-                </tbody>
+                <tbody role="rowgroup" id="violationTableBody"></tbody>
               </table>
             </div>
-          </div>
-
-          <div class="ui-card space-y-3">
-            <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700 flex items-center gap-2">
-              <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-users"></use></svg>
-              <span>Thí sinh đang kết nối</span>
-            </h3>
-            <div id="activeExamineesList" class="space-y-2 max-h-[420px] overflow-y-auto">
-              <p class="text-xs text-slate-400 py-6 text-center">Chưa có thí sinh kết nối trực tiếp.</p>
+            <div class="monitor-clear">
+              <button type="button" onclick="clearViolationLogs()" class="ui-btn-sm ui-btn-secondary" aria-describedby="monitorLogScope">Xóa trên màn hình</button>
+              <span>Lịch sử máy chủ được giữ lại.</span>
             </div>
-          </div>
+          </section>
+          <aside class="monitor-roster">
+            <h3>Thí sinh kết nối</h3>
+            <div id="activeExamineesList">Chưa xác nhận danh sách. Cảnh báo không phản ánh đầy đủ người kết nối.</div>
+          </aside>
         </div>
 
         <!-- LCMS Code Submissions Review -->
-        <div class="ui-card space-y-3">
+        <section class="monitor-lcms" aria-label="Phòng thực hành LCMS">
+          <div class="monitor-control ui-card space-y-2.5">
+            <h3>Phòng thực hành lập trình LCMS</h3>
+            <label for="monitorRoomSessionSelect">Ca LCMS cần điều khiển</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="monitorRoomSessionSelect" onchange="loadLcmsCodeSubmissions()" aria-label="Chọn ca thi LCMS" class="flex-1 min-w-[200px]">
+                <option value="">-- Chọn ca thi LCMS --</option>
+              </select>
+              <button type="button" id="lcmsReissueRoomOtpButton" onclick="reissueLcmsRoomOtp()" disabled class="ui-btn ui-btn-blue-soft">Cấp lại OTP</button>
+              <button type="button" id="lcmsCloseRoomButton" disabled aria-describedby="lcmsRoomState" onclick="forceCloseEntireRoom()" class="ui-btn ui-btn-danger">Đóng ca thi LCMS</button>
+            </div>
+            <p id="lcmsRoomState" role="status">Chọn phòng thực hành để quản lý ca thi.</p>
+          </div>
+        <div class="ui-card space-y-3 monitor-lcms-submissions">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-bold text-slate-900">Bài nộp lập trình trong ca LCMS</h3>
             <button type="button" onclick="loadLcmsRoomSessions()" class="ui-btn-sm ui-btn-secondary">
@@ -1104,6 +1137,7 @@
           </div>
           <div id="lcmsCodeSubmissionList" class="space-y-3 text-xs text-slate-500">Chọn ca thi LCMS để xem bài nộp.</div>
         </div>
+        </section>
       </section>
 
       <!-- ============================================================== -->
@@ -1126,8 +1160,12 @@
                 </select>
               </div>
               <div>
-                <label for="docFileInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Tệp tài liệu đính kèm</label>
-                <input type="file" id="docFileInput" accept=".pdf,.txt,.docx,.pptx" required class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-ictu hover:file:bg-blue-100 cursor-pointer border border-slate-300 rounded-lg p-1 bg-white">
+                <label for="docFileInput" class="materials-file-picker">
+                  <span>Chọn tệp tài liệu</span>
+                  <input type="file" id="docFileInput" accept=".pdf,.txt,.docx,.pptx" required aria-describedby="docFileName docFileHint">
+                </label>
+                <p id="docFileName">Chưa chọn tệp.</p>
+                <p id="docFileHint">PDF, DOCX, PPTX hoặc TXT. Chọn tệp rồi bấm Tải lên &amp; trích xuất.</p>
               </div>
               <div class="flex justify-end">
                 <button type="submit" id="btnUploadDoc" class="ui-btn ui-btn-primary">
@@ -1136,7 +1174,7 @@
                 </button>
               </div>
             </form>
-            <div id="uploadStatusBox" class="hidden p-3.5 rounded-lg text-xs"></div>
+            <div id="uploadStatusBox" role="status" aria-atomic="true" class="hidden p-3.5 rounded-lg text-xs"></div>
           </div>
 
           <!-- Uploaded Documents List -->
@@ -1159,7 +1197,7 @@
         <div class="ui-card space-y-4" aria-labelledby="lessonEditorHeading">
           <div class="ui-card-header !mb-0">
             <div>
-              <h2 id="lessonEditorHeading" class="ui-card-title">Biên soạn &amp; Xuất bản Bài giảng theo Phiên bản</h2>
+              <h2 id="lessonEditorHeading" class="ui-card-title">Biên soạn bài giảng</h2>
               <p class="ui-card-subtitle">Mỗi lần lưu tạo một phiên bản bất biến mới. Sinh viên trong lớp chỉ nhìn thấy phiên bản đã được giảng viên xuất bản.</p>
             </div>
             <button type="button" onclick="loadClassLessons()" class="ui-btn-sm ui-btn-secondary">
@@ -1175,7 +1213,7 @@
             </div>
             <div>
               <label for="lessonSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">Bài học</label>
-              <select id="lessonSelect" onchange="onLessonSelected()" class="w-full"><option value="">+ Tạo bài học mới</option></select>
+              <select id="lessonSelect" onchange="onLessonSelected()" class="w-full"><option value="">Tạo bài học mới</option></select>
             </div>
             <div>
               <label for="lessonTitle" class="block text-xs font-semibold text-slate-700 mb-1.5">Tiêu đề bài học</label>
@@ -1211,33 +1249,34 @@
           <p id="lessonStatus" role="status" aria-live="polite" class="text-xs text-slate-600">Chọn lớp học phần để bắt đầu biên soạn bài giảng.</p>
         </div>
 
-        <div class="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
-          <h3 class="text-base font-bold text-slate-800">Tạo câu hỏi từ tài liệu theo Rubric</h3>
-          <p class="text-xs text-slate-500">Chọn tài liệu đã trích xuất, bài đánh giá và các tiêu chí. Có thể chỉnh sửa câu hỏi và CLO trước khi duyệt.</p>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <label>Tài liệu<select id="rubricDocumentSelect" class="block w-full border rounded p-2 mt-1"></select></label>
+        <div class="author-workbench questions-workbench">
+          <div class="author-inputs">
+            <h3>Thiết lập câu hỏi</h3>
+            <h4>01 · Nguồn và phạm vi</h4>
+            <div class="author-pair"><label>Tài liệu<select id="rubricDocumentSelect" class="block w-full border rounded p-2 mt-1"></select></label>
             <label>Loại bài đánh giá<select id="rubricTargetKind" onchange="loadRubricTargets()" class="block w-full border rounded p-2 mt-1"><option value="assessment">Bài kiểm tra trên lớp</option><option value="home">Bài tập ở nhà</option></select></label>
-            <label>Bài đánh giá<select id="rubricTargetSelect" class="block w-full border rounded p-2 mt-1"></select></label>
-          </div>
-          <label class="block text-xs">Tiêu chí Rubric, mỗi dòng theo mẫu Tên tiêu chí | Số điểm
+            <label>Bài đánh giá<select id="rubricTargetSelect" class="block w-full border rounded p-2 mt-1"></select></label></div>
+            <h4>02 · Tiêu chí Rubric</h4>
+            <p id="rubricEmptyHint" role="status"></p><label class="block text-xs">Tiêu chí Rubric, mỗi dòng theo mẫu Tên tiêu chí | Số điểm
             <textarea id="rubricCriteriaInput" rows="3" class="block w-full border rounded p-2 mt-1" placeholder="Kiến thức cơ bản | 4&#10;Vận dụng kiến thức | 6"></textarea>
           </label>
           <button id="rubricGenerateButton" onclick="generateLcmsRubricDraft()" class="px-4 py-2 bg-ictu text-white text-xs font-semibold rounded">Tạo bản nháp câu hỏi</button>
-          <div id="rubricDraftStatus" class="text-xs" role="status"></div>
+          </div>
+          <section class="author-review">
+            <h3>Bản nháp câu hỏi</h3>
+            <div id="rubricDraftStatus" class="text-xs" role="status"></div>
           <div id="rubricDraftQuestions" class="space-y-3"></div>
           <button id="rubricApproveButton" onclick="approveLcmsRubricDraft()" class="hidden px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded">Duyệt và lưu câu hỏi</button>
+            <div class="author-instructions"><ol><li>Chọn tài liệu và bài đánh giá.</li><li>Nhập mỗi tiêu chí trên một dòng, kèm số điểm.</li><li>Kiểm tra câu hỏi, CLO và barem trước khi duyệt.</li></ol>
+            <p>Bản nháp chưa được lưu vào ngân hàng câu hỏi.</p></div>
+          </section>
         </div>
 
-        <!-- RUBRIC AI (Module 3): generate -> edit -> validate -> approve. Used for AI grading. -->
-        <div id="aiRubricCard" class="bg-white p-6 rounded-xl border border-indigo-200 space-y-4">
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <h3 class="ui-card-title">Rubric AI để chấm bài</h3>
-              <p class="ui-card-subtitle">Kiểm tra tiêu chí và mức điểm trước khi duyệt rubric. AI chỉ đề xuất kết quả. Giảng viên quyết định điểm và kết quả đạt hoặc không đạt.</p>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <label>Loại bài đánh giá
+        <div id="aiRubricCard" class="author-workbench rubric-workbench">
+          <div class="author-inputs">
+            <h3>Thiết lập rubric</h3>
+            <h4>01 · Đối tượng chấm</h4>
+            <div class="author-pair"><label>Loại bài đánh giá
               <select id="aiRubricTargetKind" onchange="aiRubricLoadTargets()" class="block w-full border rounded p-2 mt-1">
                 <option value="home">Bài tập về nhà (Đạt / Không đạt)</option>
                 <option value="assessment">Bài kiểm tra trên lớp (chấm điểm)</option>
@@ -1245,25 +1284,30 @@
             </label>
             <label>Bài đánh giá
               <select id="aiRubricTargetSelect" onchange="aiRubricOnTargetChanged()" class="block w-full border rounded p-2 mt-1"></select>
-            </label>
-          </div>
-          <label class="block text-xs">Đề bài / câu hỏi
+            </label></div>
+            <h4>02 · Nội dung chuẩn</h4>
+            <label class="block text-xs">Đề bài / câu hỏi
             <span class="block text-slate-500">Với đề thi, dán nguyên văn một câu tự luận hoặc lập trình đã có trong đề.</span>
             <textarea id="aiRubricQuestion" rows="3" maxlength="2000" class="block w-full border rounded p-2 mt-1" placeholder="VD: Trình bày khái niệm giao dịch và 4 tính chất ACID, cho ví dụ minh họa."></textarea>
           </label>
           <label class="block text-xs">Đáp án mẫu / các ý chính cần có
             <textarea id="aiRubricExpected" rows="3" maxlength="10000" class="block w-full border rounded p-2 mt-1" placeholder="VD: Giao dịch là đơn vị công việc nguyên tử... Atomicity, Consistency, Isolation, Durability... ví dụ chuyển tiền."></textarea>
           </label>
-          <div class="text-xs">
-            <span class="font-semibold">Tài liệu tham khảo (không bắt buộc, tối đa 5)</span>
+          </div>
+          <section class="author-references">
+            <h4>03 · Tài liệu tham khảo <span id="aiDocsCount" role="status">0 / 5</span></h4>
+            <p>Không bắt buộc. Chọn tối đa 5 tài liệu.</p>
             <div id="aiRubricDocs" class="mt-1 flex flex-wrap gap-3 text-slate-700"></div>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="aiRubricGenerateBtn" onclick="aiRubricGenerate()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI sinh rubric</button>
-            <span id="aiRubricStatus" class="text-xs" role="status"></span>
-          </div>
-          <div id="aiRubricList" class="space-y-2 text-xs"></div>
+          </section>
+          <div class="author-command"><button type="button" id="aiRubricGenerateBtn" onclick="aiRubricGenerate()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI sinh rubric</button>
+            <span id="aiRubricStatus" class="text-xs" role="status"></span></div>
+          <section class="author-review">
+            <h3>Kiểm tra rubric</h3>
+            <div id="aiRubricList" class="space-y-2 text-xs"></div>
           <div id="aiRubricEditor" class="hidden space-y-3 border-t border-indigo-100 pt-4"></div>
+            <div class="author-instructions"><ol><li>Nhập đề bài và đáp án mẫu.</li><li>Kiểm tra tiêu chí, mức điểm và nội dung đề xuất.</li><li>Lưu và duyệt rubric phù hợp trước khi chấm.</li></ol>
+            <p>AI chỉ đề xuất. Giảng viên quyết định kết quả chính thức.</p></div>
+          </section>
         </div>
       </section>
 
@@ -1275,13 +1319,14 @@
           <div class="ui-card-header !mb-0">
             <div>
               <h2 class="ui-card-title">Điểm và chuẩn đầu ra (CLO)</h2>
-              <p class="ui-card-subtitle">Tổng hợp phổ điểm, thống kê mức đạt chuẩn đầu ra và duyệt/phúc khảo từng bài thi.</p>
+              <p class="ui-card-subtitle">Chọn ca để chấm bài tự luận, duyệt điểm hoặc phúc khảo bài đã có điểm.</p>
             </div>
             <div class="ui-toolbar">
               <label class="sr-only" for="reportExamSelect">Chọn ca thi để xem báo cáo</label>
               <select id="reportExamSelect" onchange="loadReport(this.value)" class="min-w-[220px] font-medium" aria-label="Chọn ca thi báo cáo">
                 <option value="">-- Chọn ca thi --</option>
               </select>
+              <button type="button" id="pendingGrade" class="ui-btn ui-btn-primary" hidden></button>
               <button type="button" data-requires-report onclick="exportExcelScores(currentExamId)" disabled class="ui-btn ui-btn-success">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-download"></use></svg>
                 <span>Xuất điểm CSV</span>
@@ -1312,17 +1357,22 @@
 
           <div id="reportSummaryBox" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
 
-          <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-3">
+          <div class="report-clo">
+            <div class="report-clo-heading">
             <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-2">
               <svg class="ui-icon text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-layers"></use></svg>
-              <span>Tỷ lệ đạt Chuẩn đầu ra học phần (CLO)</span>
+              <span>Chuẩn đầu ra học phần (CLO)</span>
             </h3>
-            <div id="cloAchievementGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-xs text-slate-500"></div>
+            <p class="report-official-note">Chỉ thống kê điểm chính thức đã được xác nhận. Điểm AI đề xuất không phải điểm công bố.</p>
+            </div>
+            <div id="reportGradingState" role="group" aria-label="Tiến độ chấm và kết quả CLO"></div>
+            <div id="cloAchievementGrid" role="region" aria-label="Thống kê CLO theo điểm chính thức">Chọn ca thi để xem thống kê CLO.</div>
           </div>
 
           <div class="space-y-2.5">
             <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Bảng điểm chi tiết &amp; Trạng thái chấm</h3>
-            <div id="reportTableContainer" class="ui-table-wrap" role="region" tabindex="0" aria-label="Bảng điểm chi tiết theo ca thi">
+            <p id="reportState" role="status" aria-atomic="true">Chọn ca thi để xem báo cáo.</p>
+            <div id="reportTableContainer" class="ui-table-wrap hidden" role="region" tabindex="0" aria-label="Bảng điểm chi tiết theo ca thi">
               <table id="reportTable">
                 <caption class="sr-only">Bảng điểm, cảnh báo và nhận xét năng lực của từng sinh viên trong ca thi được chọn</caption>
                 <thead>
@@ -1335,9 +1385,7 @@
                     <th scope="col" class="text-right">Thao tác</th>
                   </tr>
                 </thead>
-                <tbody id="reportBody">
-                  <tr><td colspan="6" class="py-6 text-center text-slate-400">Chọn ca thi để xem báo cáo điểm.</td></tr>
-                </tbody>
+                <tbody id="reportBody"></tbody>
               </table>
             </div>
           </div>
@@ -1351,13 +1399,9 @@
         <div class="ui-card space-y-5">
           <div class="ui-card-header !mb-0">
             <div>
-              <h2 class="ui-card-title">Tài khoản và cấu hình khảo thí</h2>
-              <p class="ui-card-subtitle">Quản lý thông tin giảng viên, tùy chọn hiển thị và cấu hình kết nối dịch vụ hỗ trợ.</p>
+              <h2 class="ui-card-title">Cài đặt</h2>
+              <p class="ui-card-subtitle">Tài khoản và tùy chọn hiển thị cho phiên làm việc trên trình duyệt.</p>
             </div>
-            <button type="button" onclick="saveSystemSettings()" class="ui-btn ui-btn-primary">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-save"></use></svg>
-              <span>Lưu cấu hình</span>
-            </button>
           </div>
 
           <!-- Settings Sub-tabs -->
@@ -1384,43 +1428,44 @@
           <div id="setSubTabAccount" class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="lg:col-span-2 bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-4">
               <div class="flex items-center justify-between pb-2.5 border-b border-slate-200">
-                <h3 class="text-xs font-bold text-slate-800 uppercase">Thông tin cán bộ giảng dạy</h3>
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800">Phiên hợp lệ</span>
+                <h3 class="text-xs font-bold text-slate-800 uppercase">Hồ sơ từ phiên đăng nhập</h3>
+                <span class="settings-readonly-label">Chỉ đọc</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label for="settingLecturerName" class="block text-xs font-semibold text-slate-700 mb-1.5">Họ và tên giảng viên</label>
-                  <input type="text" id="settingLecturerName" value="TS. Nguyễn Văn A" class="w-full">
+                  <output id="settingLecturerName" class="profile-value"></output>
                 </div>
                 <div>
                   <label for="settingLecturerEmail" class="block text-xs font-semibold text-slate-700 mb-1.5">Email công vụ (@ictu.edu.vn)</label>
-                  <input type="email" id="settingLecturerEmail" value="gv_nguyenvana@ictu.edu.vn" readonly class="w-full !bg-slate-100 text-slate-600 cursor-not-allowed">
+                  <output id="settingLecturerEmail" class="profile-value"></output>
                 </div>
                 <div>
                   <label for="settingLecturerDept" class="block text-xs font-semibold text-slate-700 mb-1.5">Khoa / Viện đào tạo</label>
-                  <input type="text" id="settingLecturerDept" value="Khoa Công nghệ Thông tin" class="w-full">
+                  <output id="settingLecturerDept" class="profile-value"></output>
                 </div>
                 <div>
                   <label for="settingLecturerSubject" class="block text-xs font-semibold text-slate-700 mb-1.5">Bộ môn chuyên môn</label>
-                  <input type="text" id="settingLecturerSubject" value="Bộ môn Hệ thống Thông tin" class="w-full">
+                  <output id="settingLecturerSubject" class="profile-value"></output>
                 </div>
                 <div>
                   <label for="settingLecturerTitle" class="block text-xs font-semibold text-slate-700 mb-1.5">Học hàm / Học vị</label>
-                  <input type="text" id="settingLecturerTitle" value="Tiến sĩ (TS.)" class="w-full">
+                  <output id="settingLecturerTitle" class="profile-value"></output>
                 </div>
                 <div>
                   <label for="settingLecturerPhone" class="block text-xs font-semibold text-slate-700 mb-1.5">Điện thoại liên hệ</label>
-                  <input type="text" id="settingLecturerPhone" value="0988.246.888" class="w-full">
+                  <output id="settingLecturerPhone" class="profile-value"></output>
                 </div>
               </div>
+              <p class="settings-field-note">Thông tin được cung cấp từ phiên xác thực. Liên hệ quản trị viên nếu cần cập nhật; trang này không lưu thay đổi hồ sơ.</p>
             </div>
 
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-3 flex flex-col justify-between">
+            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-3 flex flex-col">
               <div class="space-y-3">
                 <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Bảo mật phiên đăng nhập</h3>
                 <dl class="space-y-2 text-xs">
                   <div class="flex justify-between gap-2"><dt class="text-slate-500">Xác thực:</dt><dd class="font-semibold text-slate-800">Cookie HttpOnly · Strict</dd></div>
-                  <div class="flex justify-between gap-2"><dt class="text-slate-500">Vai trò:</dt><dd class="font-semibold text-ictu">Giảng viên (Lecturer)</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-slate-500">Vai trò:</dt><dd id="settingsSessionRole" class="font-semibold text-ictu"></dd></div>
                   <div class="flex justify-between gap-2"><dt class="text-slate-500">Phạm vi dữ liệu:</dt><dd class="font-semibold text-slate-800">Theo lớp phân công</dd></div>
                 </dl>
               </div>
@@ -1435,15 +1480,17 @@
           <div id="setSubTabAppearance" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5">
             <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-4">
               <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Tùy chọn không gian làm việc</h3>
+              <p class="settings-field-note">Áp dụng ngay để xem thử. Bấm Lưu để giữ sau khi tải lại, riêng tài khoản hiện tại trong tab này. Không cập nhật máy chủ hoặc thiết bị khác.</p>
               <div>
-                <label for="settingFontSize" class="block text-xs font-semibold text-slate-700 mb-1.5">Cỡ chữ hiển thị nội dung câu hỏi</label>
+                <label for="settingFontSize" class="block text-xs font-semibold text-slate-700 mb-1.5">Cỡ chữ xem trước nội dung câu hỏi</label>
                 <select id="settingFontSize" onchange="applyFontSizePreference(this.value)" class="w-full">
                   <option value="text-sm">Tiêu chuẩn (14px)</option>
                   <option value="text-base">Lớn (16px)</option>
                   <option value="text-lg">Trình chiếu phòng học (18px)</option>
                 </select>
               </div>
-              <div class="space-y-2.5 pt-1 text-xs text-slate-700">
+
+              <div class="settings-checks space-y-2.5 pt-1 text-xs text-slate-700">
                 <label class="flex items-center gap-2.5 cursor-pointer">
                   <input type="checkbox" id="settingSidebarCompact" onchange="toggleCompactSidebar(this.checked)">
                   <span class="font-medium">Thu gọn thanh điều hướng bên trái (chỉ hiện biểu tượng)</span>
@@ -1453,10 +1500,15 @@
                   <span class="font-medium">Hiển thị giây trên đồng hồ thanh trạng thái</span>
                 </label>
               </div>
+              <div class="settings-preference-actions">
+                <button type="button" onclick="saveSystemSettings()" class="ui-btn ui-btn-primary"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-save"></use></svg>Lưu tùy chọn hiển thị</button>
+                <button type="button" onclick="resetDisplayPreferences()" class="ui-btn ui-btn-secondary">Khôi phục mặc định</button>
+                <p id="settingsPreferenceStatus" role="status" aria-live="polite"></p>
+              </div>
             </div>
 
             <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-3">
-              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Xem trước hiển thị câu hỏi</h3>
+              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Xem trước hiển thị câu hỏi</h3><p class="settings-field-note">Nội dung minh họa cho cỡ chữ, không lấy từ ngân hàng câu hỏi.</p>
               <div class="p-4 bg-white rounded-lg border border-slate-200 space-y-2.5" id="appearancePreviewBox">
                 <div class="flex items-center justify-between text-xs">
                   <span class="px-2 py-0.5 rounded bg-blue-50 text-ictu font-semibold">Câu 1 · Trắc nghiệm · CLO2</span>
@@ -1471,110 +1523,35 @@
             </div>
           </div>
 
-          <!-- Sub-tab 3: Exam Policy -->
-          <div id="setSubTabExamPolicy" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-4">
-              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Tham số mặc định khi tạo bài kiểm tra</h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label for="settingDefaultDuration" class="block text-xs font-semibold text-slate-700 mb-1.5">Thời lượng mặc định</label>
-                  <div class="input-suffix-group">
-                    <input type="number" id="settingDefaultDuration" value="30" min="5" max="180">
-                    <span class="input-suffix">phút</span>
-                  </div>
-                </div>
-                <div>
-                  <label for="settingDefaultAccessCode" class="block text-xs font-semibold text-slate-700 mb-1.5">Mã phòng mặc định</label>
-                  <input type="text" id="settingDefaultAccessCode" value="ICTU2026" class="w-full font-mono uppercase font-semibold">
-                </div>
-              </div>
-              <div class="space-y-2.5 pt-1 text-xs text-slate-700">
-                <label class="flex items-center gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingAutoShuffle" checked>
-                  <span class="font-medium">Tự động hoán vị thứ tự câu hỏi và phương án A–D khi sinh mã đề</span>
-                </label>
-                <label class="flex items-center gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingStudentChat" checked>
-                  <span class="font-medium">Cho phép nhận thông báo hỗ trợ kỹ thuật trong ca thi</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-3">
-              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Phòng máy thực hành tham chiếu</h3>
-              <div class="space-y-2 text-xs">
-                <div class="p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2">
-                  <div>
-                    <p class="font-semibold text-slate-800">Phòng Lab 302 — Tòa nhà C1</p>
-                    <p class="text-slate-500">45 máy trạm · Mạng nội bộ</p>
-                  </div>
-                  <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">Hoạt động</span>
-                </div>
-                <div class="p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2">
-                  <div>
-                    <p class="font-semibold text-slate-800">Phòng Lab 405 — Tòa nhà C2</p>
-                    <p class="text-slate-500">50 máy trạm · Mạng nội bộ</p>
-                  </div>
-                  <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">Hoạt động</span>
-                </div>
-              </div>
-            </div>
+          <!-- Reference only: no server configuration editor -->
+          <div id="setSubTabExamPolicy" class="hidden settings-reference-layout">
+            <section class="settings-reference-section">
+              <h3>Mặc định ca thi · Thông tin tham chiếu</h3>
+              <p class="settings-field-note">Trang này không đọc hoặc cập nhật cấu hình mặc định trên máy chủ. Các giá trị áp dụng được xác định khi soạn bài và mở ca thi.</p>
+              <dl class="settings-reference-list">
+                <div><dt>Thời lượng và chế độ</dt><dd>Chọn trong Soạn bài đánh giá cho từng đề; kiểm tra lại trước khi phát hành.</dd></div>
+                <div><dt>Mã tham gia</dt><dd>Đề mới dùng OTP tự sinh khi mở ca thi. Đề cũ có thể giữ mã phòng cố định; xem đúng ca trong Quản lý đề &amp; Ca thi.</dd></div>
+                <div><dt>Phòng và lớp học phần</dt><dd>Theo ngữ cảnh của ca đã chọn. Trang Cài đặt không có danh mục phòng máy đã xác minh.</dd></div>
+              </dl>
+            </section>
           </div>
-
-          <!-- Sub-tab 4: Advanced & AI -->
-          <div id="setSubTabAdvanced" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-4">
-              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Ngưỡng cảnh báo Kiosk Desktop</h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label for="settingMaxViolations" class="block text-xs font-semibold text-slate-700 mb-1.5">Số lần cảnh báo tối đa</label>
-                  <div class="input-suffix-group">
-                    <input type="number" id="settingMaxViolations" value="3" min="1" max="10">
-                    <span class="input-suffix">lần</span>
-                  </div>
-                </div>
-                <div>
-                  <label for="settingBlurTimeout" class="block text-xs font-semibold text-slate-700 mb-1.5">Độ trễ mất tiêu điểm</label>
-                  <div class="input-suffix-group">
-                    <input type="number" id="settingBlurTimeout" value="5" min="2" max="30">
-                    <span class="input-suffix">giây</span>
-                  </div>
-                </div>
-              </div>
-              <div class="space-y-2.5 pt-1 text-xs text-slate-700">
-                <label class="flex items-center gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingLockKeyCombos" checked>
-                  <span class="font-medium">Chặn tổ hợp phím chuyển cửa sổ trên ứng dụng Kiosk</span>
-                </label>
-                <label class="flex items-center gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingBlockExternalApps" checked>
-                  <span class="font-medium">Ghi nhận nhật ký khi cửa sổ bài thi bị thu nhỏ hoặc rời tiêu điểm</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-4">
-              <h3 class="text-xs font-bold text-slate-800 uppercase pb-2.5 border-b border-slate-200">Kết nối Dịch vụ Hỗ trợ AI (Module 3)</h3>
-              <div>
-                <label for="settingAiEndpoint" class="block text-xs font-semibold text-slate-700 mb-1.5">Địa chỉ API dịch vụ AI</label>
-                <div class="flex items-center gap-2">
-                  <input type="text" id="settingAiEndpoint" value="http://localhost:8000" class="flex-1 font-mono">
-                  <button type="button" onclick="testAiConnection()" id="btnTestAiConn" class="ui-btn ui-btn-secondary">Kiểm tra</button>
-                </div>
-                <p id="aiConnStatus" class="text-xs text-slate-500 mt-1.5">Khi dịch vụ AI ngoại tuyến, các quy trình LCMS thông thường vẫn hoạt động đầy đủ.</p>
-              </div>
-              <div>
-                <label for="settingAiModel" class="block text-xs font-semibold text-slate-700 mb-1.5">Chế độ sinh câu hỏi dự phòng</label>
-                <select id="settingAiModel" class="w-full">
-                  <option value="ICTU-Academic-Qwen2.5-7B" selected>Dịch vụ AI tích hợp qua Adapter HTTP</option>
-                  <option value="Curriculum-RuleBased">Mẫu câu hỏi cục bộ LCMS (Khi ngoại tuyến)</option>
-                </select>
-              </div>
-              <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700">
-                <input type="checkbox" id="settingFallbackMatrix" checked>
-                <span class="font-medium">Cho phép dùng mẫu cục bộ khi dịch vụ AI không phản hồi</span>
-              </label>
-            </div>
+          <div id="setSubTabAdvanced" class="hidden settings-reference-layout">
+            <section class="settings-reference-section">
+              <h3>Kiosk &amp; Monitoring</h3>
+              <p class="settings-field-note">Tham chiếu vận hành · Không chỉnh chính sách bảo mật tại đây.</p>
+              <dl class="settings-reference-list">
+                <div><dt>Chế độ thi</dt><dd>Kiosk và Monitoring được chọn theo đề. Kiểm tra chế độ cùng ứng dụng được phép / bị chặn trong Soạn bài đánh giá.</dd></div>
+                <div><dt>Giám sát</dt><dd>Xem sự kiện trong Giám sát phòng thi theo đúng ca. Cảnh báo không tự thay thế quyết định của giảng viên.</dd></div>
+              </dl>
+            </section>
+            <section class="settings-reference-section">
+              <h3>Dịch vụ hỗ trợ AI</h3>
+              <p class="settings-field-note">Không có kết nối kiểm tra hoặc cấu hình nhà cung cấp tại trang này.</p>
+              <dl class="settings-reference-list">
+                <div><dt>Cấu hình dịch vụ</dt><dd>Do máy chủ quản lý. Địa chỉ, mô hình và trạng thái kết nối không được xác minh từ trang Cài đặt.</dd></div>
+                <div><dt>Khi AI không phản hồi</dt><dd>Giữ nội dung và bài nộp hiện có; kiểm tra thông báo lỗi tại tác vụ. Giảng viên có thể soạn hoặc chấm thủ công, không coi gợi ý AI là điểm chính thức.</dd></div>
+              </dl>
+            </section>
           </div>
         </div>
       </section>
@@ -1583,73 +1560,44 @@
       <!-- TAB 11: HƯỚNG DẪN VẬN HÀNH                                     -->
       <!-- ============================================================== -->
       <section id="tab-help" class="tab-content hidden space-y-5">
-        <div class="ui-card space-y-6">
-          <div class="pb-4 border-b border-slate-100">
+        <div class="ui-card">
+          <header class="help-page-heading">
+            <button type="button" id="tourReplay"><svg class="ui-icon" aria-hidden="true"><use href="#ic-play"></use></svg>Xem lại hướng dẫn</button>
             <h2 class="ui-card-title">Hướng dẫn theo công việc</h2>
-            <p class="ui-card-subtitle">Quy trình chuẩn dành cho giảng viên từ biên soạn bài giảng, quản lý ngân hàng câu hỏi đến công bố điểm.</p>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">1</span>
-              <h3 class="font-bold text-slate-900 text-sm">Quản lý lớp &amp; danh sách SV</h3>
-              <p class="text-slate-600 leading-relaxed">Kiểm tra lớp học phần được phân công tại mục <strong>Lớp học phần</strong>, bổ sung hoặc rà soát danh sách sinh viên.</p>
-            </div>
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">2</span>
-              <h3 class="font-bold text-slate-900 text-sm">Tải tài liệu &amp; xuất bản bài học</h3>
-              <p class="text-slate-600 leading-relaxed">Tải đề cương tại <strong>Đề cương &amp; Bài giảng</strong>, lưu bản nháp bài học và chọn Xuất bản để sinh viên theo dõi.</p>
-            </div>
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">3</span>
-              <h3 class="font-bold text-slate-900 text-sm">Xây dựng ngân hàng câu hỏi</h3>
-              <p class="text-slate-600 leading-relaxed">Tạo câu hỏi trắc nghiệm, tự luận có barem hoặc bài lập trình; hỗ trợ nhập hàng loạt từ văn bản chuẩn.</p>
-            </div>
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">4</span>
-              <h3 class="font-bold text-slate-900 text-sm">Giao bài về nhà &amp; xét dự thi</h3>
-              <p class="text-slate-600 leading-relaxed">Giao bài tự học định kỳ và theo dõi tỷ lệ hoàn thành tại <strong>Sổ tiến độ &amp; Dự thi</strong>.</p>
-            </div>
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">5</span>
-              <h3 class="font-bold text-slate-900 text-sm">Tổ chức &amp; giám sát ca thi</h3>
-              <p class="text-slate-600 leading-relaxed">Mở phòng thi tại <strong>Quản lý đề &amp; Ca thi</strong> để cấp mã OTP 6 chữ số có thời hạn và theo dõi trực tiếp.</p>
-            </div>
-            <div class="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-ictu text-white font-bold">6</span>
-              <h3 class="font-bold text-slate-900 text-sm">Chấm duyệt, phúc khảo &amp; xuất điểm</h3>
-              <p class="text-slate-600 leading-relaxed">Xem gợi ý chấm từ AI, xác nhận điểm chính thức tại <strong>Báo cáo &amp; Phúc khảo</strong> và tải tệp CSV.</p>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-2.5">
-              <h3 class="text-xs font-bold text-slate-800 uppercase">Mẫu định dạng nhập câu hỏi hàng loạt</h3>
-              <pre class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-[11px] overflow-x-auto leading-relaxed">Câu 1: Mô hình quan hệ CSDL được đề xuất bởi ai?
+            <p class="ui-card-subtitle">Chọn tác vụ để mở đúng màn hình. Kiểm tra học phần, lớp và ca thi trước khi thay đổi dữ liệu.</p>
+          </header>
+          <div class="help-layout">
+            <section class="help-workflow" aria-labelledby="helpWorkflowTitle">
+              <h3 id="helpWorkflowTitle">Từ chuẩn bị lớp đến công bố điểm</h3>
+              <ol class="help-steps">
+                <li><span class="help-step-number" aria-hidden="true">01</span><div><h4>Rà soát lớp và sinh viên</h4><p>Chọn lớp học phần, kiểm tra danh sách; thêm sinh viên hoặc import danh sách khi cần.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="classes">Lớp học phần</button></li>
+                <li><span class="help-step-number" aria-hidden="true">02</span><div><h4>Chuẩn bị học liệu và bài học</h4><p>Tải tài liệu, lưu bản nháp bài học và xuất bản phiên bản cho đúng lớp.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="documents">Học liệu</button></li>
+                <li><span class="help-step-number" aria-hidden="true">03</span><div><h4>Xây dựng ngân hàng câu hỏi</h4><p>Chọn học phần và phạm vi lớp. Nhập trắc nghiệm bằng mẫu bên cạnh; kiểm tra đáp án trước khi dùng.</p><p class="help-task-note">Không dùng được AI? Soạn câu hỏi thủ công; với tự luận, bổ sung barem trước khi giao.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="question-bank">Ngân hàng</button></li>
+                <li><span class="help-step-number" aria-hidden="true">04</span><div><h4>Giao bài và xét điều kiện dự thi</h4><p>Kiosk giới hạn môi trường làm bài. Monitoring theo dõi ứng dụng theo cấu hình. Giao bài về nhà, xem kết quả đã duyệt và các bài chờ duyệt; xét ngoại lệ đúng sinh viên, đúng lớp.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="schedule">Sổ tiến độ</button></li>
+                <li><span class="help-step-number" aria-hidden="true">05</span><div><h4>Điều hành ca thi</h4><p>Chọn đúng đề để mở, cấp lại mã hoặc đóng ca. Đề dùng OTP có thời hạn; đề cũ có thể dùng mã phòng cố định.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="exams">Ca thi</button></li>
+                <li><span class="help-step-number" aria-hidden="true">06</span><div><h4>Duyệt điểm và xuất kết quả</h4><p>Kiểm tra bài nộp, xác nhận điểm chính thức và tải CSV cho đề đã chọn.</p><p class="help-task-note">AI lỗi hoặc chưa có gợi ý: chấm thủ công theo snapshot/barem hợp lệ. Gợi ý AI không phải điểm chính thức.</p></div><button type="button" class="ui-btn ui-btn-secondary" data-help-route="reports">Báo cáo</button></li>
+              </ol>
+            </section>
+            <aside class="help-reference" aria-label="Mẫu nhập và thao tác thủ công">
+              <section class="help-import-guide" aria-labelledby="helpImportTitle">
+                <div class="help-reference-heading"><h3 id="helpImportTitle">Mẫu nhập trắc nghiệm</h3><button type="button" id="helpCopySample" class="ui-btn ui-btn-secondary" command="--copy" commandfor="helpImportSample">Sao chép mẫu</button></div>
+                <p>CLO là chuẩn đầu ra. Bloom chỉ mức độ nhận thức. Rubric nêu tiêu chí và điểm cho từng tiêu chí. Mỗi câu có nội dung, bốn lựa chọn A–D, đáp án và CLO. Trong Ngân hàng, chọn Nhập Word/Text và dán mẫu sau khi chọn phạm vi.</p>
+                <pre tabindex="0" aria-label="Mẫu văn bản nhập trắc nghiệm"><code id="helpImportSample">Câu 1: Mô hình quan hệ CSDL được đề xuất bởi ai?
 A. Alan Turing
 B. Edgar F. Codd
 C. John von Neumann
 D. Tim Berners-Lee
 Đáp án: B
-CLO: CLO1
-Độ khó: Easy
-
-Câu 2: [Tự luận] Trình bày các tính chất ACID trong giao dịch CSDL.
-CLO: CLO2
-Độ khó: Medium</pre>
-            </div>
-
-            <div class="bg-slate-50 p-5 rounded-lg border border-slate-200 space-y-3 text-xs">
-              <h3 class="text-xs font-bold text-slate-800 uppercase">Thông tin hỗ trợ kỹ thuật</h3>
-              <div class="p-3 bg-white rounded-lg border border-slate-200 space-y-1">
-                <p class="font-semibold text-slate-800">Khi dịch vụ AI (Module 3) tạm ngưng hoạt động:</p>
-                <p class="text-slate-600">Giảng viên vẫn tạo đề thủ công, lấy câu hỏi từ ngân hàng, mở ca thi và chấm điểm bình thường. Các bài tự luận chưa chấm tự động được đánh dấu <strong>Chờ chấm</strong> để giảng viên duyệt.</p>
-              </div>
-              <div class="p-3 bg-white rounded-lg border border-slate-200 space-y-1">
-                <p class="font-semibold text-slate-800">Đơn vị quản lý đào tạo &amp; khảo thí:</p>
-                <p class="text-slate-600">Trường Đại học Công nghệ Thông tin và Truyền thông (ICTU) — Đường Z115, Quyết Thắng, TP. Thái Nguyên.</p>
-              </div>
-            </div>
+CLO: CLO1</code></pre>
+                <p id="helpCopyStatus" role="status" aria-live="polite"></p>
+                <p class="help-format-note">Mẫu minh họa, không tự lưu vào ngân hàng. Với tự luận hoặc code, soạn và kiểm tra barem/test case trong trình biên soạn.</p>
+              </section>
+              <section class="help-manual-guide" aria-labelledby="helpManualTitle">
+                <h3 id="helpManualTitle">Tiếp tục khi AI không phản hồi</h3>
+                <p>Giữ bản nháp và bài nộp hiện có. Kiểm tra thông báo tại tác vụ trước khi thử lại; có thể tạo nội dung thủ công hoặc chọn câu hỏi trong ngân hàng.</p>
+                <button type="button" class="ui-btn ui-btn-secondary" data-help-route="exam-creator">Soạn bài đánh giá</button>
+              </section>
+            </aside>
           </div>
         </div>
       </section>
@@ -1698,11 +1646,12 @@ CLO: CLO2
       <form onsubmit="handleCreateClass(event)" class="space-y-3.5">
         <div>
           <label for="newClassSubject" class="block text-xs font-semibold text-slate-700 mb-1">Học phần</label>
-          <input type="text" id="newClassSubject" required maxlength="200" placeholder="Nhập tên môn học" class="w-full">
+          <input type="text" id="newClassSubject" list="lecturerSubjects" aria-describedby="subjectHint" required maxlength="200" placeholder="Nhập tên môn học" class="w-full"><datalist id="lecturerSubjects"></datalist><small id="subjectHint">Chọn học phần đã dạy. Tên mới sẽ tạo học phần mới.</small>
         </div>
         <div>
           <label for="newClassCode" class="block text-xs font-semibold text-slate-700 mb-1">Mã lớp học phần</label>
-          <input type="text" id="newClassCode" placeholder="Ví dụ: CS301.03" required class="w-full uppercase font-mono">
+          <input type="text" id="newClassCode" aria-describedby="newClassError" placeholder="Ví dụ: CS301.03" required class="w-full uppercase font-mono">
+          <p role="alert" id="newClassError" class="text-sm text-rose-700"></p>
         </div>
         <div>
           <label for="newClassName" class="block text-xs font-semibold text-slate-700 mb-1">Tên lớp học phần</label>
@@ -1765,7 +1714,7 @@ CLO: CLO2
   </div>
 
   <!-- 4. QUICK EXAM PREVIEW MODAL -->
-  <div id="modal-exam-preview" class="modal-surface hidden fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4">
+  <div id="modal-exam-preview" role="dialog" aria-modal="true" aria-label="Xem thử đề thi" class="modal-surface hidden fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
         <div class="min-w-0">
@@ -1778,7 +1727,7 @@ CLO: CLO2
         <div class="flex items-center gap-2.5 shrink-0">
           <div class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800">
             <svg class="ui-icon ui-icon-xs text-ictu" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-clock"></use></svg>
-            <span id="previewTimerDisplay">20:00</span>
+            <span id="previewTimerDisplay">Thời lượng mẫu</span>
           </div>
           <button type="button" onclick="closeQuickExamPreview()" aria-label="Đóng xem thử" class="ui-btn-icon !w-8 !h-8">
             <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
@@ -1815,7 +1764,7 @@ CLO: CLO2
           </button>
         </div>
         <div class="ui-toolbar">
-          <button type="button" onclick="togglePreviewExamStatusFromModal()" id="btnTogglePreviewExam" class="ui-btn ui-btn-success">Duyệt &amp; Mở phòng thi</button>
+          <button type="button" onclick="togglePreviewExamStatusFromModal()" id="btnTogglePreviewExam" disabled class="ui-btn ui-btn-success">Duyệt &amp; Mở phòng thi</button>
           <button type="button" onclick="closeQuickExamPreview()" class="ui-btn ui-btn-secondary">Đóng</button>
         </div>
       </div>
@@ -1823,22 +1772,22 @@ CLO: CLO2
   </div>
 
   <!-- 5. SUBMISSION DETAIL & APPEAL MODAL -->
-  <div id="modal-submission-detail" role="dialog" aria-labelledby="submStudentHeading" class="modal-surface hidden fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4">
+  <div id="modal-submission-detail" role="dialog" aria-modal="true" aria-labelledby="gradeIntent submStudentHeading" class="modal-surface hidden fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-[11px] uppercase tracking-wider font-bold text-ictu">Chi tiết bài làm &amp; Phúc khảo</span>
+            <span class="text-[11px] uppercase tracking-wider font-bold text-ictu"><span id="gradeIntent">Chi tiết bài làm</span></span>
             <span id="submStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-ictu">Đã nộp</span>
           </div>
-          <h3 class="text-sm font-bold text-slate-900 mt-0.5 truncate" id="submStudentHeading">Thí sinh</h3>
+          <h3 class="text-sm font-bold text-slate-900 mt-0.5 truncate" id="submStudentHeading">Thí sinh</h3><p id="gradeAssessment"></p>
         </div>
         <button type="button" onclick="closeSubmissionDetail()" aria-label="Đóng chi tiết bài làm" class="ui-btn-icon !w-8 !h-8">
           <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-close"></use></svg>
         </button>
       </div>
 
-      <div class="bg-slate-50 border-b border-slate-200 px-5 py-3 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+      <div class="grade-scroll"><div class="grade-meta">
         <div><span class="text-slate-500">Lớp học phần:</span><p class="font-bold text-slate-800 mt-0.5" id="submClassName">—</p></div>
         <div><span class="text-slate-500">Thời điểm nộp:</span><p class="font-bold text-slate-800 font-mono mt-0.5" id="submSubmittedAt">--:--</p></div>
         <div><span class="text-slate-500">Điểm ban đầu:</span><p class="font-bold text-slate-800 mt-0.5" id="submOriginalScore">0.0 / 10</p></div>
@@ -1852,7 +1801,7 @@ CLO: CLO2
         <div id="submAuditHistory" class="mt-2 text-slate-600 max-h-48 overflow-y-auto">Đang tải lịch sử...</div>
       </details>
 
-      <div class="p-5 bg-slate-50 border-t border-slate-200 space-y-3">
+      <div class="grade-total">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div class="md:col-span-2">
             <label for="submLecturerFeedback" class="block text-xs font-semibold text-slate-700 mb-1">Nhận xét chính thức của giảng viên</label>
@@ -1867,7 +1816,7 @@ CLO: CLO2
             <p class="text-[11px] text-slate-500 mt-1">Tự động tính trung bình từ điểm từng câu.</p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+      </div></div><div class="grade-actions">
           <span class="text-xs text-slate-500" id="submReviewedInfo"></span>
           <div class="ui-toolbar">
             <button type="button" onclick="closeSubmissionDetail()" class="ui-btn ui-btn-secondary">Đóng</button>
@@ -1877,7 +1826,6 @@ CLO: CLO2
             </button>
           </div>
         </div>
-      </div>
     </div>
   </div>
 
@@ -1918,6 +1866,7 @@ D. Không bắt buộc phải có
 CLO: CLO1</pre>
           </div>
           <div>
+            <details class="import-example"><summary>Mẫu nhập Word/Text</summary><pre id="importSample"></pre><button type="button" id="copyImportExample" class="ui-btn ui-btn-secondary">Sao chép mẫu</button><p role="status" id="importCopyState"></p></details>
             <label for="importRawText" class="block text-xs font-semibold text-slate-700 mb-1">Nội dung câu hỏi cần nhập</label>
             <textarea id="importRawText" rows="9" required class="w-full font-mono" placeholder="Dán danh sách câu hỏi vào đây..."></textarea>
           </div>
@@ -2278,23 +2227,50 @@ CLO: CLO1</pre>
       <button id="staffAccept" value="accept" class="ui-btn ui-btn-danger"></button>
     </form>
   </dialog>
-  <script src="/js/app-state.js?v=staff-actions-1"></script>
-  <script src="/js/tab-navigation.js?v=workspace3.3"></script>
+
+  <script src="/js/app-state.js?v=56"></script>
+  <script src="/js/tab-navigation.js?v=56"></script>
   <script src="/js/lecturer-shell.js?v=2"></script>
-  <script src="/js/auth.js?v=workspace3.3"></script>
-  <script src="/js/settings.js?v=staff-actions-1"></script>
-  <script src="/js/schedule.js?v=staff-actions-1"></script>
+  <dialog id="lecturerTour" aria-labelledby="tourTitle" aria-describedby="tourBody">
+    <div id="tourSpot" aria-hidden="true"></div>
+    <div id="tourCoach">
+    <div class="tour-head">
+      <span>Hướng dẫn giảng viên</span><span id="tourStep"></span>
+      <progress max="7" value="1" aria-label="Tiến trình hướng dẫn"></progress>
+    </div>
+    <div class="tour-page" tabindex="0">
+      <svg class="ui-icon" aria-hidden="true"><use href="#ic-home"></use></svg>
+      <h2 id="tourTitle" tabindex="-1" autofocus></h2>
+      <p id="tourBody"></p>
+      <p id="tourTip"></p>
+    </div>
+    <div class="tour-actions">
+      <button type="button" id="tourSkip">Bỏ qua</button>
+      <button type="button" id="tourBack">Quay lại</button>
+      <button type="button" id="tourNext">Tiếp tục</button>
+    </div>
+    </div>
+  </dialog>
+  <script src="/js/lecturer-tour.js?v=2"></script>
+  <script src="/js/auth.js?v=workspace3.4"></script>
+  <script src="/js/settings.js?v=56"></script>
+  <script src="/js/staff-charts.js?v=56"></script>
+  <script src="/js/schedule.js?v=55"></script>
   <script src="/js/classes.js?v=workspace3"></script>
   <script src="/js/question-bank.js?v=staff-actions-1"></script>
   <script src="/js/exams.js?v=workspace3.1"></script>
-  <script src="/js/studio-creator.js?v=staff-actions-1"></script>
+  <script src="/js/studio-creator.js?v=56"></script>
   <script src="/js/monitoring.js?v=staff-actions-1"></script>
-  <script src="/js/lcms-flows.js?v=staff-actions-2"></script>
-  <script src="/js/ai-rubrics.js?v=staff-actions-1"></script>
-  <script src="/js/reports.js?v=staff-actions-1"></script>
+  <script src="/js/lcms-flows.js?v=56"></script>
+  <script src="/js/ai-rubrics.js?v=56"></script>
+  <script src="/js/reports.js?v=56"></script>
   <script src="/js/app-init.js?v=2"></script>
 
-  <div id="examToastRegion" role="status" aria-live="polite" aria-relevant="additions"></div>
-  <div id="floatingToastContainer" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-[150] space-y-2 pointer-events-none"></div>
+
+
+  <script src="/js/studio-steps.js?v=56"></script>
+  <script src="/js/material-workspace.js?v=56"></script>
+  <script src="/js/feature-search.js?v=56p"></script>
+  <script src="/js/lesson-draft-guard.js?v=1"></script>
 </body>
 </html>

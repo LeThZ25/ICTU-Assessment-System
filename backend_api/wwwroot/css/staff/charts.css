@@ -1,0 +1,9 @@
+.lecturer-portal .share-ring {
+  display:grid;place-items:center;flex:none;inline-size:88px;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(closest-side,white 77%,transparent 79%),conic-gradient(#0055a5 var(--share),#cedeee 0);
+  font:700 19px/1 "Segoe UI",sans-serif;color:#082f57;font-variant-numeric:tabular-nums;
+}
+.lecturer-portal .share-body {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.lecturer-portal .share-labels {display:grid;flex:1 1 125px;gap:6px;color:#304e6d;font-size:14px;overflow-wrap:anywhere}
+.lecturer-portal .share-labels strong {font-size:16px;color:#082f57}
+@media (forced-colors:active){.lecturer-portal .share-ring{display:none}}

@@ -1,0 +1,62 @@
+/* V5-A2 owns lecturer course list and roster only. */
+#lecturerMain #tab-classes{display:block}
+#lecturerMain #tab-classes.hidden{display:none}
+.class-workspace-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:0 0 24px}
+#tab-classes .class-workspace-heading h2{font-size:28px;color:#082f57}
+.class-workspace-heading p{font-size:14px;color:#526986;margin-top:8px}
+.class-workspace-list{background:white;border:1px solid #dce5ee;border-radius:8px;padding:20px}
+.class-list-filters{display:grid;grid-template-columns:2fr 1fr;gap:20px;margin-bottom:20px}
+.class-list-filters>div{min-width:0}
+.class-list-filters label{font-size:13px;color:#526986}
+#classWorkspaceSearch,#classWorkspaceSubject{width:100%;margin-top:6px}
+.class-list-heading{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+.class-list-heading h3{font-size:20px;color:#082f57}
+#classListCount{font-size:16px;font-weight:650;color:#0055a5;border-left:1px solid #ccd9e6;padding-left:16px}
+.class-grid-head,.class-workspace-row{display:grid;grid-template-columns:minmax(0,1fr) 170px 90px 96px;gap:20px;align-items:center}
+.class-grid-head{background:#eaf3fd;padding:12px 16px;color:#082f57;font-size:13px;font-weight:650}
+#classesListContainer{display:block}
+#classesListContainer .class-workspace-row{width:100%;background:white;border:0;border-bottom:1px solid #e0e8f0;border-radius:0;padding:12px 16px;text-align:left;font-size:14px}
+.class-workspace-row strong,.class-workspace-row small{display:block;overflow-wrap:anywhere}
+.class-workspace-row strong{font-size:15px;color:#082f57}
+.class-workspace-row small{font-size:12px;color:#526986;margin-top:4px}
+.class-row-name{display:flex;gap:14px;align-items:center;min-width:0}
+.class-row-name>.ui-icon{color:#0055a5;width:24px;height:24px;flex-shrink:0}
+.class-row-open{border:1px solid #b5cfe7;border-radius:5px;padding:8px;color:#0055a5;text-align:center;white-space:nowrap}
+#classesListContainer .class-workspace-row:hover{background:#f5f9fe}
+#tab-classes.class-detail-open>.class-workspace-heading,#tab-classes.class-detail-open>.class-workspace-list{display:none}
+#classDetailsCard{background:white;border:1px solid #dce5ee;border-radius:8px;padding:20px}
+#classDetailsCard.hidden{display:none}
+.class-context-bar{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.class-context-bar>button{border:0;background:transparent;color:#0055a5;padding:8px 0}
+.class-context-bar>label{font-size:13px;color:#526986;margin-left:auto}
+.class-context-bar>select{width:300px;max-width:45%;min-width:0}
+#classDetailsCard>.ui-card-header{border:0;margin:0 0 20px;padding:0 0 20px;border-bottom:1px solid #dce5ee}
+#detailClassCodeBadge{padding:8px 10px;background:#eaf3fd;color:#0055a5;font-size:14px;white-space:nowrap}
+#detailClassName{font-size:26px;color:#082f57;line-height:1.3}
+#detailClassMeta{color:#526986;font-size:13px;margin-top:8px}
+.roster-toolbar{display:flex;justify-content:space-between;gap:16px;align-items:center;margin:20px 0}
+#rosterSectionTitle{font-size:21px;color:#082f57}
+.roster-scroll-hint{font-size:12px;line-height:1.5;color:#526986;margin:0 0 10px}
+.roster-toolbar .ui-toolbar{gap:8px}
+.roster-toolbar button[onclick="openEnrollStudentModal()"]{background:#0055a5;color:white;border:1px solid #0055a5}
+.roster-toolbar button[onclick*="importStudentsExcelInput"]{background:white;color:#0055a5;border:1px solid #b5cfe7}
+.roster-toolbar button[onclick="closeClassDetails()"]{display:none}
+#classDetailsCard .ui-table-wrap{overflow-x:auto}
+#classDetailsCard table{table-layout:auto;width:100%;min-width:900px}
+#classDetailsCard :is(th,td){padding:14px 12px;font-size:13px;border-bottom:1px solid #dce5ee;vertical-align:middle}
+#classDetailsCard th{background:#eaf3fd;color:#082f57;white-space:nowrap}
+#classDetailsCard td:nth-child(2),#classDetailsCard td:nth-child(5){white-space:nowrap;font-size:12px;color:#526986}
+#classDetailsCard td:nth-child(3){font-size:14px;font-weight:650;min-width:160px}
+#classDetailsCard :is(th,td):last-child{text-align:center}
+#classDetailsCard td:nth-child(6)>span{display:inline-block;padding:4px 8px;border-radius:6px;background:#eef2f6;color:#41566b;white-space:nowrap;font-size:12px}
+#classDetailsCard tbody tr:hover{background:#f6f9fd}
+#classDetailsCard td:last-child button{min-height:44px;min-width:44px;border:1px solid #fecaca;border-radius:5px}
+@media(max-width:1100px){.roster-toolbar{flex-wrap:wrap;align-items:flex-start}.roster-toolbar h4{flex-basis:100%;margin:0}.roster-toolbar .ui-toolbar{flex-wrap:wrap;justify-content:flex-start}.roster-toolbar button{min-height:44px}}
+@media(max-width:1100px){.class-grid-head,.class-workspace-row{grid-template-columns:minmax(0,1fr) 135px 75px 85px;gap:12px}.class-workspace-heading{flex-wrap:wrap}}
+@media(max-width:700px){.class-list-filters{grid-template-columns:minmax(0,1fr);gap:12px}.class-grid-head{display:none}#classesListContainer .class-workspace-row{grid-template-columns:minmax(0,1fr) auto}.class-row-name{grid-column:1/-1}.class-row-term{font-size:12px}.class-row-open{grid-column:2;grid-row:2/4}.class-row-count{font-size:12px}.class-context-bar{flex-wrap:wrap;gap:8px}.class-context-bar>label{margin-left:0}.class-context-bar>select{width:100%;max-width:100%}.roster-toolbar{align-items:flex-start;flex-direction:column}#classDetailsCard{padding:14px}#detailClassName{font-size:22px}}
+
+#classDetailsCard :is(th,td):first-child,#classDetailsCard :is(th,td):nth-child(6){text-align:center}
+#classDetailsCard :is(th,td):nth-child(2),#classDetailsCard :is(th,td):nth-child(3),#classDetailsCard :is(th,td):nth-child(4),#classDetailsCard :is(th,td):nth-child(5){text-align:left}
+#classDetailsCard table th:last-child,#classDetailsCard table td:last-child{width:64px}
+#classDetailsCard table th:first-child,#classDetailsCard table td:first-child{width:48px}
+#classDetailsCard .ui-table-wrap{padding:0}

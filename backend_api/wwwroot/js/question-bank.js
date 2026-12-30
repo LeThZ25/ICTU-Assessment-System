@@ -65,12 +65,37 @@
       }
     }
 
+    function filterQuestionBank() {
+      const text=document.getElementById('bankTextFilter').value.trim().toLocaleLowerCase('vi');
+      const type=document.getElementById('bankTypeFilter').value;
+      const subject=document.getElementById('bankSubjectFilter').value;
+      let count=0;
+      document.querySelectorAll('[data-bank-subject]').forEach(group=>{
+        let visible=0;
+        group.querySelectorAll('[data-bank-type]').forEach(row=>{
+          row.hidden=!!subject&&group.dataset.bankSubject!==subject || !!type&&row.dataset.bankType!==type || !row.textContent.toLocaleLowerCase('vi').includes(text);
+          if(row.hidden)row.querySelector('.q-checkbox').checked=false;
+          if(!row.hidden)visible++;
+        });
+        group.hidden=(!!subject&&group.dataset.bankSubject!==subject)||((!!text||!!type)&&visible===0);
+        count+=visible;
+      });
+      document.getElementById('bankFilterStatus').textContent=count ? count+' câu hỏi trong bộ lọc' : 'Không có câu hỏi phù hợp.';
+      document.getElementById('btnOpenCopyModal').disabled=!document.querySelector('.q-checkbox:checked');
+    }
+    let bankLoadVersion = 0;
     async function loadGroupedQuestionBank() {
+      const version = ++bankLoadVersion;
       const container = document.getElementById('groupedQuestionBankContainer');
+      container.setAttribute('aria-busy','true');
       try {
         const res = await fetch("/api/lecturer/question-bank-grouped");
         if (!res.ok) throw new Error('Không tải được ngân hàng câu hỏi.');
         const list = await res.json();
+        if(version!==bankLoadVersion)return;
+        const pick=document.getElementById('bankSubjectFilter'), previous=pick.value;
+        pick.replaceChildren(new Option('Tất cả học phần',''),...list.map(s=>new Option(s.subjectName,s.subjectCode)));
+        if([...pick.options].some(o=>o.value===previous))pick.value=previous;
 
         let totalQuestions = 0;
         container.innerHTML = list.map(subj => {
@@ -81,15 +106,13 @@
           const subjTotal = common.length + classBanks.reduce((acc, c) => acc + (c.questions?.length || 0), 0);
 
           return `
-            <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+            <section data-bank-subject="${studioEscape(subj.subjectCode)}" data-subject-id="${Number(subj.subjectId || subj.id)}" class="bank-subject">
               <div class="bg-white px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="px-2 py-0.5 bg-ictu text-white text-xs font-bold rounded font-mono shrink-0">${studioEscape(subj.subjectCode)}</span>
-                  <h4 class="text-sm font-bold text-slate-900 truncate">${studioEscape(subj.subjectName)}</h4>
+                  <h4 class="text-sm font-bold text-slate-900">${studioEscape(subj.subjectName)}</h4>
                 </div>
-                <span class="px-2.5 py-0.5 bg-blue-50 text-ictu border border-blue-200 rounded text-xs font-semibold whitespace-nowrap tabular-nums">
-                  Tổng: ${subjTotal} câu hỏi
-                </span>
+                <span class="bank-total-count"><span>Tổng</span><strong>${subjTotal}</strong><span>câu hỏi</span></span>
               </div>
 
               <div class="p-4 space-y-4">
@@ -115,15 +138,20 @@
                   </div>
                 `).join("")}
               </div>
-            </div>
+            </section>
           `;
         }).join("");
 
         if (!list.length) container.textContent = 'Chưa có ngân hàng câu hỏi trong phạm vi phụ trách.';
         document.getElementById('statQuestions').innerText = totalQuestions;
+        filterQuestionBank();
       } catch (err) {
+        if(version!==bankLoadVersion)return;
         container.textContent = 'Không tải được ngân hàng câu hỏi. Hãy chọn Làm mới để thử lại.';
+        document.getElementById('bankFilterStatus').textContent = 'Chưa tải được dữ liệu.';
         console.error('Load grouped bank error:', err);
+      } finally {
+        if(version===bankLoadVersion)container.setAttribute('aria-busy','false');
       }
     }
 
@@ -136,16 +164,19 @@
       }
 
       return `
-        <div class="p-3.5 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition flex items-start gap-3 text-xs">
-          <input type="checkbox" class="q-checkbox mt-0.5" aria-label="Chọn câu ${Number(q.id)} để sao chép" value="${Number(q.id)}">
-          <div class="flex-1 min-w-0 space-y-1.5">
+        <div data-bank-type="${studioEscape(q.type)}" class="bank-question flex items-start gap-3 text-xs">
+          <label class="bank-select-target" for="bank-select-${Number(q.id)}">
+            <input id="bank-select-${Number(q.id)}" type="checkbox" class="q-checkbox" aria-label="Chọn câu ${Number(q.id)} để sao chép" value="${Number(q.id)}">
+          </label>
+          <details class="bank-disclosure"><summary class="bank-row-summary">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-mono font-bold text-slate-400">#${Number(q.id)}</span>
               ${typeBadge}
               <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[11px] font-semibold">${studioEscape(q.cloCode)}</span>
               <span class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[11px]">${studioEscape(q.bloomLevel)}</span>
             </div>
-            <p class="font-semibold text-slate-900 leading-relaxed">${studioEscape(q.questionText)}</p>
+            <p class="bank-question-title">${studioEscape(q.questionText)}</p>
+ <span class="bank-disclosure-label"><span class="bank-disclosure-text">${q.type === 'mcq' ? 'Xem đáp án' : q.type === 'essay' ? 'Xem barem' : 'Xem mã'}</span><span class="bank-collapse-text">Thu gọn</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></summary>
             ${q.type === 'mcq' ? `
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600 pt-1">
                 <div class="p-1.5 rounded bg-slate-50 border border-slate-100"><b>A.</b> ${studioEscape(q.optionA)}</div>
@@ -155,28 +186,32 @@
               </div>
             ` : ''}
             ${q.type === 'mcq' || q.type === 'essay' ? `
-              <details class="pt-1">
-                <summary class="cursor-pointer font-semibold text-ictu select-none">${q.type === 'mcq' ? 'Xem đáp án đúng' : 'Xem barem chấm điểm'}</summary>
+              <div class="bank-answer">
+
                 <p class="whitespace-pre-wrap break-words text-slate-700 mt-1 p-2 rounded bg-slate-50 border border-slate-200 font-medium">${studioEscape(q.type === 'mcq'
                   ? q.correctOption || 'Chưa chọn đáp án' : q.keyPoints || 'Chưa có barem')}</p>
-              </details>
+              </div>
             ` : ''}
-            ${q.type === 'code' && q.starterCode ? `
-              <pre class="bg-slate-900 text-emerald-300 p-2.5 rounded-lg text-[11px] overflow-x-auto mt-1">${studioEscape(q.starterCode)}</pre>
+            ${q.type === 'code' ? `
+              <pre class="bg-slate-900 text-emerald-300 p-2.5 rounded-lg text-[11px] overflow-x-auto mt-1">${studioEscape(q.starterCode || '')}</pre>
+              <p>${studioEscape(q.keyPoints || 'Chưa có barem')}</p>
             ` : ''}
-          </div>
+          </details>
         </div>
       `;
     }
 
     function openCopyToClassModal() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked'));
+      const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked')).filter(box=>!box.closest('[data-bank-type]').hidden);
       if (checkedBoxes.length === 0) {
         showFloatingToast('Chọn ít nhất một câu hỏi để sao chép.', 'danger');
         return;
       }
       const select = document.getElementById('copyTargetClassSelect');
-      select.innerHTML = currentClassesList.map(c =>
+      const ids=new Set(checkedBoxes.map(box=>box.closest('[data-bank-subject]').dataset.bankSubject));
+      if(ids.size!==1){showFloatingToast('Chọn câu hỏi trong cùng một học phần.','danger');return;}
+      const subjectCode=[...ids][0];
+      select.innerHTML = currentClassesList.filter(c=>String(c.subjectId)===checkedBoxes[0].closest('[data-bank-subject]').dataset.subjectId).map(c =>
         `<option value="${c.id}">${c.classCode} — ${c.className}</option>`
       ).join("");
       document.getElementById('copyToClassModal').classList.remove('hidden');
@@ -186,11 +221,15 @@
       document.getElementById('copyToClassModal').classList.add('hidden');
     }
 
+    let bankCopyPending=false;
     async function executeCopyQuestions() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked'));
+      if(bankCopyPending)return;
+      const checkedBoxes = Array.from(document.querySelectorAll('.q-checkbox:checked')).filter(box=>!box.closest('[data-bank-type]').hidden);
       const qIds = checkedBoxes.map(b => parseInt(b.value));
       const targetClassId = parseInt(document.getElementById('copyTargetClassSelect').value);
 
+      if(!qIds.length||!currentClassesList.some(c=>Number(c.id)===targetClassId))return;
+      bankCopyPending=true;
       try {
         const res = await fetch("/api/lecturer/copy-questions-to-class", {
           method: "POST",
@@ -198,7 +237,7 @@
           body: JSON.stringify({ targetCourseClassId: targetClassId, questionIds: qIds })
         });
         const data = await res.json();
-        if (data.success) {
+        if (res.ok && data.success) {
           showFloatingToast('Đã sao chép câu hỏi vào lớp.', 'success');
           closeCopyToClassModal();
           loadGroupedQuestionBank();
@@ -207,11 +246,14 @@
         }
       } catch (err) {
         showFloatingToast('Không xác nhận được việc sao chép câu hỏi.', 'danger');
-      }
+      } finally {bankCopyPending=false;}
     }
 
     function openImportQuestionsModal() {
       document.getElementById('modal-import-questions').classList.remove('hidden');
+      const subject=document.getElementById('importSubjectSelect');
+      subject.replaceChildren(...Array.from(document.getElementById('examSubjectSelect').options).filter(o=>o.value).map(o=>new Option(o.text,o.value)));
+      subject.onchange=populateImportClassSelect;
       populateImportClassSelect();
     }
 
@@ -222,7 +264,7 @@
     function populateImportClassSelect() {
       const sel = document.getElementById('importClassSelect');
       sel.innerHTML = `<option value="">-- Kho dùng chung toàn học phần --</option>` +
-        currentClassesList.map(c => `<option value="${c.id}">${c.classCode} — ${c.className}</option>`).join("");
+        currentClassesList.filter(c=>String(c.subjectId)===document.getElementById('importSubjectSelect').value).map(c => `<option value="${c.id}">${studioEscape(c.classCode)} — ${studioEscape(c.className)}</option>`).join("");
     }
 
     async function handleBatchImport(e) {
@@ -235,11 +277,12 @@
 
       if (!rawText) return showFloatingToast('Nhập nội dung câu hỏi.', 'danger');
 
+      if(btn.disabled)return;
       btn.disabled = true;
       btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang phân tích...</span>`;
 
       try {
-        const res = await fetch("/api/lecturer/import-questions-batch", {
+        const res = await fetch("/api/lecturer/import-questions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subjectId, courseClassId: classId, rawText })
@@ -260,3 +303,7 @@
         btn.innerHTML = `${uiIcon('upload')} <span>Phân tích &amp; Lưu vào ngân hàng</span>`;
       }
     }
+
+document.getElementById('groupedQuestionBankContainer')?.addEventListener('change',()=>{
+  document.getElementById('btnOpenCopyModal').disabled=!document.querySelector('.q-checkbox:checked');
+});

@@ -3,19 +3,37 @@
 // ==============================================================
     let connection = null;
     let violationCount = 0;
+    let monitorStartPending = false;
+    let monitorConnected = false;
+    let monitorConnectionVersion = 0;
 
-    function updateMonitorConnectionStatus(message, connected) {
+    function updateMonitorConnectionStatus(message, connected, phase = connected ? 'live' : 'disconnected') {
+      monitorConnected = connected;
       const status = document.getElementById('monitorConnectionStatus');
       if (!status) return;
       status.textContent = message;
+      status.dataset.connected=String(connected);
+      status.dataset.phase = phase;
       status.className = `text-xs px-2.5 py-1.5 border rounded-md font-medium whitespace-nowrap ${connected ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}`;
+      const retry = document.getElementById('monitorRetryButton');
+      if (retry) retry.disabled = monitorStartPending || phase === 'reconnecting';
+      const empty = document.getElementById('emptyViolationRow');
+      if (empty) empty.textContent = connected
+        ? 'Chưa nhận cảnh báo trên trình duyệt này. Đây không phải kết luận ca thi không có vi phạm.'
+        : 'Chưa ghi nhận cảnh báo trong phiên theo dõi này. Dữ liệu có thể chưa đầy đủ khi giám sát chưa kết nối.';
     }
 
     function initSignalR() {
-      if (typeof signalR === 'undefined') {
-        updateMonitorConnectionStatus('Không tải được kết nối giám sát', false);
+      if (monitorStartPending) return;
+      if (!navigator.onLine) {
+        updateMonitorConnectionStatus('Trình duyệt đang ngoại tuyến. Cảnh báo có thể chưa đầy đủ.', false, 'offline');
         return;
       }
+      if (typeof signalR === 'undefined') {
+        updateMonitorConnectionStatus('Không tải được kết nối giám sát. Thư viện kết nối chưa sẵn sàng; thử lại hoặc tải lại trang khi có mạng.', false, 'unavailable');
+        return;
+      }
+      if (!connection) {
       connection = new signalR.HubConnectionBuilder().withUrl("/examHub").withAutomaticReconnect().build();
       connection.on("OnViolationAlert", function (data) {
         violationCount++;
@@ -29,20 +47,24 @@
 
         const tableBody = document.getElementById('violationTableBody');
         const emptyRow = document.getElementById('emptyViolationRow');
-        if (emptyRow) emptyRow.remove();
+        if (emptyRow) emptyRow.hidden = true;
+        document.getElementById('monitorViolationScroll')?.classList.remove('hidden');
 
         if (tableBody) {
           const tr = document.createElement('tr');
-          tr.className = "pulse-alert font-medium";
-          setTimeout(() => tr.classList.remove('pulse-alert'), 4000);
+          const eventLabel = data.violationType === 'MonitoringBlockedApp'
+            ? ['Ứng dụng bị cấm', data.details].filter(Boolean).join(' · ')
+            : data.violationType === 'FocusLost' ? 'Rời cửa sổ thi' : data.violationType;
+          tr.setAttribute('role', 'row');
           tr.innerHTML = `
-            <td class="text-slate-500 font-mono text-xs">${escapeNotificationHtml(data.timestamp || new Date().toLocaleTimeString('vi-VN'))}</td>
-            <td class="font-mono font-bold text-ictu">${escapeNotificationHtml(data.studentCode)}</td>
-            <td class="text-slate-900">${escapeNotificationHtml(data.studentName || 'Sinh viên')}</td>
-            <td class="text-rose-700 font-semibold"><span class="inline-flex items-center gap-1.5">${uiIcon('alert-triangle', 'ui-icon-xs text-rose-600')} ${escapeNotificationHtml(data.violationType === 'MonitoringBlockedApp' ? 'App bị cấm · ' + data.details : data.violationType)}</span></td>
-            <td><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Cảnh báo</span></td>
+            <td role="cell">${escapeNotificationHtml(data.timestamp || new Date().toLocaleTimeString('vi-VN'))}</td>
+            <td role="cell">${escapeNotificationHtml(data.studentCode)}</td>
+            <td role="cell">${escapeNotificationHtml(data.studentName || 'Sinh viên')}</td>
+            <td role="cell">${escapeNotificationHtml(eventLabel)}</td>
+            <td role="cell"><span>${uiIcon('alert-triangle', 'ui-icon-xs')} Cảnh báo</span></td>
           `;
           tableBody.insertBefore(tr, tableBody.firstChild);
+          document.getElementById('monitorAlertCount').textContent = tableBody.rows.length;
         }
 
         const blocked = data.violationType === 'MonitoringBlockedApp';
@@ -72,28 +94,63 @@
         loadExams();
       });
 
-      connection.onreconnecting(() => updateMonitorConnectionStatus('Đang kết nối lại giám sát…', false));
+      connection.onreconnecting(() => {
+        ++monitorConnectionVersion;
+        updateMonitorConnectionStatus('Đang kết nối lại giám sát… Cảnh báo đã nhận có thể chưa đầy đủ.', false, 'reconnecting');
+      });
       connection.onreconnected(async () => {
+        const version = ++monitorConnectionVersion;
+        updateMonitorConnectionStatus('Đang xác nhận lại quyền giám sát…', false, 'reconnecting');
         try {
           await connection.invoke('JoinLecturerMonitor');
-          updateMonitorConnectionStatus('Đang giám sát trực tiếp', true);
+          if (version !== monitorConnectionVersion) return;
+          if (navigator.onLine) updateMonitorConnectionStatus('Đang giám sát trực tiếp. Chỉ ghi nhận từ lúc kết nối.', true);
         } catch (error) {
+          if (version !== monitorConnectionVersion) return;
           console.error('Không thể tham gia lại giám sát:', error);
-          updateMonitorConnectionStatus('Không thể khôi phục giám sát', false);
+          updateMonitorConnectionStatus('Không thể khôi phục giám sát. Kiểm tra phiên đăng nhập và quyền giảng viên rồi thử lại.', false, 'error');
         }
       });
-      connection.onclose(() => updateMonitorConnectionStatus('Giám sát đã ngắt kết nối', false));
-      connection.start()
-        .then(() => connection.invoke('JoinLecturerMonitor'))
-        .then(() => updateMonitorConnectionStatus('Đang giám sát trực tiếp', true))
+      connection.onclose(() => {
+        ++monitorConnectionVersion;
+        updateMonitorConnectionStatus('Giám sát đã ngắt kết nối. Nhật ký đang thấy có thể chưa đầy đủ; thử lại để tiếp tục.', false);
+      });
+      }
+      if (monitorConnected) return;
+      monitorStartPending = true;
+      const version = ++monitorConnectionVersion;
+      updateMonitorConnectionStatus('Đang kết nối giám sát…', false, 'connecting');
+      return Promise.resolve().then(() => connection.state === 'Connected' ? undefined : connection.start())
+        .then(() => version === monitorConnectionVersion && navigator.onLine ? connection.invoke('JoinLecturerMonitor') : undefined)
+        .then(() => {
+          if (version !== monitorConnectionVersion) return;
+          if (navigator.onLine) updateMonitorConnectionStatus('Đang giám sát trực tiếp. Chỉ ghi nhận từ lúc kết nối.', true);
+          else updateMonitorConnectionStatus('Trình duyệt đang ngoại tuyến. Dữ liệu có thể chưa đầy đủ.', false, 'offline');
+        })
         .catch(error => {
+          if (version !== monitorConnectionVersion) return;
           console.error('Kết nối giám sát thất bại:', error);
-          updateMonitorConnectionStatus('Không kết nối được giám sát', false);
+          updateMonitorConnectionStatus('Không kết nối được giám sát. Kiểm tra mạng, phiên đăng nhập và quyền giảng viên rồi thử lại.', false, 'error');
+        }).finally(() => {
+          monitorStartPending = false;
+          const retry = document.getElementById('monitorRetryButton');
+          if (retry) retry.disabled = document.getElementById('monitorConnectionStatus')?.dataset.phase === 'reconnecting';
         });
     }
 
+    window.addEventListener('offline', () => {
+      ++monitorConnectionVersion;
+      updateMonitorConnectionStatus('Trình duyệt đang ngoại tuyến. Cảnh báo có thể chưa đầy đủ.', false, 'offline');
+    });
+    window.addEventListener('online', () => {
+      if (!monitorConnected) updateMonitorConnectionStatus('Mạng đã trở lại. Thử lại kết nối để xác nhận trạng thái giám sát.', false);
+    });
+
     function clearViolationLogs() {
-      document.getElementById('violationTableBody').innerHTML = `<tr id="emptyViolationRow"><td colspan="5" class="py-8 text-center text-slate-400">Chưa ghi nhận hành vi vi phạm nào.</td></tr>`;
+      document.getElementById('violationTableBody').replaceChildren();
+      document.getElementById('monitorAlertCount').textContent = '0';
+      document.getElementById('emptyViolationRow').hidden = false;
+      document.getElementById('monitorViolationScroll').classList.add('hidden');
       violationCount = 0;
       document.getElementById('cheatBadge').classList.add('hidden');
       document.getElementById('statCheats').innerText = "0";
@@ -103,8 +160,11 @@
     // VIOLATIONS TIMELINE & LIVE CONTROLS
     // ==========================================
     let currentTimelineSessionId = null;
+    let timelineRequestVersion = 0;
 
     async function openViolationsTimeline(sessionId, studentName) {
+      const version = ++timelineRequestVersion;
+      const current = () => version === timelineRequestVersion && currentTimelineSessionId === sessionId;
       currentTimelineSessionId = sessionId;
       document.getElementById('modal-violations-timeline').classList.remove('hidden');
       document.getElementById('timelineStudentTitle').innerText = `Thí sinh: ${studentName || 'Mã phiên #' + sessionId}`;
@@ -112,22 +172,29 @@
       const history = document.getElementById('unknownAppHistory');
       history.textContent = 'Đang tải…';
       fetch('/api/lecturer/sessions/' + sessionId + '/history?observationsOnly=true')
-        .then(response => response.json())
+        .then(async response => {
+          if(!response.ok)throw new Error('HTTP '+response.status);
+          const rows=await response.json();
+          if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.action!=='string'))throw new Error('Dữ liệu nhật ký không hợp lệ');
+          return rows;
+        })
         .then(rows => {
-          if (currentTimelineSessionId !== sessionId) return;
+          if (!current()) return;
           history.textContent = rows.filter(row => row.action === 'MonitoringUnknownApp')
             .map(row => new Date(row.changedAtUtc).toLocaleString('vi-VN') + ' · ' + JSON.parse(row.afterJson).app)
             .join('\n') || 'Chưa ghi nhận ứng dụng nào.';
-        }).catch(() => {
-          if (currentTimelineSessionId === sessionId) history.textContent = 'Không tải được nhật ký ứng dụng.';
+        }).catch(error => {
+          if (current()) history.textContent = 'Không tải được nhật ký ứng dụng ('+error.message+'). Đóng và mở lại để thử lại.';
         });
       const tbody = document.getElementById('timelineTableBody');
       tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400">Đang tải nhật ký giám sát...</td></tr>`;
 
       try {
         const res = await fetch(`/api/lecturer/violations/${sessionId}/timeline`);
+        if(!res.ok)throw new Error(res.status===403?'Không có quyền xem nhật ký (HTTP 403)':'Không tải được nhật ký (HTTP '+res.status+')');
         const logs = await res.json();
-        if (currentTimelineSessionId !== sessionId) return;
+        if(!Array.isArray(logs)||logs.some(row=>!row||typeof row.violationType!=='string'))throw new Error('Dữ liệu nhật ký không hợp lệ');
+        if (!current()) return;
         if (logs.length === 0) {
           tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-emerald-700 font-medium">Không có vi phạm quy chế nào trong suốt phiên thi.</td></tr>`;
           return;
@@ -146,12 +213,13 @@
           </tr>
         `).join("");
       } catch (err) {
-        if (currentTimelineSessionId !== sessionId) return;
-        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-600">Lỗi: ${escapeNotificationHtml(err.message)}</td></tr>`;
+        if (!current()) return;
+        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-600">${escapeNotificationHtml(err.message)}. Đóng và mở lại để thử lại.</td></tr>`;
       }
     }
 
     function closeViolationsTimeline() {
+      ++timelineRequestVersion;
       document.getElementById('modal-violations-timeline').classList.add('hidden');
     }
 

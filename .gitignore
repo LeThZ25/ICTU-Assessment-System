@@ -48,3 +48,40 @@ Thumbs.db
 *.tmp
 scripts/
 tests/test_remote_module3.py
+
+
+# 6. Internal Markdown; keep README and repository agent skills
+*.[mM][dD]
+!README.md
+!/.agents/skills/**/scripts/
+!/.agents/skills/**/*.[mM][dD]
+
+# 7. Local QA, IDE, dependencies and generated deployment outputs
+/.test-runtime/
+/backend_api/uat-results/
+.idea/
+node_modules/
+publish/
+.pytest_cache/
+.ruff_cache/
+
+# 8. Database sidecars, temporary DB copies and private deployment files
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3-shm
+*.sqlite3-wal
+*.db.pending-*
+*.sqlite.pending-*
+*.sqlite3.pending-*
+*.publishsettings
+*.pubxml
+*.pubxml.user
+*.pfx
+*.p12
+*.pem
+*.key
+appsettings.Local.json
+appsettings.*.local.json
+appsettings.Production.json
+/backend_api/.dotnet-cli/

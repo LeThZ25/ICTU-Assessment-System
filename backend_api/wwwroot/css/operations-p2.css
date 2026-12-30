@@ -1,0 +1,15 @@
+/* Lecturer overview and exam operations only. */
+.lecturer-portal #deskExams .desk-hero-top>span{color:#d4e8fa}
+.lecturer-portal #deskExams .desk-hero-timer>.ui-icon{color:#d4e8fa}
+#lecturerMain #tab-dashboard>.ui-card:first-child{border:0;box-shadow:none;background:transparent;padding:0}
+#tab-dashboard>.ui-card:first-child h2{font-size:28px;letter-spacing:-.025em}
+#tab-dashboard .desk-live-section{background:white;border:1px solid #dce5ee;border-radius:8px;overflow:hidden}
+#lecturerMain #deskExams{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,.8fr);gap:0;padding:0;margin:0}
+#lecturerMain #deskExams .desk-hero{background:#082f57;border:0;border-radius:0;padding:26px;min-height:0;gap:20px}
+#lecturerMain #deskExams .desk-queue{background:white;border:0;border-radius:0;padding:22px;min-height:0}
+#deskExams .desk-queue li{padding:12px 0;border-bottom:1px solid #e1e8f0}
+#deskExams .desk-queue li strong{font-size:14px}
+#deskExams .desk-queue small{color:#526986}
+#lecturerMain #deskExamSelect{white-space:nowrap;line-height:1.4;text-overflow:ellipsis}
+#tab-dashboard .desk-class-list{border:0;border-radius:0}
+@media(max-width:900px){#lecturerMain #deskExams{grid-template-columns:minmax(0,1fr)}#lecturerMain #deskExams .desk-hero{padding:20px}#tab-dashboard>.ui-card:first-child h2{font-size:23px}}

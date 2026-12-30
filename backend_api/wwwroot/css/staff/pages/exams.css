@@ -1,0 +1,47 @@
+#tab-exams search{background:white;border:1px solid #dce5ee;border-radius:6px;padding:14px;gap:12px}
+#tab-exams #examsListContainer .exam-line h5{font-size:16px;line-height:1.4}
+#tab-exams #examsListContainer .exam-actions{display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;align-items:flex-start}
+#tab-exams .exam-actions>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%;width:max-content;justify-content:flex-start}
+#tab-exams .exam-action-label{flex-basis:100%;font-size:12px;font-weight:600;color:#52667c}
+#tab-exams .exam-total-count{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid #cadced;border-radius:999px;background:#f6faff;color:#234b72;font-size:13px;white-space:nowrap}
+#tab-exams .exam-total-count strong{font-weight:700;font-variant-numeric:tabular-nums;color:#0055a5}
+#tab-exams .exam-room-state{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #d3dee8;border-radius:6px;background:#f1f5f9;color:#405670;font-size:12px;line-height:1.4;white-space:nowrap}
+#tab-exams .exam-room-state.is-open{background:#ecf8f1;color:#176644;border-color:#bedfce}
+#tab-exams .exam-otp-duration{min-height:36px;font-size:12px}
+#tab-exams #examsListContainer .exam-line .ui-btn-sm{min-height:36px}
+@media(max-width:520px){#tab-exams #examsListContainer{padding:0 12px}#tab-exams search{padding:12px}#tab-exams #openExams{padding:12px}}
+#lecturerMain #tab-exams>.ui-card{border:0;box-shadow:none;background:transparent;padding:0}
+#tab-exams .ui-card-header{align-items:center;flex-wrap:wrap;gap:16px}
+#tab-exams .ui-card-title{font-size:28px;color:#082f57}
+#tab-exams #openExams{background:#082f57;border:0;border-radius:10px;padding:20px;color:white}
+#tab-exams #openExams h3,#tab-exams #openExams h2{color:white}
+#tab-exams #openExamRows{display:grid;gap:12px;margin-top:14px}
+#tab-exams #openExamRows>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;background:white;border:1px solid #d5e4f2;border-radius:8px;padding:18px;color:#082f57}
+#tab-exams #openExamRows strong{display:block;font-size:16px;line-height:1.5;margin-bottom:5px;overflow-wrap:anywhere}
+#tab-exams #openExamRows .room-access{display:grid;gap:12px;min-width:0;justify-items:start}
+#tab-exams #openExamRows .room-access>[data-otp-card]{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#tab-exams #openExamRows [data-otp-secret]{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
+#tab-exams #openExamRows .room-renew{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tab-exams #openExamRows .room-renew label{display:inline-flex;align-items:center;gap:8px}
+#tab-exams #examsListContainer{background:transparent;border:0;padding:0;display:grid;gap:20px}
+#tab-exams .exam-subject{background:white;border:1px solid #d8e3ef;border-radius:9px;overflow:hidden}
+#tab-exams .exam-subject>div:first-child{background:#edf5ff}
+#tab-exams .exam-subject h4{white-space:normal;overflow-wrap:anywhere;font-size:16px}
+#tab-exams #examsListContainer .exam-line{padding:16px;border:1px solid #d9e4ef;border-radius:7px;grid-template-columns:minmax(0,1fr);gap:14px}
+#tab-exams .exam-line h5{font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+#tab-exams .ui-toolbar{flex-wrap:wrap}
+@media(max-width:700px){#tab-exams #openExamRows>li{grid-template-columns:minmax(0,1fr);padding:14px}#tab-exams .ui-card-title{font-size:24px}}
+@media(min-width:1200px){#tab-exams #openExamRows>li{grid-template-columns:minmax(0,1fr) minmax(0,auto)}#tab-exams #openExamRows .room-access{justify-self:end;max-width:460px}}
+
+#tab-exams .exam-subject>div:last-child{padding:18px}
+#tab-exams .exam-subject>div:last-child>div>div:first-child{padding:4px 2px 10px}
+@media(max-width:1100px){#tab-exams #examsListContainer .exam-line .ui-btn-sm,#tab-exams button,#lecturerMain #tab-exams select,#lecturerMain #tab-exams search input{min-height:44px;min-width:44px}}
+@media(min-width:1200px){
+ #tab-exams #examsListContainer .exam-actions{min-width:0}
+ #tab-exams .exam-actions>div{display:grid;grid-template-columns:repeat(4,max-content)}
+ #tab-exams .exam-actions>.exam-review-actions{grid-template-columns:repeat(3,max-content)}
+ #tab-exams .exam-action-label{grid-column:1/-1}
+ #tab-exams .exam-room-actions .toolbar-field{display:grid;gap:4px}
+ #tab-exams .exam-room-actions>button{align-self:end}
+ #tab-exams .exam-review-actions{margin-left:auto}
+}

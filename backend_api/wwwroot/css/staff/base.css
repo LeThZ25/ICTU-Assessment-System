@@ -1,0 +1,66 @@
+/* Shared staff primitives. Page-specific controls retain their owners. */
+:is(.admin-portal,.lecturer-portal){font-family:var(--staff-font);color:var(--staff-navy)}
+:is(.admin-portal,.lecturer-portal) :focus-visible{outline:3px solid var(--staff-blue);outline-offset:3px}
+
+@layer lecturerBase {
+  .lecturer-portal {
+    display: flex;
+    min-height: 100dvh;
+    font-size: 14px;
+  }
+  .lecturer-portal :where(.portal-workspace, #mainSidebar, .modal-surface, dialog) {
+    & , & * { box-sizing: border-box; min-width: 0; }
+    & :is(h1,h2,h3,h4,h5,p,ul,fieldset) { margin: 0; }
+    & :is(button, input, select, textarea) { font: inherit; color: inherit; max-width: 100%; }
+    & button { background: transparent; border: none; cursor: pointer; padding: 4px; }
+    & :is(button,summary):disabled { cursor: default; opacity: .55; }
+    & :where(h2,h3,h4,h5) { font-size: 1rem; }
+    & .flex { display: flex; gap: 8px; }
+    & .inline-flex { display: inline-flex; gap: 6px; }
+    & .flex-col { flex-direction: column; }
+    & .flex-wrap { flex-wrap: wrap; }
+    & .flex-1 { flex: 1; }
+    & .items-center { align-items: center; }
+    & .justify-between { justify-content: space-between; }
+    & .justify-end { justify-content: flex-end; }
+    & .justify-center { justify-content: center; }
+    & .grid { display: grid; gap: 16px; }
+    & .block { display: block; }
+    & .w-full { width: 100%; }
+    & .text-xs { font-size: 13px; }
+    & .text-sm { font-size: 14px; }
+    & .text-left { text-align: left; }
+    & .text-center { text-align: center; }
+    & .font-semibold, & .font-bold { font-weight: 600; }
+    & .truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    & .overflow-x-auto { overflow-x: auto; }
+    & .overflow-y-auto { overflow-y: auto; }
+    & [class*="space-y-"] > * + * { margin-top: 12px; }
+    & .relative { position: relative; }
+    & .absolute { position: absolute; }
+    & .text-ictu { color: #0055a5; }
+    & .bg-slate-50 { background: #f8fafc; }
+    & .bg-white { background: white; }
+    & :is(.p-3,.p-4,.p-5,.p-6) { padding: 16px; }
+    & :is(.px-4,.px-5,.px-6) { padding-inline: 16px; }
+    & :is(.py-3,.py-4,.py-5) { padding-block: 12px; }
+    & .border { border: 1px solid #dbe2ea; }
+    & [class*="rounded"] { border-radius: 6px; }
+    & .hidden { display: none; }
+    @media (min-width: 768px) {
+      & [class*=":grid-cols-2"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      & [class*="md:grid-cols-3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+      & [class*="md:grid-cols-4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+    }
+    @media (min-width: 1160px) {
+      & [class*="lg:grid-cols-3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+      & [class*="lg:grid-cols-4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+      & [class*="lg:col-span-2"] { grid-column: span 2; }
+    }
+  }
+}
+.lecturer-portal :is(.portal-workspace,#mainSidebar,.modal-surface) :focus-visible {
+  outline: 3px solid #0055a5;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}

@@ -7,108 +7,115 @@
       if (styleEl) styleEl.remove();
     }
 
-    function saveSystemSettings() {
-      const name = document.getElementById('settingLecturerName')?.value;
-      const dept = document.getElementById('settingLecturerDept')?.value;
-      const subject = document.getElementById('settingLecturerSubject')?.value;
-      const title = document.getElementById('settingLecturerTitle')?.value;
-      const phone = document.getElementById('settingLecturerPhone')?.value;
 
-      const settings = {
-        maxViolations: document.getElementById('settingMaxViolations')?.value,
-        blurTimeout: document.getElementById('settingBlurTimeout')?.value,
-        lockKeyCombos: document.getElementById('settingLockKeyCombos')?.checked,
-        blockExternalApps: document.getElementById('settingBlockExternalApps')?.checked,
-        defaultDuration: document.getElementById('settingDefaultDuration')?.value,
-        defaultAccessCode: document.getElementById('settingDefaultAccessCode')?.value,
-        autoShuffle: document.getElementById('settingAutoShuffle')?.checked,
-        studentChat: document.getElementById('settingStudentChat')?.checked,
-        aiEndpoint: document.getElementById('settingAiEndpoint')?.value,
-        aiModel: document.getElementById('settingAiModel')?.value,
-        fallbackMatrix: document.getElementById('settingFallbackMatrix')?.checked,
-        lecturerName: name,
-        lecturerEmail: document.getElementById('settingLecturerEmail')?.value,
-        lecturerDept: dept,
-        lecturerSubject: subject,
-        lecturerTitle: title,
-        lecturerPhone: phone,
-        fontSize: document.getElementById('settingFontSize')?.value,
-        sidebarCompact: document.getElementById('settingSidebarCompact')?.checked,
-        showSeconds: document.getElementById('settingShowSeconds')?.checked
-      };
-
-      sessionStorage.setItem('ictu_system_settings', JSON.stringify(settings));
-
-      if (name) {
-        currentUser.fullName = name;
-        if (title) currentUser.title = title;
-        sessionStorage.setItem('ictu_lecturer_session', JSON.stringify(currentUser));
-        const sb = document.getElementById('sidebarUserName');
-        const tb = document.getElementById('topBarUserName');
-        if (sb) sb.innerText = name;
-        if (tb) tb.innerText = name;
-      }
-
-      showFloatingToast('Đã lưu cài đặt giảng viên.', 'success');
+    function settingsStorageKey(){
+      return 'ictu_display_preferences:'+String(currentUser?.email||'').trim().toLowerCase();
     }
-
-    function loadSystemSettings() {
+    document.getElementById('compactMenu').addEventListener('click',()=>{
+      if (!currentUser?.email) return;
+      const checkbox = document.getElementById('settingSidebarCompact');
+      checkbox.checked = !document.getElementById('mainSidebar').classList.contains('w-20');
+      toggleCompactSidebar(checkbox.checked);
       try {
-        const raw = sessionStorage.getItem('ictu_system_settings');
-        if (!raw) return;
-        const s = JSON.parse(raw);
-        if (s.maxViolations && document.getElementById('settingMaxViolations')) document.getElementById('settingMaxViolations').value = s.maxViolations;
-        if (s.blurTimeout && document.getElementById('settingBlurTimeout')) document.getElementById('settingBlurTimeout').value = s.blurTimeout;
-        if (s.lockKeyCombos !== undefined && document.getElementById('settingLockKeyCombos')) document.getElementById('settingLockKeyCombos').checked = s.lockKeyCombos;
-        if (s.blockExternalApps !== undefined && document.getElementById('settingBlockExternalApps')) document.getElementById('settingBlockExternalApps').checked = s.blockExternalApps;
-        if (s.defaultDuration && document.getElementById('settingDefaultDuration')) document.getElementById('settingDefaultDuration').value = s.defaultDuration;
-        if (s.defaultAccessCode && document.getElementById('settingDefaultAccessCode')) document.getElementById('settingDefaultAccessCode').value = s.defaultAccessCode;
-        if (s.autoShuffle !== undefined && document.getElementById('settingAutoShuffle')) document.getElementById('settingAutoShuffle').checked = s.autoShuffle;
-        if (s.studentChat !== undefined && document.getElementById('settingStudentChat')) document.getElementById('settingStudentChat').checked = s.studentChat;
-        if (s.aiEndpoint && document.getElementById('settingAiEndpoint')) document.getElementById('settingAiEndpoint').value = s.aiEndpoint;
-        if (s.aiModel && document.getElementById('settingAiModel')) document.getElementById('settingAiModel').value = s.aiModel;
-        if (s.fallbackMatrix !== undefined && document.getElementById('settingFallbackMatrix')) document.getElementById('settingFallbackMatrix').checked = s.fallbackMatrix;
-        if (s.lecturerName && document.getElementById('settingLecturerName')) document.getElementById('settingLecturerName').value = s.lecturerName;
-        if (s.lecturerEmail && document.getElementById('settingLecturerEmail')) document.getElementById('settingLecturerEmail').value = s.lecturerEmail;
-        if (s.lecturerDept && document.getElementById('settingLecturerDept')) document.getElementById('settingLecturerDept').value = s.lecturerDept;
-        if (s.lecturerSubject && document.getElementById('settingLecturerSubject')) document.getElementById('settingLecturerSubject').value = s.lecturerSubject;
-        if (s.lecturerTitle && document.getElementById('settingLecturerTitle')) document.getElementById('settingLecturerTitle').value = s.lecturerTitle;
-        if (s.lecturerPhone && document.getElementById('settingLecturerPhone')) document.getElementById('settingLecturerPhone').value = s.lecturerPhone;
-        if (s.fontSize && document.getElementById('settingFontSize')) {
-          document.getElementById('settingFontSize').value = s.fontSize;
-          applyFontSizePreference(s.fontSize);
-        }
-        if (s.sidebarCompact !== undefined && document.getElementById('settingSidebarCompact')) {
-          document.getElementById('settingSidebarCompact').checked = s.sidebarCompact;
-          toggleCompactSidebar(s.sidebarCompact);
-        }
-        if (s.showSeconds !== undefined && document.getElementById('settingShowSeconds')) {
-          document.getElementById('settingShowSeconds').checked = s.showSeconds;
-          toggleShowSeconds(s.showSeconds);
-        }
-      } catch (e) {
-        console.warn("Could not load system settings:", e);
+        const key = settingsStorageKey();
+        const saved = JSON.parse(sessionStorage.getItem(key) || '{}');
+        sessionStorage.setItem(key, JSON.stringify({...saved,sidebarCompact:checkbox.checked}));
+      } catch {
+        showFloatingToast('Menu đã đổi trong trang này. Không thể lưu tùy chọn.', 'danger');
+      }
+    });
+    function saveSystemSettings(){
+      if(!currentUser?.email)return;
+      try{
+        sessionStorage.setItem(settingsStorageKey(),JSON.stringify({
+          fontSize:document.getElementById('settingFontSize').value,
+          sidebarCompact:document.getElementById('settingSidebarCompact').checked,
+          showSeconds:document.getElementById('settingShowSeconds').checked
+        }));
+        document.getElementById('settingsPreferenceStatus').textContent='Đã lưu cho tài khoản hiện tại trong tab này.';
+        showFloatingToast('Đã lưu tùy chọn hiển thị cho tài khoản trong tab này.','success');
+      }catch{
+        document.getElementById('settingsPreferenceStatus').textContent='Không lưu được tùy chọn. Thay đổi hiện tại chỉ đang được xem thử.';
+        showFloatingToast('Không lưu được tùy chọn trên trình duyệt này.','danger');
+      }
+    }
+    function loadSystemSettings(){
+      if(!currentUser?.email)return;
+      let value={};
+      try{value=JSON.parse(sessionStorage.getItem(settingsStorageKey())||'{}')||{}}catch{}
+      const user=currentUser||{};
+      const fields={Name:user.fullName||'',Email:user.email||'',Title:user.title||'',Dept:'',Subject:'',Phone:''};
+      for(const [field,text]of Object.entries(fields)){
+        const input=document.getElementById('settingLecturer'+field);
+        if(input)input.value=text||'Chưa có thông tin xác minh';
+      }
+      const fontSelect=document.getElementById('settingFontSize');
+      fontSelect.value=[...fontSelect.options].some(o=>o.value===value.fontSize)?value.fontSize:fontSelect.options[1]?.value||fontSelect.options[0].value;
+      document.getElementById('settingSidebarCompact').checked=value.sidebarCompact===true;
+      document.getElementById('settingShowSeconds').checked=value.showSeconds!==false;
+      applyFontSizePreference(fontSelect.value);
+      toggleCompactSidebar(value.sidebarCompact===true);
+      toggleShowSeconds(value.showSeconds!==false);
+      document.getElementById('settingsSessionRole').textContent = user.role === 'Lecturer' ? 'Giảng viên (Lecturer)' : user.role || 'Chưa xác minh';
+      document.getElementById('settingsPreferenceStatus').textContent='Chưa thay đổi tùy chọn đã lưu.';
+      let identity=document.getElementById('settingsIdentity');
+      if(!identity){identity=document.createElement('div');identity.id='settingsIdentity';document.getElementById('setSubTabAccount').firstElementChild.prepend(identity)}
+      identity.replaceChildren();
+      const name=document.createElement('strong'),email=document.createElement('span');
+      name.textContent=user.fullName||'Giảng viên';email.textContent=user.email;
+      identity.append(name,email);
+      for(const id of ['setSubTabExamPolicy','setSubTabAdvanced']){
+        document.querySelectorAll('#'+id+' input,#'+id+' select,#'+id+' button').forEach(el=>el.disabled=true);
       }
     }
 
-    async function testAiConnection() {
-      const btn = document.getElementById('btnTestAiConn');
-      const statusEl = document.getElementById('aiConnStatus');
-      const endpoint = document.getElementById('settingAiEndpoint').value.trim();
-
-      btn.disabled = true;
-      btn.innerText = "Đang kiểm tra...";
-      statusEl.innerHTML = `<span class="text-amber-700 font-medium inline-flex items-center gap-1.5">${uiIcon('spinner', 'ui-icon-xs ui-spin')} Đang kết nối tới ${escapeNotificationHtml(endpoint)}...</span>`;
-
-      const startTime = Date.now();
-      try {
-        await fetch(endpoint, { method: "GET", mode: "no-cors" });
-        const ping = Date.now() - startTime;
-        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold inline-flex items-center gap-1.5">${uiIcon('check-circle', 'ui-icon-xs')} Dịch vụ AI phản hồi (Độ trễ: ${ping}ms).</span>`;
-      } catch (err) {
-        statusEl.innerHTML = `<span class="text-slate-700 font-medium inline-flex items-center gap-1.5">${uiIcon('info', 'ui-icon-xs text-ictu')} Dịch vụ AI ngoại tuyến. Hệ thống LCMS vẫn hoạt động với mẫu câu hỏi cục bộ.</span>`;
-      } finally {
-        btn.disabled = false;
-        btn.innerText = "Kiểm tra";
-      }
+    function resetDisplayPreferences(){
+      if(!currentUser?.email)return;
+      document.getElementById('settingFontSize').value='text-base';
+      document.getElementById('settingSidebarCompact').checked=false;
+      document.getElementById('settingShowSeconds').checked=true;
+      applyFontSizePreference('text-base');
+      toggleCompactSidebar(false);
+      toggleShowSeconds(true);
+      document.getElementById('settingsPreferenceStatus').textContent='Đã xem thử mặc định. Bấm Lưu để giữ thay đổi.';
     }
+
+    document.getElementById('setSubTabAppearance')?.addEventListener('change',()=>{
+      document.getElementById('settingsPreferenceStatus').textContent='Thay đổi đang được xem thử, chưa lưu. Tải lại sẽ dùng tùy chọn đã lưu.';
+    });
+
+
+(() => {
+  document.querySelectorAll('#tab-help [data-help-route]').forEach(button => {
+    button.addEventListener('click', () => switchTab(button.dataset.helpRoute));
+  });
+  const button = document.getElementById('helpCopySample');
+  const sample = document.getElementById('helpImportSample');
+  const status = document.getElementById('helpCopyStatus');
+  document.getElementById('importSample').textContent=sample.textContent;
+  document.getElementById('copyImportExample').onclick=async()=>{
+    const feedback=document.getElementById('importCopyState');
+    try{await navigator.clipboard.writeText(sample.textContent);feedback.textContent='Đã sao chép mẫu.'}
+    catch{feedback.textContent='Chọn nội dung mẫu để sao chép thủ công.'}
+  };
+  let copyVersion = 0;
+  async function copySample(){
+    const version = ++copyVersion;
+    status.textContent = '';
+    try {
+      await navigator.clipboard.writeText(sample.textContent);
+      if(version === copyVersion) status.textContent = 'Đã sao chép mẫu trắc nghiệm.';
+    } catch {
+      if(version !== copyVersion) return;
+      status.textContent = 'Không sao chép được. Chọn văn bản mẫu và sao chép thủ công.';
+      const range = document.createRange();range.selectNodeContents(sample);
+      const selection = window.getSelection();selection.removeAllRanges();selection.addRange(range);
+      sample.parentElement.focus({preventScroll:true});
+    }
+  }
+  if('CommandEvent' in window){
+    sample.addEventListener('command', event => {
+      if(event.command === '--copy' && event.source === button) copySample();
+    });
+  } else button.addEventListener('click', copySample);
+})();

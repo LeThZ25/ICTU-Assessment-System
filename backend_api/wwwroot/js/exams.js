@@ -68,22 +68,23 @@
         const owner = currentUser?.email || '';
         if (deskFocusOwner !== owner) { deskFocusOwner = owner; deskFocusExamId = null; }
         const first = active.find(e => String(e.id) === deskFocusExamId) || active[0];
+        desk.setAttribute('aria-label', 'Ca thi đang mở: ' + active.length);
         deskFocusExamId = first ? String(first.id) : null;
         const meta = e => [e.courseClassCode || e.subjectName || 'Toàn học phần', e.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk',
           e.totalQuestions == null ? null : Number(e.totalQuestions) + ' câu hỏi'].filter(Boolean).map(escapeNotificationHtml).join(' · ');
         const extra = active.filter(e => String(e.id) !== deskFocusExamId).slice(0,5);
         if (!first) {
-          desk.innerHTML = `<li class="desk-empty"><div><strong>Chưa có ca thi đang mở</strong><p>Khi mở phòng thi, bạn có thể theo dõi trạng thái tại đây.</p></div><button type="button" onclick="switchTab('exams')">Quản lý ca thi</button></li>`;
+          desk.innerHTML = `<li class="desk-hero"><div class="desk-hero-top"><span class="desk-hero-state"><span aria-hidden="true" class="desk-state-dot"></span>Chưa mở phòng</span></div><div class="desk-hero-title"><strong>Sẵn sàng cho ca thi tiếp theo</strong><small class="desk-hero-meta">Chưa có ca thi đang mở. Chọn bài đánh giá để mở phòng thi.</small></div><div class="desk-hero-action"><button type="button" onclick="switchTab('exams')">Quản lý ca thi <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button></div><figure class="desk-blueprint"><img src="/images/ictu-dashboard-blueprint-alpha.png" alt="" width="1448" height="1086"></figure></li><li class="desk-queue"><header><h3>Ca thi khác đang mở</h3><span>0 ca</span></header><ul><li class="desk-queue-empty">Không có ca thi đang mở.</li></ul><button class="desk-all-exams" type="button" onclick="switchTab('exams')">Quản lý tất cả ca thi</button></li>`;
         } else {
           const countdown = first.requiresOtp
             ? '<div><span class="hero-timer-value" data-desk-otp-expires="' + escapeNotificationHtml(first.otpExpiresAtUtc || '') + '">…</span><span class="hero-timer-label">Hạn OTP còn lại</span></div>'
             : '<div><span class="hero-timer-value hero-timer-fixed">Mã phòng cố định</span><span class="hero-timer-label">Mã truy cập của ca thi</span></div>';
           desk.innerHTML = `<li class="desk-hero">
-            <div class="desk-hero-top">${active.length > 1 ? '<label for="deskExamSelect">Theo dõi ca thi</label>' : '<span>Theo dõi ca thi</span>'}${active.length > 1 ? `<select id="deskExamSelect" aria-label="Chọn ca thi đang mở">${active.map(e=>`<option value="${Number(e.id)}"${String(e.id) === deskFocusExamId ? ' selected' : ''}>${escapeNotificationHtml([e.courseClassCode || e.subjectName, e.title].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : ''}</div>
-            <div class="desk-hero-title"><strong>${escapeNotificationHtml(first.title)}</strong><small class="desk-hero-meta"><span>${meta(first)}</span><span class="desk-live-indicator">Đang mở</span></small></div>
+            <div class="desk-hero-top desk-hero-top-active"><span class="desk-hero-state desk-hero-state-live"><span aria-hidden="true" class="desk-state-dot"></span>Đang mở phòng</span>${active.length > 1 ? `<div class="desk-hero-picker"><span aria-hidden="true">Đổi ca thi <b>${active.findIndex(e=>String(e.id)===deskFocusExamId)+1}/${active.length}</b></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg><select id="deskExamSelect" aria-label="Chọn ca thi đang mở">${active.map(e=>`<option value="${Number(e.id)}"${String(e.id) === deskFocusExamId ? ' selected' : ''}>${escapeNotificationHtml([e.courseClassCode || e.subjectName, e.title].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>` : ''}</div>
+            <div class="desk-hero-title desk-hero-title-active"><strong title="${escapeNotificationHtml(first.title)}">${escapeNotificationHtml(first.title)}</strong><small class="desk-hero-meta"><span>${meta(first)}</span></small></div>
             <div class="desk-hero-action"><div class="desk-hero-timer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-calendar-check"></use></svg>${countdown}</div>
               <button type="button" onclick="openExamReport(${Number(first.id)})">Báo cáo ca thi</button></div>
-          </li><li class="desk-queue"><header><h3>Ca thi khác đang mở</h3><span>${Math.max(0,active.length-1)} ca</span></header>
+          <figure class="desk-blueprint"><img src="/images/ictu-dashboard-blueprint-alpha.png" alt="" width="1448" height="1086"></figure></li><li class="desk-queue"><header><h3>Ca thi khác đang mở</h3><span>${Math.max(0,active.length-1)} ca</span></header>
             <ul>${extra.map(e=>`<li><div><strong>${escapeNotificationHtml(e.title)}</strong><small>${meta(e)}</small></div><button type="button" onclick="openExamReport(${Number(e.id)})" aria-label="Báo cáo ${escapeNotificationHtml(e.title)}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button></li>`).join('') || '<li class="desk-queue-empty">Không có ca thi khác đang mở.</li>'}</ul>
             <button class="desk-all-exams" type="button" onclick="switchTab('exams')">Quản lý tất cả ca thi <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button>
           </li>`;
@@ -123,6 +124,7 @@
             <strong>${escapeNotificationHtml(exam.title)}</strong>
             ${escapeNotificationHtml(group || 'Toàn học phần')} · ${exam.examMode === 'monitoring' ? 'Monitoring' : 'Kiosk'}
           </div>
+          <div class="room-access">
           ${examAccessMarkup(exam)}
           ${exam.requiresOtp ? `<div class="room-renew">
             <label>Hạn OTP
@@ -132,6 +134,7 @@
             </label>
             <button type="button" class="ui-btn-sm ui-btn-blue-soft" onclick="reissueExamOtp(${Number(exam.id)})">Cấp lại OTP</button>
           </div>` : ''}
+          </div>
         </li>`;
       }).join('');
       updateExamOtpCountdowns();
@@ -206,14 +209,17 @@
     }
 
     // Serialize writes per exam. Independent rooms can still update concurrently.
+    const unverifiedRooms = new Set();
     function changeExamOtp(examId, reissue = false) {
       const id = Number(examId);
       const minutes = selectedExamOtpMinutes(id);
       const previous = examOperations.get(id) || Promise.resolve();
       const operation = previous.then(() => applyExamOtp(id, reissue, minutes)).finally(() => {
         if (examOperations.get(id) === operation) examOperations.delete(id);
+        syncMonitorToggle();
       });
       examOperations.set(id, operation);
+      syncMonitorToggle();
       return operation;
     }
 
@@ -238,7 +244,10 @@
         const data = await res.json().catch(() => null);
         if (!res.ok || data?.success !== true || (!reissue && typeof data.isActive !== 'boolean')) {
           const uncertain = res.status >= 500 || (res.ok && data?.success !== false);
-          if (uncertain) await loadExams();
+          if (uncertain || (!reissue && res.status === 403)) {
+            unverifiedRooms.add(examId);
+            await loadExams();
+          }
           examToast(uncertain && res.ok
             ? 'Không xác nhận được trạng thái ca. Hãy kiểm tra danh sách trước khi bấm lại.'
             : examOtpFailure(res.status), true);
@@ -249,6 +258,7 @@
         const loading = document.getElementById('examLoadStatus');
         if (loading?.getAttribute('aria-busy') === 'true') loading.hidden = true;
         if (exam) {
+          unverifiedRooms.delete(examId);
           exam.isActive = reissue || data.isActive;
           exam.accessCode = data.accessCode;
           exam.otpExpiresAtUtc = data.otpExpiresAtUtc;
@@ -261,6 +271,7 @@
         return true;
       } catch {
         // A lost response does not prove the server failed to toggle. Refresh, never retry POST automatically.
+        unverifiedRooms.add(examId);
         await loadExams();
         examToast('Không xác nhận được thao tác do lỗi kết nối. Hãy kiểm tra trạng thái ca trước khi bấm lại.', true);
         return false;
@@ -271,10 +282,33 @@
       await changeExamOtp(examId, true);
     }
 
+    function syncMonitorToggle() {
+      const button = document.getElementById('monitorToggle');
+      if (!button) return;
+      const id = Number(document.getElementById('monitorExamSelect').value);
+      const active = allLoadedExams.find(e => Number(e.id) === id)?.isActive;
+      const pending = examOperations.has(id);
+      const known = id && !unverifiedRooms.has(id) && typeof active === 'boolean';
+      const badge = document.getElementById('monitorRoomBadge');
+      const select = document.getElementById('monitorExamSelect');
+      select.previousElementSibling.textContent = id ? select.selectedOptions[0].text : 'Chọn ca thi';
+      badge.hidden = !id;
+      badge.dataset.locked = String(Boolean(known && !active && !pending));
+      badge.textContent = pending ? 'Đang cập nhật' : !known ? 'Chưa xác minh' : active ? 'Đang mở' : 'Đã khóa';
+      button.disabled = pending || !known;
+      const icon = button.querySelector('svg');
+      icon.style.display = known && !pending ? '' : 'none';
+      icon.querySelector('use').setAttribute('href', active ? '#ic-lock' : '#ic-unlock');
+      button.querySelector('span').textContent = pending ? 'Đang xử lý…'
+        : !id ? 'Chọn ca thi' : !known ? 'Chưa xác minh'
+        : active ? 'Khóa phòng' : 'Mở phòng';
+    }
+
     function syncExamDependentControls() {
+      syncMonitorToggle();
       const monitorId = document.getElementById('monitorExamSelect')?.value;
       const reportId = document.getElementById('reportExamSelect')?.value;
-      document.querySelectorAll('[data-requires-exam]').forEach(button => { button.disabled = !monitorId; });
+      document.querySelectorAll('[data-requires-exam]:not(#monitorToggle)').forEach(button => { button.disabled = !monitorId; });
       document.querySelectorAll('[data-requires-report]').forEach(button => { button.disabled = !reportId; });
     }
 
@@ -301,6 +335,7 @@
         if (!Array.isArray(exams)) throw new Error('Danh sách ca thi không đúng định dạng.');
         if (version !== examListVersion) return;
         allLoadedExams = exams;
+        unverifiedRooms.clear();
         renderOpenExams();
 
         const monSelect = document.getElementById('monitorExamSelect');
@@ -437,9 +472,7 @@
                   <p class="text-[11px] text-slate-500">Mã học phần: <b class="font-mono text-slate-700">${escapeNotificationHtml(subjectExams[0]?.subjectCode || '—')}</b></p>
                 </div>
               </div>
-              <span class="px-2.5 py-0.5 rounded bg-blue-50 text-ictu border border-blue-200 text-xs font-semibold whitespace-nowrap tabular-nums">
-                ${subjectExams.length} đề thi
-              </span>
+              <span class="exam-total-count"><strong>${subjectExams.length}</strong><span>đề thi</span></span>
             </div>
 
             <div class="p-4 space-y-4">
@@ -466,7 +499,7 @@
                   <div class="space-y-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <h5 class="text-sm font-bold text-slate-900">${escapeNotificationHtml(e.title)}</h5>
-                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${e.isActive ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
+                      <span class="exam-room-state ${e.isActive ? 'is-open' : 'is-closed'}">
                         ${e.isActive ? uiIcon('unlock', 'ui-icon-xs') + '<span>Đang mở phòng</span>' : uiIcon('lock', 'ui-icon-xs') + '<span>Đã đóng</span>'}
                       </span>
                     </div>
@@ -486,12 +519,13 @@
                 </div>
 
                 <!-- Clean, Uniform Single-Row Action Bar -->
-                <div class="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex flex-wrap items-center gap-2">
+                <div class="exam-actions pt-2.5 border-t border-slate-100">
+                  <div class="exam-room-actions" role="group" aria-label="Điều hành ca thi ${Number(e.id)}">
+                    <span class="exam-action-label">Điều hành</span>
                     ${e.requiresOtp ? `
                       <div class="toolbar-field">
                         <label for="examOtpMinutes-${Number(e.id)}">Hạn OTP:</label>
-                        <select data-otp-choice="${Number(e.id)}" onchange="syncRoomDuration(this)" id="examOtpMinutes-${Number(e.id)}" aria-label="Thời hạn OTP ca thi ${Number(e.id)}" class="!min-h-[32px] !py-1 !text-xs">
+                        <select data-otp-choice="${Number(e.id)}" onchange="syncRoomDuration(this)" id="examOtpMinutes-${Number(e.id)}" aria-label="Thời hạn OTP ca thi ${Number(e.id)}" class="exam-otp-duration">
                           <option value="5" ${(examOtpChoices.get(Number(e.id)) || 15) === 5 ? "selected" : ""}>5 phút</option>
                           <option value="10" ${(examOtpChoices.get(Number(e.id)) || 15) === 10 ? "selected" : ""}>10 phút</option>
                           <option value="15" ${(examOtpChoices.get(Number(e.id)) || 15) === 15 ? "selected" : ""}>15 phút</option>
@@ -505,7 +539,8 @@
                     <button type="button" onclick="extendExamTime(${Number(e.id)}, 10)" class="ui-btn-sm ui-btn-secondary" title="Cộng thêm 10 phút làm bài">+10 phút</button>
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="exam-review-actions" role="group" aria-label="Kết quả ca thi ${Number(e.id)}">
+                    <span class="exam-action-label">Kết quả</span>
                     <button type="button" onclick="openQuickExamPreview(${Number(e.id)})" class="ui-btn-sm ui-btn-secondary">
                       ${uiIcon('eye', 'ui-icon-xs')}
                       <span>Xem thử</span>
@@ -545,46 +580,72 @@
     // ==========================================
     let previewExamData = null;
     let previewCurrentQuestionIndex = 0;
-    let previewTimerInterval = null;
-    let previewRemainingSeconds = 20 * 60;
+    let previewVersion=0;
+
+
+    function previewState(message) {
+      previewExamData=null;
+      const action=document.getElementById('btnTogglePreviewExam');
+      action.disabled=true;
+      action.textContent='Điều khiển phòng';
+      action.className='ui-btn ui-btn-secondary';
+      document.getElementById('previewExamTitle').textContent=message;
+      document.getElementById('previewTimerDisplay').textContent='Xem thử';
+      for(const id of ['previewSubjectName','previewDuration','previewTotalQuestions','previewExamStatusBadge'])
+        document.getElementById(id).textContent='—';
+      for(const id of ['previewQuestionContainer','previewNavBubbles'])
+        document.getElementById(id).replaceChildren();
+    }
 
     async function openQuickExamPreview(examId) {
-      document.getElementById('modal-exam-preview').classList.remove('hidden');
+      showLecturerDialog('modal-exam-preview',closeQuickExamPreview);
+      document.getElementById('previewExamSelect').replaceChildren();
+      previewState('Đang tải danh sách đề…');
       await populatePreviewExamSelect(examId);
     }
 
     function closeQuickExamPreview() {
-      document.getElementById('modal-exam-preview').classList.add('hidden');
-      if (previewTimerInterval) clearInterval(previewTimerInterval);
+      ++previewVersion;
+      previewExamData=null;
+      hideLecturerDialog('modal-exam-preview');
     }
 
     async function populatePreviewExamSelect(preselectExamId) {
+      const version=++previewVersion;
       try {
         const res = await fetch("/api/lecturer/exams");
         const exams = await res.json();
+        if(version!==previewVersion)return;
         const sel = document.getElementById('previewExamSelect');
         sel.replaceChildren(...exams.map(e => new Option(
           `${e.title} (${e.totalQuestions} câu · ${e.durationMinutes}p)`, String(e.id))));
 
         const targetId = preselectExamId || (exams.length > 0 ? exams[0].id : null);
-        if (targetId) {
+        if (targetId && exams.some(e=>Number(e.id)===Number(targetId))) {
           sel.value = targetId;
           await loadPreviewExam(targetId);
-        }
+        } else previewState(exams.length?'Đề không còn trong danh sách.':'Chưa có đề thi.');
       } catch (err) {
-        console.error(err);
+        if(version===previewVersion)previewState('Không tải được danh sách đề.');
       }
     }
 
     async function loadPreviewExam(examId) {
+      const version=++previewVersion;
+      previewState(examId?'Đang tải đề…':'Chọn đề thi');
       if (!examId) return;
       try {
         const res = await fetch(`/api/lecturer/exams/${examId}/preview`);
+        if(version!==previewVersion)return;
         if (!res.ok) {
-          examToast('Không thể tải thông tin ca thi.', true);
+          previewState('Không thể tải thông tin ca thi.');
           return;
         }
-        previewExamData = await res.json();
+        const data=await res.json();
+        if(version!==previewVersion)return;
+        if(Number(data.examId)!==Number(examId))return previewState('Không xác nhận được đề thi.');
+        previewExamData=data;
+        document.getElementById('btnTogglePreviewExam').disabled=false;
         document.getElementById('previewExamTitle').innerText = previewExamData.title;
         document.getElementById('previewSubjectName').innerText = previewExamData.subjectName || 'Chưa phân loại';
         document.getElementById('previewTotalQuestions').innerText = previewExamData.totalQuestions;
@@ -604,20 +665,13 @@
           toggleBtn.className = "ui-btn ui-btn-success";
         }
 
-        previewRemainingSeconds = (previewExamData.durationMinutes || 20) * 60;
-        if (previewTimerInterval) clearInterval(previewTimerInterval);
-        previewTimerInterval = setInterval(() => {
-          if (previewRemainingSeconds > 0) previewRemainingSeconds--;
-          const m = Math.floor(previewRemainingSeconds / 60).toString().padStart(2, '0');
-          const s = (previewRemainingSeconds % 60).toString().padStart(2, '0');
-          document.getElementById('previewTimerDisplay').innerText = `${m}:${s}`;
-        }, 1000);
+        document.getElementById('previewTimerDisplay').textContent='Xem thử · '+previewExamData.durationMinutes+' phút';
 
         renderPreviewBubbles();
         previewCurrentQuestionIndex = 0;
         renderPreviewQuestion(0);
       } catch (err) {
-        console.error("loadPreviewExam error:", err);
+        if(version===previewVersion)previewState('Không tải được đề thi.');
       }
     }
 
@@ -747,10 +801,15 @@
     }
 
     async function togglePreviewExamStatusFromModal() {
-      if (!previewExamData) return;
-      if (await changeExamOtp(previewExamData.examId)) {
-        await loadPreviewExam(previewExamData.examId);
-      }
+      const exam=previewExamData,version=previewVersion;
+      if(!exam || examOperations.has(Number(exam.examId)))return;
+      const label=exam.isActive?'Đóng phòng thi':'Mở phòng thi';
+      await confirmStaffAction(label+' thật?',exam.title+' · Thao tác thay đổi quyền vào phòng của sinh viên.',label,async()=>{
+        if(version!==previewVersion||exam!==previewExamData||examOperations.has(Number(exam.examId)))return;
+        document.getElementById('btnTogglePreviewExam').disabled=true;
+        await changeExamOtp(exam.examId);
+        if(version===previewVersion)await loadPreviewExam(exam.examId);
+      });
     }
 
     async function extendExamTime(examId, minutes) {

@@ -12,7 +12,7 @@ const root = __dirname + '/../wwwroot/';
       await page.route('**/*', r => r.abort());
       await page.setContent(fs.readFileSync(root+'index.html','utf8').replace(/<link[^>]*>/gi,'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
       await page.addStyleTag({content:fs.readFileSync(root+'css/lecturer.css','utf8').replace(/@import.*;/g,'')});
-      for (const file of ['app-state','exams','studio-creator'])
+      for (const file of ['app-state','exams','studio-creator','studio-steps'])
         await page.addScriptTag({path:root+'js/'+file+'.js'});
       await page.evaluate(async () => {
         const check = (ok, step) => { if (!ok) throw Error(step); };

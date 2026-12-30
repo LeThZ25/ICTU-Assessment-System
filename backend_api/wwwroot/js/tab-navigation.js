@@ -10,14 +10,14 @@
         ]
       },
       classes: {
-        title: 'Lớp học & Tài liệu',
+        title: 'Lớp & học liệu',
         items: [
           { id: 'classes', label: 'Lớp học phần' },
-          { id: 'documents', label: 'Đề cương & Bài giảng' }
+          { id: 'documents', label: 'Học liệu & Bài giảng' }
         ]
       },
       assessments: {
-        title: 'Đề thi & Ngân hàng',
+        title: 'Soạn & giao bài',
         items: [
           { id: 'exam-creator', label: 'Soạn bài đánh giá' },
           { id: 'question-bank', label: 'Ngân hàng câu hỏi' },
@@ -25,15 +25,15 @@
         ]
       },
       monitoring: {
-        title: 'Giám sát & Chấm bài',
+        title: 'Điều hành ca thi',
         items: [
           { id: 'monitoring', label: 'Giám sát phòng thi' }
         ]
       },
       reports: {
-        title: 'Báo cáo & Hệ thống',
+        title: 'Kết quả & hệ thống',
         items: [
-          { id: 'reports', label: 'Báo cáo & Phúc khảo' },
+          { id: 'reports', label: 'Chấm bài & kết quả' },
           { id: 'settings', label: 'Cài đặt hệ thống' },
           { id: 'help', label: 'Hướng dẫn vận hành' }
         ]
@@ -54,9 +54,9 @@
     function syncWorkspaceMenu(groupKey, expanded) {
       workspaceMenuGroup = LECTURER_NAV_GROUPS[groupKey] ? groupKey : 'overview';
       workspacePanelOpen = expanded;
-      document.body.classList.toggle('workspace-panel-collapsed', !expanded);
+      document.body.classList.remove('workspace-panel-collapsed');
       document.querySelectorAll('[data-workspace-menu]').forEach(menu => {
-        menu.classList.toggle('workspace-group-visible', menu.dataset.workspaceMenu === workspaceMenuGroup);
+        menu.classList.add('workspace-group-visible');
       });
       document.querySelectorAll('[data-rail-group]').forEach(button => {
         button.setAttribute('aria-expanded', String(expanded && button.dataset.railGroup === workspaceMenuGroup));
@@ -166,14 +166,14 @@
 
       const headings = {
         'dashboard': 'Tổng quan giảng dạy',
-        'schedule': 'Tiến độ và dự thi',
+        'schedule': 'Sổ tiến độ & Dự thi',
         'classes': 'Lớp học phần',
         'exam-creator': 'Soạn bài đánh giá',
         'question-bank': 'Ngân hàng câu hỏi',
         'exams': 'Đề và ca thi',
-        'monitoring': 'Giám sát và chấm bài',
-        'documents': 'Học liệu và bài giảng',
-        'reports': 'Báo cáo và phúc khảo',
+        'monitoring': 'Giám sát phòng thi',
+        'documents': 'Học liệu & Bài giảng',
+        'reports': 'Chấm bài & kết quả',
         'settings': 'Cài đặt',
         'help': 'Hướng dẫn'
       };
@@ -241,10 +241,11 @@
     function toggleCompactSidebar(isCompact) {
       const sb = document.getElementById('mainSidebar');
       if (!sb) return;
+      const hideLabels=isCompact && window.matchMedia('(min-width:1024px)').matches;
       sb.querySelectorAll('.side-nav-btn').forEach(btn => {
         const label = btn.querySelector('span');
         if (!label) return;
-        label.classList.toggle('hidden', isCompact);
+        label.classList.toggle('hidden', hideLabels);
         if (isCompact) {
           btn.setAttribute('aria-label', label.textContent.trim());
           btn.title = label.textContent.trim();
@@ -253,12 +254,16 @@
           btn.removeAttribute('title');
         }
       });
+      const toggle = document.getElementById('compactMenu');
+      toggle.title = isCompact ? 'Mở rộng menu' : 'Thu gọn menu';
+      toggle.setAttribute('aria-label',toggle.title);
+      toggle.setAttribute('aria-expanded',String(!isCompact));
       sb.classList.toggle('w-20', isCompact);
       sb.classList.toggle('w-64', !isCompact);
       const brand = sb.querySelector('.leading-tight');
-      if (brand) brand.classList.toggle('hidden', isCompact);
+      if (brand) brand.classList.toggle('hidden', hideLabels);
       const profile = sb.querySelector('#sidebarUserName')?.parentElement;
-      if (profile) profile.classList.toggle('hidden', isCompact);
+      if (profile) profile.classList.toggle('hidden', hideLabels);
     }
 
     function applyFontSizePreference(sizeClass) {
@@ -268,3 +273,7 @@
         box.classList.add(sizeClass);
       }
     }
+
+window.matchMedia('(min-width:1024px)').addEventListener('change',()=>{
+ toggleCompactSidebar(document.getElementById('settingSidebarCompact')?.checked===true);
+});

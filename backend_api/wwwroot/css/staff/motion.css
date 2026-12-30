@@ -1,0 +1,35 @@
+/* Entry never owns visibility, focus, or dismissal. Shell owns rail sizing. */
+:is(.admin-portal,.lecturer-portal) {
+  --staff-press: 140ms;
+  --staff-enter: 190ms;
+  --staff-data: 280ms;
+  --staff-out: cubic-bezier(.2,.75,.25,1);
+}
+@keyframes staff-enter { from { opacity:.55 } }
+@keyframes staff-sheet { from { translate:0 5px; opacity:.65 } }
+@keyframes staff-measure { from { scale:0 1 } }
+@media (prefers-reduced-motion:no-preference) {
+  .lecturer-portal .tab-content:not(.hidden),
+  .admin-portal :is(#usersPanel,#classesPanel,#auditPanel):not([hidden]) {
+    animation:staff-enter var(--staff-enter) var(--staff-out);
+  }
+  :is(.admin-portal,.lecturer-portal) dialog[open],
+  .lecturer-portal .modal-surface:not(.hidden)>div:first-child {
+    animation:staff-sheet var(--staff-enter) var(--staff-out);
+  }
+  .lecturer-portal :is(.tab-content,.modal-surface) .ui-btn,
+  .admin-portal :is(.panel,.admin-worknav) button {
+    transition-property:background-color,border-color,color,translate;
+    transition-duration:var(--staff-press);
+    transition-timing-function:ease-out;
+  }
+  :is(.admin-portal,.lecturer-portal) :is(.tab-content,.panel,.admin-worknav) button:enabled:active {translate:0 1px}
+  .lecturer-portal .measure-fill {transform-origin:left;animation:staff-measure var(--staff-data) var(--staff-out)}
+  .lecturer-portal .share-ring {animation:staff-enter var(--staff-data) var(--staff-out)}
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.lecturer-portal,.admin-portal) :is(#mainSidebar,.sidebar-backdrop,.side-nav-btn,.ui-btn,.admin-worknav button,.panel button,.tab-content,dialog,.modal-surface) {
+    transition:none!important;
+    animation:none!important;
+  }
+}

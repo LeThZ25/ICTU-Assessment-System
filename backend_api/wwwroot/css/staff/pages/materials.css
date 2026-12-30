@@ -1,0 +1,119 @@
+#tab-documents .materials-heading h2{font-size:28px;color:#082f57;margin:0 0 8px}
+#tab-documents .materials-heading p{color:#526986;font-size:14px}
+#tab-documents{--control-height:44px}
+.materials-tabs{display:flex;border:1px solid #dce5ee;border-radius:6px;background:white;margin:18px 0;overflow-x:auto}
+.materials-tabs button{flex:1 0 auto;min-width:max-content;min-height:44px;padding:12px 8px;font-size:14px;font-weight:600;border:0;background:white;color:#526986;white-space:nowrap;border-bottom:3px solid transparent}
+.materials-tabs button[aria-selected=true]{background:#edf5fd;color:#0055a5;border-bottom-color:#0055a5}
+#tab-documents>[role=tabpanel][hidden]{display:none}
+.materials-scope{max-width:680px;margin:0 0 20px}
+.materials-scope select{width:100%}
+#tab-documents>[role=tabpanel]{background:white;border:1px solid #dce5ee;border-radius:7px;padding:20px;min-width:0}
+#tab-documents .materials-library{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:20px;align-items:start}
+#tab-documents .materials-library>.ui-card{padding:0;border:0;background:transparent;min-width:0}
+#tab-documents .materials-library>.materials-upload{border-left:1px solid #dce5ee;padding-left:20px}
+#tab-documents button,#tab-documents .ui-btn-sm{min-height:44px}
+#tab-documents #lessonVersionState{padding:12px 0;color:#234b72;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.lesson-context{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:16px;align-items:end}
+.lesson-context>div{min-width:0}
+.lesson-composition{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:20px}
+.lesson-composition :is(section,aside){min-width:0}
+.lesson-main>div{margin-bottom:20px}
+.lesson-reference{padding:18px;background:#f1f7fd;border:1px solid #dce5ee;border-radius:6px}
+.lesson-reference h3{font-size:18px;color:#082f57;margin-bottom:20px}
+.lesson-reference>div{margin-bottom:24px}
+.lesson-reference p{font-size:13px;color:#526986;line-height:1.6}
+#tab-documents #lessonContent{min-height:300px}
+#tab-documents .materials-lesson>.ui-card-header{border-bottom:1px solid #dce5ee;padding-bottom:16px;gap:12px;align-items:flex-start;flex-wrap:wrap}
+#tab-documents .materials-lesson>.ui-card-header>div:first-child{flex:1;min-width:220px}
+#tab-documents .materials-lesson>.ui-card-header p{font-size:12px;max-width:64ch}
+#tab-documents .materials-lesson>.ui-card-header .ui-toolbar{flex-wrap:wrap;gap:8px}
+#tab-documents .materials-lesson>.ui-card-header button{font-size:13px;padding:9px 12px;min-height:44px}
+#tab-documents .ui-card-title{font-size:21px}
+#tab-documents button:is(.bg-ictu,.bg-emerald-600,.bg-indigo-600){background:#0055a5;color:white;font-weight:600;min-height:40px;padding-inline:14px}
+#tab-documents label{font-size:13px}
+#tab-documents .materials-file-picker{position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;border:1px solid #6f87a0;border-radius:5px;background:white;color:#0055a5;cursor:pointer}
+#tab-documents .materials-file-picker:hover{background:#edf5ff}
+#tab-documents .materials-file-picker:focus-within{outline:2px solid #0055a5;outline-offset:3px}
+#tab-documents .materials-file-picker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#tab-documents #docFileName{margin-top:10px;overflow-wrap:anywhere;color:#082f57;font-size:14px;line-height:1.6}
+#tab-documents #docFileHint{font-size:12px;color:#526986;line-height:1.6;margin-top:6px}
+#tab-documents #uploadedDocumentsList .truncate{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+#tab-documents #uploadedDocumentsList>div>div:last-child{display:flex;flex-wrap:wrap;gap:8px}
+#tab-documents :is(select,input,textarea){max-width:100%}
+#tab-documents #uploadedDocumentsList>div{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border-radius:0;border-inline:0;background:white;padding:14px 0}
+@media(max-width:900px){#tab-documents>[role=tabpanel],.lesson-context,.lesson-composition{grid-template-columns:minmax(0,1fr)}#tab-documents .materials-library>.materials-upload{border-left:0;border-top:1px solid #dce5ee;padding:18px 0 0}}
+@media(max-width:600px){#tab-documents .materials-heading h2{font-size:24px}#tab-documents>[role=tabpanel]{padding:14px}.materials-tabs button{font-size:13px}}
+
+/* Keep the original four tab panels. Only the two authoring panels own this grid. */
+#tab-documents>.author-workbench:not([hidden]) {
+  display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px 22px;
+  align-items:start;background:#f6f8fb;padding:0;border:0;
+}
+.author-workbench>* {min-width:0;overflow-wrap:anywhere}
+.author-inputs,.author-review,.author-references,.author-command {
+  padding:20px;border:1px solid #d4e1ef;border-radius:9px;background:white;font-size:14px;color:#213f5e;
+}
+.author-review {grid-column:2;background:#f0f6fd}
+.author-workbench h3 {font-size:19px;color:#082f57;margin:0 0 12px;font-weight:700}
+.author-workbench h4 {margin:18px 0 12px;border-top:1px solid #dbe6f2;padding-top:14px;color:#174e82;font-size:14px}
+.author-workbench label {display:block;min-width:0;margin-block:10px;font-weight:600;font-size:14px}
+.author-workbench :is(select,textarea,input:not([type=checkbox]),button) {min-height:44px;max-width:100%;min-width:0;font-size:14px}
+.author-workbench :is(select,textarea) {display:block;width:100%;background:#fff;font-weight:400;padding:10px;margin:6px 0;border:1px solid #bbcee1;border-radius:6px}
+.author-workbench textarea {resize:vertical;line-height:1.5}
+.author-workbench :is(p,small,[role=status],label>span) {font-weight:400;font-size:13px;line-height:1.55}
+.author-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.questions-workbench .author-pair label:first-child {grid-column:1/-1}
+.author-pair label {margin:0}
+.author-instructions ol {padding-left:22px;line-height:1.6}
+.author-instructions li {list-style:decimal;margin:14px 0}
+.author-instructions p {border-left:3px solid #0055a5;padding:10px 12px;background:#fff}
+.author-review:has(.rubric-question,.ai-rubric-row,#aiRubricEditor:not(.hidden),#aiRubricList>div) .author-instructions {display:none}
+.author-review .rubric-question {background:white;padding:12px;margin-top:12px;border:1px solid #bed3e9;border-radius:7px}
+.author-references h4 {margin:0;padding:0;border:0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.author-references p {margin-block:6px;color:#425f7a}
+#aiDocsCount {color:#0055a5;font-variant-numeric:tabular-nums}
+#aiRubricDocs {display:block;max-height:250px;overflow:auto;scroll-padding:6px}
+#aiRubricDocs label {display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid #dce5ef;margin:0;padding:5px;cursor:pointer}
+#aiRubricDocs input {width:18px;height:18px;flex:none;accent-color:#0055a5}
+#aiRubricDocs small {display:block;color:#425f7a}
+#aiRubricDocs label:has(:checked){background:#edf5ff}
+#aiRubricDocs label:has(:disabled){cursor:not-allowed;color:#586b7d}
+.author-command {grid-column:1;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.author-command [role=status]{flex:1 1 180px}
+.author-workbench :is(#aiRubricGenerateBtn,#rubricGenerateButton,#rubricApproveButton) {background:#0055a5;color:#fff;padding:10px 16px;border-radius:7px;font-weight:600}
+.author-workbench :is(button,input,select,textarea):focus-visible {outline:2px solid #0055a5;outline-offset:1px}
+#aiRubricEditor,#aiRubricList {min-width:0;overflow-wrap:anywhere}
+#aiRubricEditor .flex,#aiRubricList .flex {flex-wrap:wrap}
+@media(min-width:901px){
+  .rubric-workbench .author-inputs {grid-column:1;grid-row:1/3}
+  .rubric-workbench .author-references {grid-column:2;grid-row:1}
+  .rubric-workbench .author-review {grid-row:2/4}
+  .rubric-workbench .author-command {grid-row:3}
+}
+@media(max-width:900px){
+  #tab-documents>.author-workbench:not([hidden]) {grid-template-columns:minmax(0,1fr)}
+  .author-review {grid-column:1}
+  .author-inputs,.author-review,.author-references,.author-command {padding:14px}
+}
+@media(max-width:560px){
+  .author-pair {grid-template-columns:minmax(0,1fr)}
+  .author-workbench :is(#aiRubricGenerateBtn,#rubricGenerateButton,#rubricApproveButton){width:100%}
+}
+
+/* The editor shares a narrow review column even on desktop. */
+#aiEdCriteria {container-type:inline-size}
+#aiEdCriteria .ai-ed-level td {padding:4px}
+#aiEdCriteria .ai-ed-level :is(button,input) {min-width:44px}
+#aiEdCriteria .ai-ed-level input {width:100%;padding-inline:7px}
+@container (max-width:540px) {
+  #aiEdCriteria :is(table,tbody) {display:block;width:100%}
+  #aiEdCriteria thead {display:none}
+  #aiEdCriteria .ai-ed-level {display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;align-items:end;gap:6px;border-top:1px solid #d8e4ef;padding-block:10px}
+  #aiEdCriteria .ai-ed-level td {padding:0;min-width:0;border:0}
+  #aiEdCriteria .ai-ed-level td:nth-child(3) {grid-column:1/-1;grid-row:2}
+  #aiEdCriteria .ai-ed-level td:nth-child(4) {grid-column:3;grid-row:1}
+  #aiEdCriteria .ai-ed-level td::before {display:block;margin-bottom:4px;font-size:13px;color:#36526e}
+  #aiEdCriteria .ai-ed-level td:first-child::before {content:"Mức"}
+  #aiEdCriteria .ai-ed-level td:nth-child(2)::before {content:"Điểm"}
+  #aiEdCriteria .ai-ed-level td:nth-child(3)::before {content:"Mô tả quan sát được"}
+}

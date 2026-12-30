@@ -1,0 +1,20 @@
+/* P1 staff workspace, scoped to the two staff portals. */
+.academic-entry:not([hidden]){background:white;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);max-width:1200px;margin:auto;min-height:100dvh}
+.academic-entry .academic-brand{background:white;color:#082f57;padding:48px;min-height:0}
+.academic-entry .academic-brand-copy strong{font-size:36px;line-height:1.2;max-width:16ch}
+.academic-entry .academic-brand-copy p{color:#526986;font-size:17px}
+.academic-entry .academic-brand-scope{color:#526986;gap:18px}
+.academic-entry .academic-brand:after{content:"";display:block;height:180px;margin:28px 0;border:1px solid #b8d3ec;background:repeating-linear-gradient(0deg,transparent,transparent 23px,#e5eff8 24px),repeating-linear-gradient(90deg,transparent,transparent 23px,#e5eff8 24px);border-radius:4px;transform:skewY(-6deg)}
+.academic-entry .academic-brand img{background:white}
+.academic-entry .staff-login{max-width:420px}
+#groupSubTabs,#workspacePanelToggle{display:none}
+#sidebarUserName,#sidebarUserEmail{display:none}
+@media(min-width:1024px){
+}
+@media(max-width:1023px){}
+@media(max-width:1023px){}
+@media(max-width:1023px){}
+@media(max-width:768px){}
+@media(max-width:1023px){}
+@media(max-width:1000px){.academic-entry:not([hidden]){grid-template-columns:minmax(0,1fr)}.academic-entry .academic-brand{padding:18px 24px}.academic-entry .academic-brand-copy,.academic-entry .academic-brand-scope,.academic-entry .academic-brand:after{display:none}}
+@media(prefers-reduced-motion:reduce){}

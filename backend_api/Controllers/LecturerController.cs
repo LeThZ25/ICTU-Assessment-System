@@ -1726,9 +1726,10 @@ namespace backend_api.Controllers
             return Ok(sessions);
         }
 
+        private const double CloStandardPercent = 80;
         private sealed record CloStat(string CloCode, int QuestionCount, double? AverageScore, int PassCount, double? PassRate)
         {
-            public bool? MeetsStandard => PassRate is double rate ? rate >= 70 : null;
+            public bool? MeetsStandard => PassRate is double rate ? rate >= CloStandardPercent : null;
         }
 
         private static Dictionary<string, CloStat> ComputeCloStats(IEnumerable<ExamQuestion> questions, IEnumerable<ExamSession> sessions)
@@ -1840,6 +1841,7 @@ namespace backend_api.Controllers
                     Weak = gradedSessions.Count(s => s.Score < 5.0)
                 },
                 CloAchievement = cloStats,
+                CloStandardThreshold = CloStandardPercent,
                 Sessions = sessions.Select(s => new
                 {
                     s.Id,
@@ -2276,7 +2278,8 @@ namespace backend_api.Controllers
                 string status = stat?.MeetsStandard switch
                 {
                     true => "ĐẠT CHUẨN",
-                    false => "CẦN CẢI THIỆN",
+                    false when stat?.PassCount == 0 => "CHƯA CÓ BÀI ĐẠT",
+                    false => "CẦN CỦNG CỐ",
                     null => "CHỜ CHẤM"
                 };
                 string desc = clo switch

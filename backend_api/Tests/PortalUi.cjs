@@ -13,13 +13,17 @@ fs.mkdirSync(dir,{recursive:true});
  await p.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
  const sign=async role=>assert.ok((await p.request.post(base+'/api/auth/login',{data:{email:accounts[role]}})).ok());
  async function capture(name){
-   for(const [width,height] of [[1366,768],[1920,1080],[360,800],[683,384]]){
+   for(const [width,height] of [[1366,768],[1920,1080],[768,900],[360,800],[683,384]]){
      await p.setViewportSize({width,height});
      if(name==='selected')await p.locator('#subjectsHeading').scrollIntoViewIfNeeded();
      await p.screenshot({path:dir+'/'+name+width+'.png',maskColor:'#e2e8f0',mask:[p.locator('#signedInAs,#demoEmail,#usersBody small')]});
      const overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
      if(overflow>1) console.log(name,width,'overflow',overflow);
      if(phase==='after')assert.ok(overflow<=1);
+     if(await p.locator('#adminWorkspace:visible').count()){
+       assert.equal(await p.locator('.tabs button[aria-current=page]').count(),1);
+       assert.equal(await p.locator('.topbar').evaluate(e=>e.getBoundingClientRect().height),72);
+     }
    }
    await p.setViewportSize({width:1366,height:768});
  }

@@ -91,25 +91,6 @@ body.lecturer-portal {
   outline-offset: 2px;
 }
 
-.portal-skip-link {
-  position: fixed;
-  top: 10px;
-  left: 12px;
-  z-index: 200;
-  transform: translateY(-200%);
-  background: var(--portal-paper);
-  border: 1px solid var(--ictu-blue);
-  border-radius: var(--portal-radius);
-  padding: 0.625rem 1rem;
-  color: var(--ictu-blue);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
-}
-.portal-skip-link:focus {
-  transform: translateY(0);
-}
-
 .custom-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
@@ -405,178 +386,6 @@ body.lecturer-portal {
   white-space: nowrap;
 }
 
-/* ==========================================================================
-   4. SIDEBAR & 5-GROUP NAVIGATION SHELL
-   ========================================================================== */
-#mainSidebar {
-  background-color: var(--ictu-navy);
-  color: #e2e8f0;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  position: sticky;
-  top: 0;
-  height: 100dvh;
-  z-index: 40;
-  user-select: none;
-  transition: width 0.2s ease;
-}
-
-#mainSidebar .portal-brand {
-  padding: 1rem 1rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-#mainSidebar .portal-brand img {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: #ffffff;
-  padding: 2px;
-  flex: none;
-}
-
-#mainSidebar .sidebar-account {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-#sidebarNav {
-  padding: 0.75rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  flex: 1 1 auto;
-}
-
-.nav-group {
-  margin-bottom: 0.875rem;
-}
-.nav-group:last-child {
-  margin-bottom: 0;
-}
-
-.nav-group-label {
-  display: block;
-  padding: 0.25rem 0.625rem 0.375rem;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #94a3b8;
-}
-
-#sidebarNav .side-nav-btn {
-  width: 100%;
-  min-height: 36px;
-  padding: 0.45rem 0.65rem;
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  border-radius: var(--portal-radius);
-  border: 1px solid transparent;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: #cbd5e1;
-  background: transparent;
-  text-align: left;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-#sidebarNav .side-nav-btn + .side-nav-btn {
-  margin-top: 2px;
-}
-
-#sidebarNav .side-nav-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: #ffffff;
-}
-
-#sidebarNav .side-nav-btn.active,
-#sidebarNav .side-nav-btn[aria-current="page"] {
-  background: rgba(255, 255, 255, 0.13);
-  color: #ffffff;
-  font-weight: 600;
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 3px 0 0 #38bdf8;
-}
-
-#sidebarNav .side-nav-btn .ui-icon {
-  color: #94a3b8;
-}
-#sidebarNav .side-nav-btn:hover .ui-icon,
-#sidebarNav .side-nav-btn.active .ui-icon,
-#sidebarNav .side-nav-btn[aria-current="page"] .ui-icon {
-  color: #7dd3fc;
-}
-
-.sidebar-footer {
-  padding: 0.75rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  background: rgba(0, 0, 0, 0.12);
-}
-
-/* Compact Sidebar Mode (w-20) */
-#mainSidebar.w-20 .nav-group-label,
-#mainSidebar.w-20 .sidebar-footer,
-#mainSidebar.w-20 .sidebar-account-actions,
-#mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type) {
-  display: none;
-}
-#mainSidebar.w-20 .portal-brand {
-  justify-content: center;
-  padding-inline: 0.5rem;
-}
-#mainSidebar.w-20 #sidebarNav .side-nav-btn {
-  justify-content: center;
-  padding-inline: 0.5rem;
-}
-#mainSidebar.w-20 .sidebar-account {
-  padding-inline: 0.5rem;
-  display: flex;
-  justify-content: center;
-}
-
-/* ==========================================================================
-   5. TOPBAR, CONTEXTUAL SUB-TABS & MAIN WORKSPACE
-   ========================================================================== */
-.portal-workspace {
-  min-height: 100dvh;
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.portal-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  min-height: 64px;
-  padding: 0.625rem clamp(1rem, 2.5vw, 2rem);
-  background: var(--portal-paper);
-  border-bottom: 1px solid var(--portal-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.portal-topbar-start {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
 .portal-page-context {
   min-width: 0;
 }
@@ -596,13 +405,6 @@ body.lecturer-portal {
   font-weight: 700;
   color: var(--portal-ink);
   line-height: 1.3;
-}
-
-.portal-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: none;
 }
 
 .portal-clock-pill {
@@ -773,60 +575,10 @@ body.lecturer-portal {
   justify-content: space-between;
   gap: 1.25rem;
 }
-
-.dashboard-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-.dashboard-stat {
-  background: var(--portal-paper);
-  border: 1px solid var(--portal-border);
-  border-radius: var(--portal-radius-lg);
-  padding: 1.125rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.dashboard-stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.dashboard-stat-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--portal-radius);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
 .stat-blue { background: #eff6ff; color: #0055a5; }
 .stat-teal { background: #ecfdf5; color: #047857; }
 .stat-amber { background: #fffbeb; color: #b45309; }
 .stat-rose { background: #fef2f2; color: #b91c1c; }
-
-.dashboard-stat-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--portal-muted);
-}
-
-.dashboard-stat-value {
-  font-size: 1.625rem;
-  font-weight: 700;
-  color: var(--portal-ink);
-  line-height: 1.2;
-}
-
-.dashboard-stat-meta {
-  font-size: 0.72rem;
-  color: #64748b;
-}
 
 /* ==========================================================================
    7. DIALOGS & MODALS (Scroll containment per Modern Web Guidance)
@@ -879,94 +631,7 @@ dialog::backdrop {
   50% { background-color: #fecaca; }
 }
 
-/* ==========================================================================
-   8. MOBILE DRAWER & RESPONSIVE BREAKPOINTS
-   ========================================================================== */
-.sidebar-open,
-.sidebar-close {
-  display: none;
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--portal-border-strong);
-  border-radius: var(--portal-radius);
-  background: var(--portal-paper);
-  color: var(--portal-ink-secondary);
-  place-items: center;
-  flex: none;
-}
-.sidebar-backdrop {
-  display: none;
-}
-
 @media (max-width: 1100px) {
-  .dashboard-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 1023px) {
-  .sidebar-open,
-  .sidebar-close {
-    display: inline-grid;
-  }
-  .sidebar-close {
-    margin-left: auto;
-    color: #e2e8f0;
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.16);
-  }
-  #mainSidebar,
-  #mainSidebar.w-20 {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(296px, calc(100dvw - 48px)) !important;
-    height: 100dvh;
-    z-index: 80;
-    border-right: 0;
-    box-shadow: 16px 0 40px rgba(15, 23, 42, 0.25);
-    transform: translateX(-105%);
-    visibility: hidden;
-  }
-  .lecturer-portal.nav-open #mainSidebar {
-    transform: translateX(0);
-    visibility: visible;
-  }
-  .sidebar-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 79;
-    background: rgba(15, 23, 42, 0.5);
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .lecturer-portal.nav-open .sidebar-backdrop {
-    visibility: visible;
-    opacity: 1;
-    pointer-events: auto;
-  }
-  #mainSidebar.w-20 .nav-group-label,
-  #mainSidebar.w-20 .sidebar-footer {
-    display: flex;
-  }
-  #mainSidebar.w-20 .portal-brand {
-    justify-content: flex-start;
-    padding: 1rem;
-  }
-  #mainSidebar.w-20 .portal-brand .leading-tight {
-    display: block !important;
-  }
-  #mainSidebar.w-20 #sidebarNav .side-nav-btn {
-    justify-content: flex-start;
-    padding-inline: 0.65rem;
-  }
-  #mainSidebar.w-20 #sidebarNav .side-nav-btn > span:first-of-type.hidden {
-    display: inline !important;
-  }
-  #mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type):not(.hidden) {
-    display: inline;
-  }
 }
 
 @media (max-width: 640px) {
@@ -980,9 +645,6 @@ dialog::backdrop {
   .portal-clock-pill,
   #topBarUserName {
     display: none;
-  }
-  .dashboard-stats {
-    grid-template-columns: 1fr;
   }
   .search-input-wrap {
     width: 100%;
@@ -998,10 +660,6 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   .pulse-alert {
     animation: pulse-red 1.5s infinite;
-  }
-  #mainSidebar,
-  .sidebar-backdrop {
-    transition: transform 0.2s ease, opacity 0.2s ease, visibility 0.2s;
   }
 }
 

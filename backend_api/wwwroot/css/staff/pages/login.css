@@ -1,0 +1,29 @@
+/* P1B. Only the staff login surface. */
+.academic-entry:not([hidden]){display:grid;grid-template-columns:minmax(0,1.2fr) minmax(390px,1fr);align-items:start;gap:48px;width:min(1200px,100%);max-width:1200px;min-height:100dvh;margin:auto;padding:120px 36px 40px;background:white;position:relative}
+.academic-entry .academic-brand{background:white;color:#082f57;display:block;padding:0;min-height:0;align-self:start}
+.academic-entry .academic-brand>div:first-child{position:absolute;top:30px;left:36px;display:flex;align-items:center;gap:14px;font-size:19px}
+.academic-entry .academic-brand>div:first-child:after{content:"Trường Đại học Công nghệ Thông tin và Truyền thông";font-size:12px;font-weight:400;letter-spacing:0;border-left:1px solid #ccd8e5;padding-left:16px}
+.academic-entry .academic-brand img{width:42px;height:42px;padding:0;background:white}
+.academic-entry .academic-brand-copy{display:block}
+.academic-entry .academic-brand-copy strong{display:block;font-size:34px;line-height:1.25;letter-spacing:-.025em;margin:0;max-width:none}
+.academic-entry .academic-brand-copy p{color:#526986;font-size:16px;margin:10px 0 0}
+.academic-entry .academic-brand-scope,.academic-entry .academic-brand:after{display:none}
+.academic-entry .login-blueprint{display:block;width:100%;max-width:590px;height:auto;margin-top:20px}
+#loginPanel .staff-login,#loginGateOverlay .academic-entry .staff-login{width:100%;max-width:420px;min-width:0;margin:0 auto;padding:0;border:0;box-shadow:none;background:white}
+.academic-entry .staff-login h1{font-size:30px;line-height:1.25;margin-bottom:10px}
+.academic-entry .staff-login>p:first-of-type{display:none}
+.academic-entry .staff-login label{font-size:14px}
+.academic-entry .staff-login input:not([type=checkbox]){min-height:44px}
+.academic-entry .staff-login form{border:0;padding-top:0;margin-top:24px}
+.academic-entry .staff-login .footnote{line-height:1.5}
+.academic-entry .staff-login a.button{display:flex;align-items:center;justify-content:center;gap:10px}
+.academic-entry .staff-login a svg{width:18px;height:18px}
+.academic-entry:not([hidden]){border:0!important;box-shadow:none!important}
+.academic-entry .academic-brand{position:static!important;border:0!important;overflow:visible!important;transform:none!important}
+.academic-entry .academic-brand>div:first-child{top:30px!important;left:36px!important;width:auto!important;max-width:calc(100% - 72px);flex-wrap:nowrap!important;white-space:nowrap}
+.academic-entry .academic-brand>img.login-blueprint{width:100%!important;height:auto!important;max-width:590px!important;padding:0!important;border-radius:0!important;margin-top:24px!important}
+.academic-entry .academic-brand-copy strong{max-width:none!important;width:auto!important;font-size:34px!important}
+#gateSavedAccounts button:first-child span,#gateSavedAccounts button:first-child{white-space:normal!important;text-overflow:clip!important;overflow-wrap:anywhere}
+@media(max-width:900px){.academic-entry .academic-brand>div:first-child{top:22px!important;left:24px!important}.academic-entry .academic-brand>img.login-blueprint{display:none!important}}
+.admin-portal:has(#loginPanel:not([hidden])),.lecturer-portal:has(#loginGateOverlay:not([hidden])){background:white}
+@media(max-width:900px){.academic-entry:not([hidden]){grid-template-columns:minmax(0,1fr);gap:0;padding:100px 24px 32px}.academic-entry .academic-brand-copy,.academic-entry .login-blueprint{display:none}.academic-entry .academic-brand>div:first-child{left:24px;top:22px}.academic-entry .academic-brand>div:first-child:after{display:none}#loginPanel .staff-login,#loginGateOverlay .academic-entry .staff-login{max-width:440px}.academic-entry .staff-login h1{font-size:27px}}

@@ -1,0 +1,96 @@
+/* Dashboard statistics owner. No decorative data or page-wide overrides. */
+#lecturerMain #tab-dashboard .academic-banner{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#lecturerMain #tab-dashboard #deskExams{grid-template-columns:minmax(0,7fr) minmax(250px,3fr)}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action button{background:white;color:#082f57;border-color:white}
+#lecturerMain #tab-dashboard .dashboard-stat-icon .ui-icon{width:24px;height:24px}
+#lecturerMain #tab-dashboard .dashboard-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;background:white;border:1px solid #e4ebf3;border-radius:8px;padding:20px 8px}
+#lecturerMain #tab-dashboard .dashboard-stat{display:grid;grid-template-columns:32px minmax(0,1fr);gap:4px 12px;border:0;padding:0 20px;min-width:0;align-items:center}
+#lecturerMain #tab-dashboard .dashboard-stat-top{display:contents}
+#lecturerMain #tab-dashboard .dashboard-stat-label{grid-column:2;grid-row:2;font-size:13px;color:#526986;line-height:1.5}
+#lecturerMain #tab-dashboard .dashboard-stat-value{order:1;font-size:32px;line-height:1.15;font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:#082f57}
+#lecturerMain #tab-dashboard #statCheats{color:#082f57}
+#lecturerMain #tab-dashboard .dashboard-stat-value{grid-column:2;grid-row:1}
+#lecturerMain #tab-dashboard .dashboard-stat-icon{display:grid;place-items:center;grid-column:1;grid-row:1/3;color:#0055a5;background:transparent}
+#lecturerMain #tab-dashboard .dashboard-stat-meta{display:none}
+@media(max-width:900px){#lecturerMain #tab-dashboard .dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:24px}}
+@media(max-width:400px){#lecturerMain #tab-dashboard .dashboard-stat{padding:0 12px}}
+#lecturerMain #tab-dashboard #deskExams .desk-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,44%);column-gap:20px;row-gap:18px;align-content:center;min-height:310px;padding:28px 34px;background:radial-gradient(ellipse at 86% 49%,#1a568a 0%,#103d66 30%,#082f57 64%);border-radius:10px 0 0 10px;isolation:isolate}
+#lecturerMain #tab-dashboard #deskExams .desk-hero>div{grid-column:1;min-width:0}
+#lecturerMain #tab-dashboard #deskExams .desk-hero .desk-hero-title strong{font-size:clamp(27px,2.5vw,38px);line-height:1.12;letter-spacing:-.035em;text-wrap:balance}
+#lecturerMain #tab-dashboard #deskExams .desk-blueprint{grid-column:2;grid-row:1/4;align-self:stretch;display:flex;align-items:center;justify-content:center;background:transparent;overflow:visible;margin:0;padding:0;min-width:0;pointer-events:none;position:relative}
+#lecturerMain #tab-dashboard #deskExams .desk-blueprint img{position:absolute;inset:50% auto auto 50%;width:125%;height:145%;max-height:340px;object-fit:contain;display:block;transform:translate(-50%,-50%);filter:drop-shadow(0 12px 18px rgb(2 21 42 / 22%))}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action{flex-wrap:wrap;gap:16px;justify-content:flex-start}
+@media(max-width:1100px){#lecturerMain #tab-dashboard #deskExams{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ #lecturerMain #tab-dashboard #deskExams .desk-hero{grid-template-columns:minmax(0,1fr);min-height:0;padding:24px;border-radius:10px 10px 0 0}
+ #lecturerMain #tab-dashboard #deskExams .desk-blueprint{grid-column:1;grid-row:4;max-height:196px;justify-content:center}
+ #lecturerMain #tab-dashboard #deskExams .desk-blueprint img{position:static;transform:none;width:auto;max-width:100%;height:196px;object-fit:contain}
+}
+
+
+/* A single editorial composition, not an image card within a card. */
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top{letter-spacing:.025em;color:#dcebf9}
+#lecturerMain #tab-dashboard #deskExams .desk-queue{padding:22px 24px;gap:12px}
+#lecturerMain #tab-dashboard #deskExams .desk-queue header{align-items:baseline;flex-wrap:wrap;gap:10px;border-bottom:1px solid #e6edf5;padding-bottom:14px}
+#lecturerMain #tab-dashboard #deskExams .desk-queue header span{font-size:25px;font-weight:750;color:#0055a5;font-variant-numeric:tabular-nums;line-height:1.15}
+#lecturerMain #tab-dashboard #deskExams .desk-queue .desk-all-exams{padding-top:14px;border-top:1px solid #e6edf5;align-self:stretch;justify-content:space-between;border-radius:0}
+#lecturerMain #tab-dashboard .dashboard-stat-icon{background:#eaf3fd;border-radius:8px;width:36px;height:36px}
+#lecturerMain #tab-dashboard .dashboard-stat{grid-template-columns:36px minmax(0,1fr);border-inline-end:1px solid #e4ebf3}
+#lecturerMain #tab-dashboard .dashboard-stat:last-child{border-inline-end:0}
+@media(max-width:900px){#lecturerMain #tab-dashboard .dashboard-stat:nth-child(2){border-inline-end:0}}
+@media(max-width:600px){#lecturerMain #tab-dashboard #deskExams .desk-blueprint{max-height:196px}#lecturerMain #tab-dashboard #deskExams .desk-blueprint img{height:196px;max-height:196px}}
+
+
+/* Integrated hero composition. The art, title and status describe one operation. */
+#lecturerMain #tab-dashboard #deskExams .desk-hero::after{content:"";position:absolute;width:90%;height:130px;left:28%;bottom:-107px;border-radius:50%;border-top:1px solid rgb(114 198 255 / 55%);box-shadow:0 -7px 22px rgb(31 130 205 / 20%);transform:rotate(-8deg);pointer-events:none;z-index:0}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-state{display:inline-flex;align-items:center;gap:8px;padding:6px 11px;border:1px solid rgb(133 196 248 / 53%);background:rgb(32 110 176 / 26%);border-radius:999px;color:#e4f2ff;font-size:11px;line-height:1.3;letter-spacing:.07em;text-transform:uppercase}
+#lecturerMain #tab-dashboard #deskExams .desk-state-dot{width:7px;height:7px;border-radius:50%;background:#9fcdf3;flex:none}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-title small{font-size:14px;max-width:42ch;margin-top:12px;color:#dceafa;line-height:1.5}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action>button{display:inline-flex;align-items:center;gap:14px;padding:10px 18px;border-radius:8px}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action>button .ui-icon{width:16px;height:16px;color:#0055a5}
+@media(max-width:1100px){#lecturerMain #tab-dashboard #deskExams .desk-hero{border-radius:10px 10px 0 0}}
+@media(max-width:600px){#lecturerMain #tab-dashboard #deskExams .desk-hero .desk-hero-title strong{font-size:29px}#lecturerMain #tab-dashboard #deskExams .desk-blueprint{min-height:196px}#lecturerMain #tab-dashboard #deskExams .desk-hero::after{left:12%;width:100%}}
+/* Real exam names can be very long. Keep operations and art reachable, with full title in the accessible text/title. */
+#lecturerMain #tab-dashboard #deskExams .desk-hero .desk-hero-title-active strong{font-size:clamp(24px,1.7vw,30px);line-height:1.22;letter-spacing:-.025em;text-wrap:wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* Select the active exam without cramming a duplicate long name into a small field. */
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top-active{justify-content:flex-start;gap:10px 14px}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-state-live{background:rgb(37 137 106 / 18%);border-color:rgb(154 232 185 / 45%);color:#c6f4d3}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-state-live .desk-state-dot{background:#89e5ab}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-picker{position:relative;display:inline-flex;align-items:center;gap:10px;min-height:40px;padding:7px 12px;color:#f4f9ff;background:rgb(23 74 119 / 70%);border:1px solid #668fb5;border-radius:7px;cursor:pointer;font-size:12px;white-space:nowrap}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-picker b{font-variant-numeric:tabular-nums;color:#c6e2ff;margin-inline-start:6px}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-picker .ui-icon{width:16px;height:16px}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-picker #deskExamSelect{position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;cursor:pointer}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-picker:focus-within{outline:2px solid #fff;outline-offset:3px}
+@media(max-width:600px){#lecturerMain #tab-dashboard #deskExams .desk-hero-picker{min-height:44px}}
+/* Active-room control rhythm: paired columns share the same left/right edges. */
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top-active,
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action:has(.desk-hero-timer){
+ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 12px; align-items:stretch; width:100%; max-width:360px
+}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top-active .desk-hero-state,
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top-active .desk-hero-picker{
+ min-height:42px; height:42px; width:100%; box-sizing:border-box; justify-content:center; align-items:center; border-radius:8px; padding:6px 10px
+}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top-active .desk-hero-state-live{
+ color:#c6f4d3; font-size:11px; letter-spacing:.045em; white-space:nowrap
+}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action:has(.desk-hero-timer) .desk-hero-timer,
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action:has(.desk-hero-timer)>button{
+ min-height:58px; width:100%; box-sizing:border-box; border-radius:8px; padding:8px 10px; justify-content:center; gap:8px
+}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-timer{
+ border:1px solid rgb(151 199 235 / 43%); background:rgb(18 62 104 / 65%); align-items:center; min-width:0
+}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-timer>.ui-icon{width:21px;height:21px;flex:none}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-timer .hero-timer-value{font-size:25px;line-height:1.05;letter-spacing:-.025em;font-weight:750;font-variant-numeric:tabular-nums}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-timer .hero-timer-fixed{font-size:14px;line-height:1.15;white-space:normal;overflow-wrap:anywhere}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-timer .hero-timer-label{font-size:10px;line-height:1.2;margin-top:3px;white-space:normal}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-action:has(.desk-hero-timer)>button{font-size:13px;text-align:center}
+@media(max-width:600px){
+ #lecturerMain #tab-dashboard #deskExams .desk-hero-top-active .desk-hero-state-live{font-size:10px;letter-spacing:0;gap:5px;padding:6px}
+ #lecturerMain #tab-dashboard #deskExams .desk-hero-top-active .desk-hero-picker{font-size:11px;gap:5px;padding:6px}
+}
+@media(max-width:330px){
+ #lecturerMain #tab-dashboard #deskExams .desk-hero-top-active,
+ #lecturerMain #tab-dashboard #deskExams .desk-hero-action:has(.desk-hero-timer){grid-template-columns:minmax(0,1fr)}
+}

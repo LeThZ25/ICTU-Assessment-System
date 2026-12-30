@@ -1,0 +1,278 @@
+/* Single shell owner. Exact selector declarations consolidated per breakpoint. */
+
+/* Keep identity text from displacing page navigation or session controls. */
+.lecturer-portal .portal-topbar{gap:12px}
+.lecturer-portal .portal-topbar>div{min-width:0}
+.portal-topbar .portal-page-context{min-width:0}
+.portal-topbar #currentPageHeading{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.portal-topbar .portal-breadcrumb{white-space:nowrap;overflow:hidden}
+.portal-topbar .portal-breadcrumb>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.portal-topbar-actions>button{flex-shrink:0}
+.portal-topbar-actions button:has(#topBarUserName){min-width:0}
+.admin-portal .topbar>div{min-width:0}
+.admin-portal .topbar>div:last-child{display:flex;align-items:center;gap:12px}
+@media(min-width:641px) and (max-width:1000px){.portal-topbar #liveClock{display:none}}
+#topBarUserName{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin-portal #signedInAs{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.admin-portal .admin-worknav{background:#f4f8fc}
+@media(max-width:1000px){#topBarUserName{max-width:160px}.admin-portal #signedInAs{max-width:180px}}
+@media(max-width:600px){#topBarUserName{display:none}.admin-portal #signedInAs{max-width:90px}}
+.portal-skip-link{position:fixed;top:10px;left:12px;z-index:200;transform:translateY(-200%);background:var(--portal-paper);border:1px solid var(--ictu-blue);border-radius:var(--portal-radius);padding:0.625rem 1rem;color:var(--ictu-blue);font-size:0.8125rem;font-weight:600;box-shadow:0 8px 24px rgba(15, 23, 42, 0.14)}
+.portal-skip-link:focus{transform:translateY(0)}
+#mainSidebar{background-color:var(--ictu-navy);color:#e2e8f0;border-right:1px solid rgba(255, 255, 255, 0.08);display:flex;flex-direction:column;flex-shrink:0;position:sticky;top:0;height:100dvh;z-index:40;user-select:none;transition:width 0.2s ease}
+#sidebarNav{padding:0.75rem;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}
+.nav-group{margin-bottom:0.875rem}
+.nav-group:last-child{margin-bottom:0}
+.nav-group-label{display:block;padding:0.25rem 0.625rem 0.375rem;font-size:0.6875rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8}
+#sidebarNav .side-nav-btn + .side-nav-btn{margin-top:2px}
+#sidebarNav .side-nav-btn:hover{background:rgba(255, 255, 255, 0.07);color:#ffffff}
+#sidebarNav .side-nav-btn.active,
+#sidebarNav .side-nav-btn[aria-current="page"]{background:rgba(255, 255, 255, 0.13);color:#ffffff;font-weight:600;border-color:rgba(255, 255, 255, 0.14);box-shadow:inset 3px 0 0 #38bdf8}
+#sidebarNav .side-nav-btn .ui-icon{color:#94a3b8}
+#sidebarNav .side-nav-btn:hover .ui-icon,
+#sidebarNav .side-nav-btn.active .ui-icon,
+#sidebarNav .side-nav-btn[aria-current="page"] .ui-icon{color:#7dd3fc}
+.sidebar-footer{padding:0.75rem;border-top:1px solid rgba(255, 255, 255, 0.08);display:flex;flex-direction:column;gap:0.5rem;background:rgba(0, 0, 0, 0.12)}
+#mainSidebar.w-20 .nav-group-label,
+#mainSidebar.w-20 .sidebar-account-actions,
+#mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type){display:none}
+#mainSidebar.w-20 .portal-brand{justify-content:center;padding-inline:0.5rem}
+#mainSidebar.w-20 #sidebarNav .side-nav-btn{justify-content:center;padding-inline:0.5rem}
+#mainSidebar.w-20 .sidebar-account{padding-inline:0.5rem;display:flex;justify-content:center}
+.portal-workspace{min-height:100dvh;min-width:0;flex:1 1 auto;display:flex;flex-direction:column}
+.portal-topbar{position:sticky;top:0;z-index:30;min-height:64px;padding:0.625rem clamp(1rem, 2.5vw, 2rem);background:var(--portal-paper);border-bottom:1px solid var(--portal-border);display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.portal-topbar-start{display:flex;align-items:center;gap:0.75rem;min-width:0;flex:1 1 auto}
+.portal-topbar-actions{display:flex;align-items:center;gap:0.5rem;flex:none}
+.sidebar-open,
+.sidebar-close{display:none;width:38px;height:38px;border:1px solid var(--portal-border-strong);border-radius:var(--portal-radius);background:var(--portal-paper);color:var(--portal-ink-secondary);place-items:center;flex:none}
+.sidebar-backdrop{display:none}
+@media (max-width: 1023px){.sidebar-open,
+  .sidebar-close{display:inline-grid}
+.sidebar-close{margin-left:auto;color:#e2e8f0;background:rgba(255, 255, 255, 0.08);border-color:rgba(255, 255, 255, 0.16)}
+#mainSidebar,
+  #mainSidebar.w-20{position:fixed;inset:0 auto 0 0;width:min(296px, calc(100dvw - 48px)) !important;height:100dvh;z-index:80;border-right:0;box-shadow:16px 0 40px rgba(15, 23, 42, 0.25);transform:translateX(-105%);visibility:hidden}
+.lecturer-portal.nav-open #mainSidebar{transform:translateX(0);visibility:visible}
+.sidebar-backdrop{display:block;position:fixed;inset:0;z-index:79;background:rgba(15, 23, 42, 0.5);opacity:0;visibility:hidden;pointer-events:none}
+.lecturer-portal.nav-open .sidebar-backdrop{visibility:visible;opacity:1;pointer-events:auto}
+#mainSidebar.w-20 .nav-group-label,
+  #mainSidebar.w-20 .sidebar-footer{display:flex}
+#mainSidebar.w-20 .portal-brand{justify-content:flex-start;padding:1rem}
+#mainSidebar.w-20 .portal-brand .leading-tight{display:block !important}
+#mainSidebar.w-20 #sidebarNav .side-nav-btn{justify-content:flex-start;padding-inline:0.65rem}
+#mainSidebar.w-20 #sidebarNav .side-nav-btn > span:first-of-type.hidden{display:inline !important}
+#mainSidebar.w-20 #sidebarNav .side-nav-btn > span:not(:first-of-type):not(.hidden){display:inline}}
+@media (prefers-reduced-motion: no-preference){#mainSidebar,
+  .sidebar-backdrop{transition:transform 0.2s ease, opacity 0.2s ease, visibility 0.2s}}
+@media (max-width: 860px){.admin-portal .tabs{padding:0}
+.admin-portal .tabs button{flex:1;padding:10px 4px}}
+.lecturer-portal #mainSidebar.w-20{width:80px}
+#sidebarNav .side-nav-btn{width:100%;padding:0.45rem 0.65rem;display:flex;align-items:center;gap:0.625rem;border-radius:var(--portal-radius);border:1px solid transparent;font-weight:500;color:#cbd5e1;background:transparent;text-align:left;transition:background-color 0.15s ease, color 0.15s ease;font-size:14px;min-height:40px}
+#sidebarNav .side-nav-btn[aria-current=page]{background:#0055a5;color:white;box-shadow:none}
+.portal-workspace #currentPageHeading{font-size:20px;line-height:1.3}
+.portal-workspace .sr-only{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.portal-workspace #notificationDropdown:not(.hidden){width:min(400px, 100vw - 24px);max-height:70dvh;overflow:auto;right:0;background:white;border:1px solid var(--staff-rule);box-shadow:0 6px 20px #0f294221;z-index:50}
+@media (max-width: 860px){.portal-workspace .portal-clock-pill{display:none}}
+@media (max-width: 640px){.portal-workspace .portal-topbar{position:static;gap:8px;padding-inline:12px}
+.portal-workspace #currentPageHeading{font-size:16px;overflow-wrap:anywhere}
+.portal-workspace #notificationDropdown:not(.hidden){right:12px}}
+@media (max-height: 560px){.portal-workspace .portal-topbar{position:static}}
+.admin-portal .tabs{margin-bottom:0;border-bottom:1px solid var(--academic-line);background:#f6f9fc;border-radius:11px 11px 0 0}
+.admin-portal .tabs button{min-height:46px}
+@media(max-width:760px){.admin-portal .tabs button{min-height:44px}}
+@media(min-width:1280px){.lecturer-portal #mainSidebar:not(.w-20){width:224px}
+.lecturer-portal #mainSidebar:not(.w-20) .portal-brand img{display:none}}
+@media(min-width:1024px) and (max-width:1279px){.lecturer-portal #mainSidebar:not(.w-20){width:228px}}
+#mainSidebar .portal-brand{border-bottom:1px solid rgba(255, 255, 255, 0.08);display:flex;align-items:center;min-height:72px;border-color:var(--workspace-line);padding:18px 14px;gap:10px}
+#mainSidebar .portal-brand h2{text-transform:none;color:var(--workspace-ink);font-size:19px;letter-spacing:-.025em}
+#mainSidebar .portal-brand p{color:var(--workspace-muted);font-size:12px}
+#mainSidebar .sidebar-account #sidebarUserName{color:var(--workspace-ink)}
+#mainSidebar .sidebar-account #sidebarUserEmail{color:#536983}
+#mainSidebar .sidebar-account button:first-child > span:first-child{background:#dceaf9;border-color:#c1d8ef;color:#0756a3}
+#mainSidebar .sidebar-account-actions button{color:#536983}
+#mainSidebar .sidebar-account-actions button:hover{background:#e4edf7;color:#0756a3}
+#mainSidebar #sidebarNav{padding:12px 10px}
+#mainSidebar .nav-group{margin-bottom:6px}
+#mainSidebar .nav-group-label{color:#607590;letter-spacing:.07em;font-size:10px;padding-block:4px}
+#mainSidebar #sidebarNav .side-nav-btn{color:#344b65;border-color:transparent;border-radius:6px;padding:6px 9px;line-height:1.25;font-size:13px;min-height:36px}
+#mainSidebar #sidebarNav .side-nav-btn:hover{color:var(--workspace-blue);background:#f0f5fb}
+#mainSidebar #sidebarNav .side-nav-btn.active,#mainSidebar #sidebarNav .side-nav-btn[aria-current=page]{background:var(--workspace-selected);color:#064d92;box-shadow:none;border-color:transparent;font-weight:700}
+#mainSidebar #sidebarNav .side-nav-btn[aria-current=page] .ui-icon{color:#0055a5}
+#mainSidebar #badgeClassCount{background:#e0ecfa;color:#164f8c}
+#mainSidebar .sidebar-footer{background:#f7f9fc;border-color:var(--workspace-line);padding:9px}
+#mainSidebar .sidebar-footer button{background:white;color:#24517e;border:1px solid #c7d9e9;min-height:38px;height:38px;justify-content:center;gap:8px;padding:8px 12px}
+#mainSidebar :focus-visible{outline-color:#0055a5}
+#mainSidebar .sidebar-close{color:#19466e;background:#eaf2fb;border-color:#c9d9eb}
+.portal-workspace .portal-topbar{min-height:72px;background:#fff;border-color:var(--workspace-line)}
+.admin-portal:has(#adminWorkspace:not([hidden])) #content{max-width:none;width:100%;padding:0;margin:0}
+.admin-portal:has(#adminWorkspace:not([hidden])) .topbar{max-width:none;background:white;border-color:var(--workspace-line);padding-inline:24px}
+.admin-portal #adminWorkspace:not([hidden]){display:grid;grid-template-columns:224px minmax(0,1fr);align-items:start;gap:0}
+.admin-worknav{position:sticky;top:66px;align-self:start;background:white;border-right:1px solid var(--workspace-line);min-height:calc(100dvh - 66px);padding:21px 12px}
+.admin-portal .admin-worknav .tabs{display:flex;flex-direction:column;gap:5px;background:transparent;border:0;border-radius:0;padding:18px 0 0;margin:0;overflow:visible}
+.admin-portal .admin-worknav .tabs button{display:flex;align-items:center;justify-content:flex-start;gap:11px;text-align:left;color:#425b75;background:transparent;border:0;border-radius:6px;padding:12px 10px;width:100%;font-size:14px;min-height:44px}
+.admin-portal .admin-worknav .tabs button[aria-current=page]{color:#0055a5;font-weight:700;background:var(--workspace-selected);box-shadow:inset 3px 0 #0055a5}
+.admin-portal .admin-worknav .tabs button[aria-current=page]::after{display:none}
+.admin-portal .admin-worknav .tabs button:hover{background:#f0f5fc;color:#0756a3}
+.admin-portal .admin-workarea{padding:28px clamp(16px,3vw,42px) 60px;max-width:1580px;width:100%;min-width:0;margin-inline:auto}
+.admin-portal .admin-workarea .page-heading{margin-bottom:22px;align-items:end}
+.admin-portal .admin-workarea .page-heading h1{font-size:clamp(26px,3vw,36px);letter-spacing:-.035em;line-height:1.2;color:var(--workspace-ink)}
+.admin-portal .admin-workarea .page-heading p{font-size:14px;color:var(--workspace-muted);line-height:1.5;margin-top:8px}
+.admin-portal .admin-workarea .panel{border:1px solid var(--workspace-line);border-radius:11px;padding:22px;margin-bottom:16px}
+.admin-portal .admin-workarea .section-heading h2{font-size:20px;letter-spacing:-.02em;color:var(--workspace-ink)}
+.admin-portal .admin-workarea .section-heading p{font-size:13px;color:var(--workspace-muted)}
+.admin-portal .admin-workarea thead th{background:#edf3fa;color:#395a7c;font-size:12px}
+.admin-portal .admin-workarea .role-tab{border:0;background:transparent;border-radius:5px;color:#4c6580}
+.admin-portal .admin-workarea .role-tab.active{background:white;color:#0756a3;font-weight:700}
+@media(max-width:1040px){.admin-portal #adminWorkspace:not([hidden]){grid-template-columns:minmax(0,1fr)}
+.admin-worknav{position:static;min-height:0;border-right:0;border-bottom:1px solid var(--workspace-line);padding:0 16px}
+.admin-portal .admin-worknav .tabs{flex-direction:row;padding:8px 0;gap:5px}
+.admin-portal .admin-worknav .tabs button{justify-content:center;padding:10px 8px}
+.admin-portal .admin-worknav .tabs button[aria-current=page]{box-shadow:inset 0 0 0 1px #b6cde3}
+.admin-portal .admin-workarea{padding:20px 18px 50px}}
+@media(max-width:640px){.admin-portal .admin-workarea{padding:17px 12px 40px}
+.admin-portal .admin-workarea .panel{padding:14px}
+.admin-portal .admin-worknav .tabs button{font-size:12px}
+.admin-portal:has(#adminWorkspace:not([hidden])) .topbar{padding-inline:14px}}
+@media(max-width:1040px){.admin-portal .admin-worknav .tabs button{flex:1 1 0;min-width:0;width:auto}}
+@media(min-width:1280px){.lecturer-portal #mainSidebar{transition:width 210ms cubic-bezier(.2,.7,.25,1),opacity 160ms ease,visibility 0s;overflow:hidden}
+#sidebarNav .nav-group:not(.workspace-group-visible){display:none}
+#sidebarNav .nav-group.workspace-group-visible{animation:workspace-menu-reveal 170ms ease-out}}
+@media(prefers-reduced-motion:reduce){#sidebarNav .nav-group.workspace-group-visible{animation:none!important}}
+@media(min-width:1024px){.lecturer-portal #mainSidebar:not(.w-20){min-width:228px}}
+#mainSidebar .side-nav-btn.active{color:#0055a5}
+#mainSidebar .portal-brand img{border-radius:50%;background:#ffffff;padding:2px;flex:none;display:block!important;width:42px;height:42px}
+#mainSidebar .sidebar-account{border-bottom:1px solid rgba(255, 255, 255, 0.08);font-size:13px;border-color:var(--workspace-line);padding:12px 13px;background:transparent}
+.portal-skip-link:not(:focus-visible){transform:translateY(-200%);pointer-events:none}
+.portal-skip-link:focus-visible{transform:translateY(0)}
+@media(min-width:1024px){#mainSidebar .sidebar-account{display:none}}
+#mainSidebar #sidebarNav .side-nav-btn .ui-icon{color:#a8c9ea}
+#mainSidebar #sidebarNav .side-nav-btn.active .ui-icon{color:#0055a5}
+#mainSidebar #sidebarNav .nav-group.workspace-group-visible{animation:none;opacity:1}
+#mainSidebar #sidebarNav .nav-group>h3{color:#b9d4ee}
+.lecturer-portal .portal-skip-link:not(:focus-visible){top:-200px!important}
+#mainSidebar .side-nav-btn:not(.active){color:#dceafb}
+@media(prefers-reduced-motion:reduce){#mainSidebar{transition:none}}
+.topbar{min-height:64px;background:#ffffff;border-bottom:1px solid #dbe2ea;display:flex;align-items:center;justify-content:space-between;padding:0.625rem max(24px, calc((100vw - 1180px) / 2));gap:16px}
+.tabs{display:flex;gap:4px;margin:0 0 18px;border-bottom:1px solid #dbe2ea;background:#fff;padding:0 12px;border-radius:10px 10px 0 0;overflow-x:auto}
+.tabs button{background:transparent;border:0;border-radius:0;color:#64748b;padding:0.75rem 1rem;position:relative}
+.tabs button:hover{color:#0f172a;background:#f8fafc}
+.tabs button[aria-current="page"]{color:var(--ictu-blue)}
+.tabs button[aria-current="page"]::after{content:"";position:absolute;inset:auto 0 0;border-bottom:2.5px solid var(--ictu-blue)}
+@media (max-width: 760px){.topbar{padding:10px 16px}}
+.lecturer-portal .portal-topbar{box-sizing:border-box;height:var(--staff-header-height);min-height:var(--staff-header-height);padding-block:12px;align-items:center}
+.lecturer-portal #mainSidebar{width:228px;background:#f4f8fc;border-right:1px solid var(--pilot-line);color:var(--pilot-ink)}
+.lecturer-portal #mainSidebar .portal-brand{box-sizing:border-box;height:var(--staff-header-height);min-height:var(--staff-header-height);padding-block:12px;display:flex;align-items:center;background:white}
+.lecturer-portal #mainSidebar .portal-brand h2,.lecturer-portal #mainSidebar .portal-brand p{color:var(--pilot-ink)}
+.lecturer-portal #mainSidebar #sidebarNav .nav-group .side-nav-btn:not(.active){color:#234661}
+.lecturer-portal #mainSidebar #sidebarNav .nav-group .side-nav-btn .ui-icon{color:#315f86}
+.lecturer-portal #mainSidebar #sidebarNav .nav-group h3{color:#526986}
+.lecturer-portal #mainSidebar #sidebarNav .side-nav-btn.active{background:#0055a5;color:white;box-shadow:none}
+.lecturer-portal #mainSidebar #sidebarNav .nav-group .side-nav-btn.active .ui-icon{color:white}
+.admin-portal .topbar{box-sizing:border-box;height:var(--staff-header-height);min-height:var(--staff-header-height);display:flex;align-items:center;padding-block:12px}
+.lecturer-portal .workspace-rail{display:none}
+@media(min-width:1024px){.lecturer-portal #mainSidebar:not(.w-20){width:228px;min-width:228px;opacity:1;visibility:visible;pointer-events:auto}}
+
+.lecturer-portal .portal-topbar{border-bottom-color:#edf2f7}
+.lecturer-portal #mainSidebar{border-right-color:#dce5ef}
+.lecturer-portal #mainSidebar .portal-brand{border-bottom-color:#edf2f7}
+.lecturer-portal #liveClock{display:flex;flex-direction:column;align-items:flex-end;gap:1px;border:0;border-radius:0;background:transparent;padding:0 8px;font-family:inherit;white-space:nowrap}
+#liveClock time{font-size:18px;line-height:1.2;font-weight:650;letter-spacing:.01em;font-variant-numeric:tabular-nums;color:#082f57}
+#liveClock small{font-size:10px;line-height:1.35;color:#526986}
+@media(max-width:1000px){.lecturer-portal #liveClock{display:none}}
+
+@media(min-width:1024px){
+ .lecturer-portal #mainSidebar.w-20{width:80px;min-width:80px;flex:0 0 80px}
+ .lecturer-portal #mainSidebar.w-20 .nav-group>h3{display:none}
+ .lecturer-portal #mainSidebar.w-20 .side-nav-btn{min-height:38px;justify-content:center}
+}
+@media(max-width:1023px){
+ .lecturer-portal #mainSidebar.w-20 .side-nav-btn>span{display:inline}
+ .lecturer-portal #mainSidebar.w-20 .portal-brand .leading-tight{display:block}
+}
+
+@media(min-width:1024px){
+ .lecturer-portal #mainSidebar.w-20 .sidebar-footer{display:flex;padding-inline:10px;gap:8px}
+ .lecturer-portal #mainSidebar.w-20 .sidebar-footer button{width:38px;min-height:38px;margin-inline:auto;padding:8px;justify-content:center}
+ .lecturer-portal #mainSidebar.w-20 .sidebar-footer button span{display:none}
+}
+
+/* Staff workspace header and the two aligned footer edges. */
+.lecturer-portal {--desk-foot:58px}
+.lecturer-portal #mainSidebar .sidebar-footer,.lecturer-portal .portal-workspace>footer {
+  box-sizing:border-box;min-height:var(--desk-foot);padding-block:6px;display:flex;justify-content:center;
+  align-items:center;border-top:1px solid #dce5ef;background:#fff;
+}
+.lecturer-portal #mainSidebar .sidebar-footer button {min-height:44px}
+.lecturer-portal .portal-workspace>footer {font-size:12px;color:#526882;line-height:1.45;text-align:center;padding-inline:14px}
+#compactMenu,#featureSearch,.feature-query button {
+  display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;
+  border:1px solid #c9d8e8;border-radius:8px;color:#154678;background:white;cursor:pointer;
+}
+#compactMenu {margin-left:auto;flex:none}
+#mainSidebar .portal-brand:has(#compactMenu){padding-inline:10px;gap:6px}
+#mainSidebar .portal-brand:has(#compactMenu) img {flex:none;object-fit:contain}
+#compactMenu[aria-expanded=false] svg {rotate:180deg}
+#featureSearch {font-size:14px;padding-inline:12px;justify-content:flex-start;background:#f6f9fd}
+#featureSearch kbd {margin-left:auto;font:12px system-ui;color:#445c73}
+.lecturer-portal .portal-topbar-actions>div:has(#btnNotificationBell){position:relative;padding-right:12px}
+.lecturer-portal #btnNotificationBell {width:44px;height:44px;position:relative}
+.lecturer-portal #notifBadge:not(.hidden) {
+  position:absolute;inset:-7px -12px auto auto;display:grid;place-items:center;
+  min-width:22px;width:max-content;height:22px;box-sizing:border-box;padding:0 5px;
+  font:700 12px/1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+  border-radius:12px;background:#b91c1c;color:white;pointer-events:none;
+}
+#notificationList {overflow-wrap:anywhere;max-height:44dvh;overflow-y:auto}
+#notificationDropdown button {min-height:44px}
+#notificationList button {min-width:44px}
+.lecturer-portal #notificationDropdown:not(.hidden) {top:100%;right:0}
+#featureAnchor {position:fixed;left:50%;top:var(--search-middle);transform:translate(-50%,-50%);width:var(--search-width,280px);z-index:60}
+#featureAnchor #featureSearch {display:none}
+#featureField {position:relative;width:100%;container-type:inline-size}
+#featureField :is(svg,kbd) {position:absolute;top:50%;transform:translateY(-50%);pointer-events:none;color:#45627e}
+#featureField svg {left:14px;width:18px;height:18px}
+#featureField kbd {right:12px;font:12px system-ui;padding:2px 6px;border:1px solid #cbd8e6;border-radius:4px;background:white}
+@container (width < 275px) {#featureField kbd {display:none}}
+#featureAnchor.search-compact kbd {display:none}
+#featureAnchor:not(.search-compact) #featureQuery {padding-right:68px}
+#featureQuery {width:100%;min-height:44px;border:1px solid #bfcede;border-radius:8px;padding:8px 12px 8px 42px;background:#f6f9fd;color:#082f57;font:inherit}
+#featureDialog {position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max(100%,360px);max-width:calc(100vw - 24px);margin:0;padding:0 0 8px;border:1px solid #bfcede;border-radius:8px;color:#082f57;background:#fff;box-shadow:0 6px 18px #082f5720}
+#featureDialog[hidden] {display:none}
+#featureDialog p {margin:0;padding:10px 14px;color:#486682;font-size:13px}
+#featureAnchor.search-compact {position:relative;top:auto;left:auto;transform:none;flex:none;width:44px;justify-self:center}
+#featureAnchor.search-compact #featureSearch {display:flex;width:44px;height:44px}
+#featureAnchor.search-compact #featureField {display:none}
+#featureAnchor.search-compact.search-open #featureField {display:block;position:fixed;top:calc(var(--search-top) + 6px);left:var(--search-left);transform:none;width:calc(100vw - var(--search-left) - 12px)}
+#featureAnchor.search-compact #featureDialog {position:fixed;top:calc(var(--search-top) + 56px);left:var(--search-left);transform:none;width:calc(100vw - var(--search-left) - 12px)}
+#featureResults {max-height:min(48dvh,calc(100dvh - var(--search-top) - 110px));overflow:auto;padding-inline:10px}
+#featureResults [role=option] {min-height:48px;padding:9px 14px;border-radius:6px;cursor:pointer;font-size:15px;font-weight:650}
+#featureResults small {display:block;font-size:13px;color:#415d78;font-weight:400}
+#featureResults [aria-selected=true] {background:#e4efff;box-shadow:inset 3px 0 #0055a5}
+#featureResults [role=option]:hover {background:#eff5ff}
+:is(#compactMenu,#featureSearch,#featureQuery,.feature-query button):focus-visible {outline:2px solid #0055a5;outline-offset:2px}
+@media(min-width:1280px){
+  .lecturer-portal .portal-topbar {display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,20vw,320px) minmax(0,1fr);padding-inline:20px}
+  .lecturer-portal .portal-topbar-actions {justify-content:flex-end}
+  .portal-topbar-actions button:has(#topBarUserName){flex:0 1 auto;overflow:hidden}
+  .portal-topbar-actions #topBarUserName {min-width:0}
+}
+@media(min-width:1024px){
+  #mainSidebar.w-20 .portal-brand:has(#compactMenu){flex-direction:column;justify-content:center;height:auto;min-height:98px;padding-block:5px;gap:2px}
+  #mainSidebar.w-20 #compactMenu {margin-inline:auto}
+}
+@media(max-width:1279px){
+  #featureSearch span,#featureSearch kbd {display:none}
+  #featureSearch {padding:0;justify-content:center;flex:none}
+  .lecturer-portal .portal-topbar #liveClock {display:none}
+}
+@media(max-width:1023px){#compactMenu{display:none}}
+@media(max-width:640px){
+  .lecturer-portal .portal-topbar {padding-inline:7px;gap:4px}
+  .lecturer-portal .portal-topbar-start,.lecturer-portal .portal-topbar-actions {gap:3px}
+  .lecturer-portal .portal-topbar-actions>button {padding-inline:6px;width:38px}
+  .lecturer-portal .portal-topbar #currentPageHeading {white-space:normal;font-size:14px;line-height:1.18}
+  .lecturer-portal .portal-topbar-actions>div:has(#btnNotificationBell){position:static}
+  .lecturer-portal #notificationDropdown > :first-child {flex-wrap:wrap;row-gap:0;padding-block:8px}
+  .lecturer-portal #notificationDropdown:not(.hidden){top:68px;right:10px;position:absolute}
+}
+
+@media(min-width:1100px){.lecturer-portal .portal-topbar-actions{grid-column:3}.lecturer-portal #featureAnchor.search-compact{grid-column:2;grid-row:1}}

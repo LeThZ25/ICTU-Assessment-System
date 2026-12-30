@@ -1,3 +1,37 @@
+// Rearrange existing controls only; generation, scope and publication stay in their handlers.
+(() => {
+  const root=document.getElementById('tab-exam-creator');
+  if(!root)return;
+  const editor=root.querySelector('.studio-editor');
+  const header=editor.querySelector('.ui-card-header');
+  const sources=header.querySelector('.ui-toolbar');
+  sources.classList.add('studio-source-paths');
+  const hints=['Nhập câu trắc nghiệm, tự luận hoặc lập trình.','Chọn câu đã duyệt trong đúng học phần/lớp.','AI chỉ tạo bản nháp; cần kiểm tra đáp án và barem.'];
+  [...sources.children].forEach((button,i)=>{
+    button.setAttribute('aria-label',['Soạn câu hỏi mới','Chọn từ ngân hàng','Tạo nháp theo ma trận CLO'][i]);
+    const group=document.createElement('div');group.className='studio-source-path';
+    const note=document.createElement('p');note.textContent=hints[i];note.id='studio-source-note-'+i;button.setAttribute('aria-describedby',note.id);
+    group.append(button,note);sources.append(group);
+  });
+  header.after(sources);
+  const form=document.getElementById('aiMatrixForm');
+  const counts=document.getElementById('matrixNumMcq').parentElement.parentElement.parentElement;
+  const criteria=document.getElementById('matrixDifficulty').parentElement.parentElement;
+  const references=document.getElementById('matrixDocBox').parentElement;
+  counts.classList.add('matrix-counts');criteria.classList.add('matrix-criteria');references.classList.add('matrix-references');
+  document.getElementById('matrixNumMcq').parentElement.parentElement.classList.add('matrix-count-grid');
+  const clos=document.getElementById('clo1Check').parentElement.parentElement;
+  clos.classList.add('matrix-clos');
+  const essayHint=document.getElementById('matrixNumEssay').parentElement.querySelector('p');
+  essayHint.id='matrixEssayHint';
+  document.getElementById('matrixNumEssay').setAttribute('aria-describedby',essayHint.id);
+  counts.insertBefore(essayHint,clos);
+  const countTitle=document.createElement('h5');
+  countTitle.textContent='Số câu yêu cầu tạo';
+  counts.prepend(countTitle);
+  form.prepend(criteria,references,counts);
+})();
+
 const monitoringAppLabels = new Map([
   ['code', 'Visual Studio Code'], ['devenv', 'Visual Studio'], ['ssms', 'SQL Server Management Studio'],
   ['notepad', 'Notepad'], ['winword', 'Microsoft Word'], ['excel', 'Microsoft Excel'],
@@ -309,7 +343,8 @@ else bindMonitoringPolicyFields();
       const originalLabel = btn.innerHTML;
       btn.disabled = true;
       btn.textContent = 'Đang tạo bản nháp…';
-      const isCurrentScope = () => Number(document.getElementById('matrixSubjectSelect').value) === subjectId &&
+      const scopeVersion = studioScopeVersion;
+      const isCurrentScope = () => scopeVersion === studioScopeVersion && Number(document.getElementById('matrixSubjectSelect').value) === subjectId &&
         document.getElementById('matrixClassSelect').value === classVal &&
         (document.getElementById('studioDocumentSelect')?.value || '') === documentId;
 
@@ -678,6 +713,8 @@ else bindMonitoringPolicyFields();
     // =========================================================================
     let editingQuestionIdx = null;
     let studioDraftSubjectId = null;
+    let studioScopeVersion = 0;
+    let studioBankVersion = 0;
 
     function initStudioQuestionsIfEmpty() {
       renderGeneratedQuestions(tempGeneratedQuestions);
@@ -691,12 +728,12 @@ else bindMonitoringPolicyFields();
 
       const totalCount = tempGeneratedQuestions.length;
       qCountElem.innerText = totalCount;
-      scoreElem.innerText = 'Chấm thang 10';
+      scoreElem.innerText = document.getElementById('studioAssessmentCategory').value === 'home' ? 'Đạt / Không đạt' : '10';
 
       const badge = document.getElementById('studioExamBadge');
       if (badge) {
         const ready = totalCount > 0 && tempGeneratedQuestions.every(q => !studioQuestionIssue(q));
-        badge.innerText = ready ? "Đã sẵn sàng" : (totalCount ? "Cần bổ sung" : "Đang soạn");
+        badge.innerText = ready ? "Câu hỏi đã đầy đủ" : (totalCount ? "Câu hỏi cần bổ sung" : "Chưa có câu hỏi");
         badge.className = ready
           ? "inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800"
           : "inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800";
@@ -712,16 +749,22 @@ else bindMonitoringPolicyFields();
     }
 
     // Reference documents for AI question generation (none selected = course information only).
+    let matrixDocumentVersion=0;
     async function loadMatrixSourceDocuments() {
+      const request=++matrixDocumentVersion;
       const box = document.getElementById('matrixDocBox');
       const subjectId = parseInt(document.getElementById('matrixSubjectSelect')?.value);
       if (!box) return;
+      const selected = Number(box.dataset.subjectId) === subjectId
+        ? new Set([...box.querySelectorAll('.matrix-doc:checked')].map(input=>input.value)) : new Set();
       box.dataset.subjectId = '';
       if (!subjectId) { box.textContent = 'Chọn học phần trước.'; return; }
       box.textContent = 'Đang tải tài liệu...';
       try {
         const res = await fetch(`/api/lecturer/subjects/${subjectId}/documents`);
-        const docs = res.ok ? await res.json() : [];
+        if(!res.ok)throw new Error("HTTP "+res.status);
+        const docs = await res.json();
+        if(request!==matrixDocumentVersion)return;
         if (Number(document.getElementById('matrixSubjectSelect')?.value) !== subjectId) return;
         box.dataset.subjectId = String(subjectId);
         const allDocs = Array.isArray(docs) ? docs : [];
@@ -730,12 +773,14 @@ else bindMonitoringPolicyFields();
           ? allDocs.map(d => {
               const ok = d.extractStatus === 'Extracted' || d.aiReady;
               const warn = ok ? '' : (d.fileExists === false
-                ? ' <span class="text-rose-600 font-medium">(Tệp cũ đã mất trên máy chủ — vào Đề cương &amp; Bài giảng bấm Xóa rồi tải lại)</span>'
+                ? ' <span class="text-rose-600 font-medium">(Tệp cũ đã mất trên máy chủ — vào Học liệu &amp; Bài giảng bấm Xóa rồi tải lại)</span>'
                 : ' <span class="text-amber-700 font-medium">(Không có lớp chữ / PDF ảnh scan)</span>');
               return `<label class="flex flex-wrap items-center gap-1.5 ${ok || d.aiUploadable ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}"><input type="checkbox" class="matrix-doc w-3.5 h-3.5" value="${Number(d.id)}" ${ok || d.aiUploadable ? '' : 'disabled'}> <span>${esc(d.filename)}</span>${warn}</label>`;
             }).join('')
-          : '<span class="text-slate-500">Học phần chưa có tài liệu PDF/DOCX (tải lên ở mục Đề cương &amp; Bài giảng).</span>';
+          : '<span class="text-slate-500">Học phần chưa có tài liệu PDF/DOCX (tải lên ở mục Học liệu &amp; Bài giảng).</span>';
+        box.querySelectorAll('.matrix-doc:enabled').forEach(input=>{input.checked=selected.has(input.value)});
       } catch (err) {
+        if(request!==matrixDocumentVersion)return;
         box.textContent = 'Không tải được tài liệu: ' + err.message;
       }
     }
@@ -746,6 +791,7 @@ else bindMonitoringPolicyFields();
         tempGeneratedQuestions = [];
         renderGeneratedQuestions(tempGeneratedQuestions);
       }
+      if (studioDraftSubjectId !== subVal) ++studioScopeVersion;
       studioDraftSubjectId = subVal || null;
       const clsSelect = document.getElementById('examClassSelect');
       if (clsSelect) {
@@ -758,12 +804,14 @@ else bindMonitoringPolicyFields();
       }
       const mSub = document.getElementById('matrixSubjectSelect');
       if (mSub) mSub.value = subId;
+      onStudioClassChanged(clsSelect?.value || '');
       await loadStudioRubricDocuments();
       if (!document.getElementById('studioMatrixDrawer')?.classList.contains('hidden')) await loadMatrixSourceDocuments();
     }
 
     function onStudioClassChanged(classId) {
       const mClass = document.getElementById('matrixClassSelect');
+      if (mClass && mClass.value !== String(classId)) ++studioScopeVersion;
       if (mClass) mClass.value = classId;
       const matrixStatus = document.getElementById('matrixGenerationStatus');
       if (matrixStatus) matrixStatus.textContent = '';
@@ -1142,6 +1190,7 @@ else bindMonitoringPolicyFields();
         showFloatingToast(err.message, 'danger');
         if (Number.isInteger(err.stagedQuestionIndex)) {
           studioSyncQuestionStatus(err.stagedQuestionIndex);
+          document.querySelector('.studio-steps')?.children[1].click();
           studioInvalidQuestionField(err.stagedQuestionIndex)?.focus();
         }
         return;
@@ -1172,13 +1221,19 @@ else bindMonitoringPolicyFields();
         }
         const examMode = document.getElementById('examExecutionMode').value;
         const monitoringPolicy = readMonitoringPolicy(examMode, 'studioMonitoring');
-        if (!monitoringPolicy) return;
+        if (!monitoringPolicy) {
+          document.querySelector('.studio-steps')?.children[0].click();
+          return;
+        }
         request = { ...request, durationMinutes, examMode,
           ...monitoringPolicy,
           isFinalExam: category === 'final_exam' };
       }
 
       const btn = document.getElementById('btnStudioPublish');
+      const studio = document.getElementById('tab-exam-creator');
+      if (studio.inert) return;
+      studio.inert = true;
       btn.disabled = true;
       btn.textContent = 'Đang tạo bài đánh giá...';
 
@@ -1190,8 +1245,7 @@ else bindMonitoringPolicyFields();
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) throw new Error(data.message || `HTTP ${res.status}`);
-        tempGeneratedQuestions = [];
-        renderGeneratedQuestions(tempGeneratedQuestions);
+        finishStudioPublication();
         showFloatingToast(category === 'home' ? 'Đã giao bài tập.' : 'Đã tạo bài kiểm tra.', 'success');
         if (category === 'home') {
           if (typeof loadSchedule === 'function') await loadSchedule();
@@ -1203,8 +1257,9 @@ else bindMonitoringPolicyFields();
       } catch (err) {
         showFloatingToast('Không xác nhận được việc tạo bài đánh giá. Kiểm tra danh sách trước khi thử lại.', 'danger');
       } finally {
+        studio.inert = false;
         btn.disabled = false;
-        onAssessmentCategoryChanged(category);
+        onAssessmentCategoryChanged(document.getElementById('studioAssessmentCategory').value);
       }
     }
 
@@ -1227,11 +1282,15 @@ else bindMonitoringPolicyFields();
       picker.classList.remove('hidden');
       document.getElementById('btnOpenStudioBank')?.setAttribute('aria-expanded', 'true');
       picker.focus();
+      const requestVersion = ++studioBankVersion;
+      const scopeVersion = studioScopeVersion;
+      const current = () => requestVersion === studioBankVersion && scopeVersion === studioScopeVersion;
       list.textContent = 'Đang tải câu hỏi ngân hàng...';
       try {
         const response = await fetch(`/api/lecturer/questions?subjectId=${subjectId}`);
         const items = await response.json().catch(() => []);
         if (!response.ok || !Array.isArray(items)) throw new Error(`HTTP ${response.status}`);
+        if (!current()) return;
         const approved = items.filter(q => q.isApproved &&
           (q.courseClassId == null || Number(q.courseClassId) === classId));
         if (!approved.length) {
@@ -1252,6 +1311,7 @@ else bindMonitoringPolicyFields();
           button.textContent = added ? 'Đã chọn' : 'Thêm vào đề';
           button.disabled = added;
           button.addEventListener('click', () => {
+            if (!current()) return;
             if (tempGeneratedQuestions.some(staged => Number(staged.bankId) === Number(q.id))) return;
             tempGeneratedQuestions.push({
               bankId: q.id, bankClassId: q.courseClassId,
@@ -1271,6 +1331,7 @@ else bindMonitoringPolicyFields();
           list.appendChild(row);
         });
       } catch (err) {
+        if (!current()) return;
         list.textContent = 'Không tải được ngân hàng câu hỏi: ' + err.message;
       }
     }

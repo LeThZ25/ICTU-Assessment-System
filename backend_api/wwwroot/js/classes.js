@@ -1,15 +1,49 @@
 // ==============================================================
 // 6. COURSE CLASSES, ROSTERS & DOCUMENTS
 // ==============================================================
+    function filterClassWorkspace(value) {
+      const query = value.trim().toLocaleLowerCase('vi');
+      document.querySelectorAll('#classesListContainer > button').forEach(row => {
+        const course = currentClassesList.find(c=>Number(c.id)===Number(row.dataset.classId));
+        const subject = document.getElementById('classWorkspaceSubject')?.value || '';
+        row.hidden = !row.textContent.toLocaleLowerCase('vi').includes(query) || !!subject && String(course?.subjectId)!==subject;
+      });
+    }
+    let classListVersion=0;
     async function loadClasses() {
+      const version=++classListVersion, owner=currentUser;
       try {
         const url = currentUser.email ? `/api/lecturer/classes?lecturerEmail=${encodeURIComponent(currentUser.email)}` : `/api/lecturer/classes`;
         const res = await fetch(url);
         const list = await res.json();
+        if(version!==classListVersion||owner!==currentUser)return;
+        if(!res.ok||!Array.isArray(list))throw Error('Không tải được danh sách lớp');
         currentClassesList = list;
+        const subjects=new Map(list.filter(c=>c.subjectName).map(c=>[c.subjectId,c]));
+        document.getElementById('lecturerSubjects').replaceChildren(...Array.from(subjects.values(),c=>{
+          const opt=new Option(c.subjectName,c.subjectName);
+          opt.label=(c.subjectCode||'ID '+c.subjectId)+' · '+c.subjectName;
+          return opt;
+        }));
+        fetch('/api/lecturer/question-bank-grouped').then(r=>r.ok?r.json():[]).then(items=>{
+          if(version!==classListVersion||owner!==currentUser||!Array.isArray(items))return;
+          for(const opt of document.getElementById('lecturerSubjects').options){
+            const match=items.find(row=>row.subjectName===opt.value&&subjects.has(row.subjectId??row.id));
+            if(match?.subjectCode)opt.label=match.subjectCode+' · '+match.subjectName;
+          }
+        }).catch(()=>{});
+        document.getElementById('classListCount').textContent=list.length+' lớp';
+        const contextSelect=document.getElementById('classContextSelect');
+        if(contextSelect)contextSelect.replaceChildren(...list.map(c=>new Option(c.classCode+' · '+c.className+' · ID '+c.id,String(c.id))));
+        const subjectSelect = document.getElementById('classWorkspaceSubject');
+        if(subjectSelect){
+          const old=subjectSelect.value;
+          subjectSelect.replaceChildren(new Option('Tất cả học phần',''),...Array.from(new Map(list.map(c=>[String(c.subjectId),c.subjectName])).entries()).map(([id,name])=>new Option(name,id)));
+          if([...subjectSelect.options].some(o=>o.value===old))subjectSelect.value=old;
+        }
         const desk = document.getElementById('deskClasses');
         if (desk) desk.innerHTML = list.slice(0,6).map(c =>
-          `<li><div class="desk-class-name"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-book-open"></use></svg><strong>${escapeNotificationHtml(c.className)}</strong></div><small>${escapeNotificationHtml(c.classCode)}</small>
+          `<li><div class="desk-class-name"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-book-open"></use></svg><strong>${escapeNotificationHtml(c.className)}</strong></div><small>${escapeNotificationHtml(c.classCode)} · ID ${Number(c.id)}</small>
           <button type="button" onclick="switchTab('classes');showClassDetail(${Number(c.id)})">Mở lớp <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron-right"></use></svg></button></li>`
         ).join('') || '<li class="desk-list-empty">Chưa có lớp được phân công.</li>';
         document.getElementById('statClasses').innerText = list.length;
@@ -33,69 +67,51 @@
           container.innerHTML = `
             <div class="col-span-2 text-center py-8 bg-slate-50 border border-dashed border-slate-300 rounded-lg space-y-2.5">
               <p class="text-xs text-slate-600 font-medium">Chưa có lớp học phần nào được phân công trong học kỳ này.</p>
-              <button type="button" onclick="syncFromPortal()" class="ui-btn-sm ui-btn-primary">
-                ${uiIcon('refresh', 'ui-icon-xs')}
-                <span>Đồng bộ thời khóa biểu</span>
-              </button>
+              
             </div>
           `;
           return;
         }
 
-        container.innerHTML = list.map(c => `
-          <div class="p-4 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition flex flex-col justify-between gap-3.5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <span class="inline-block px-2 py-0.5 bg-blue-50 text-ictu border border-blue-200 text-xs font-bold rounded font-mono">${escapeNotificationHtml(c.classCode)}</span>
-                <h4 class="text-sm font-bold text-slate-900 mt-1.5">${escapeNotificationHtml(c.className)}</h4>
-                <p class="text-xs text-slate-600 mt-0.5">Học phần: <strong class="text-slate-800">${escapeNotificationHtml(c.subjectName)}</strong></p>
-              </div>
-              <span class="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 tabular-nums">
-                ${Number(c.totalStudents || 0)} sinh viên
-              </span>
-            </div>
-
-            <dl class="text-xs text-slate-600 space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
-              <div class="flex items-center justify-between gap-2">
-                <dt class="text-slate-500">Giảng viên:</dt>
-                <dd class="font-semibold text-slate-800 text-right">${escapeNotificationHtml(c.lecturerName)}</dd>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <dt class="text-slate-500">Học kỳ / Năm học:</dt>
-                <dd class="text-right">${escapeNotificationHtml(c.semester)} · ${escapeNotificationHtml(c.academicYear)}</dd>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <dt class="text-slate-500">Phòng học:</dt>
-                <dd class="text-right">${escapeNotificationHtml(c.room || 'Chưa xếp phòng')}</dd>
-              </div>
-            </dl>
-
-            <div class="flex items-center justify-end gap-2">
-              <button type="button" onclick="showClassDetail(${Number(c.id)})" class="ui-btn-sm ui-btn-primary">
-                ${uiIcon('users', 'ui-icon-xs')}
-                <span>Danh sách sinh viên</span>
-              </button>
-            </div>
-          </div>
-        `).join("");
+        container.innerHTML = list.map(c => `<button type="button" class="class-workspace-row" data-class-id="${Number(c.id)}" onclick="showClassDetail(${Number(c.id)})"><span class="class-row-name">${uiIcon('book-open','ui-icon')}<span><strong>${escapeNotificationHtml(c.className)}</strong><small>${escapeNotificationHtml(c.classCode)} · ID ${Number(c.id)}</small></span></span><span class="class-row-term">${escapeNotificationHtml(c.semester)} · ${escapeNotificationHtml(c.academicYear)}</span><span class="class-row-count">${Number(c.totalStudents || 0)} sinh viên</span><span class="class-row-open">Mở lớp</span></button>`).join('');
+        filterClassWorkspace(document.getElementById('classWorkspaceSearch')?.value || '');
       } catch (e) {
+        const container = document.getElementById('classesListContainer');
+        if(container)container.innerHTML='<p role="alert">Không tải được danh sách lớp.</p><button type="button" onclick="loadClasses()">Thử lại</button>';
         const desk = document.getElementById('deskClasses');
         if (desk) desk.innerHTML = '<li class="desk-list-empty">Không tải được danh sách lớp.</li>';
         console.error("Load classes error: ", e);
       }
     }
 
+    let classDetailVersion = 0;
     async function showClassDetail(classId) {
-      selectedClassId = classId;
+      const version = ++classDetailVersion;
       try {
         const res = await fetch(`/api/lecturer/classes/${classId}`);
+        if (!res.ok) throw new Error();
         const data = await res.json();
+        if (version !== classDetailVersion) return;
+        selectedClassId = classId;
+        const contextSelect=document.getElementById('classContextSelect');
+        if(contextSelect)contextSelect.value=String(classId);
 
         document.getElementById('detailClassCodeBadge').innerText = data.classCode;
         document.getElementById('detailClassName').innerText = data.className;
-        document.getElementById('detailClassMeta').innerText = `Giảng viên: ${data.lecturerName} · Phòng: ${data.room || '—'} · Sĩ số: ${data.totalStudents} sinh viên`;
+        const context = currentClassesList.find(c => Number(c.id) === classId);
+        document.getElementById('detailClassMeta').innerText = [context?.semester, context?.academicYear, data.room || 'Chưa xếp phòng', data.totalStudents + ' sinh viên'].filter(Boolean).join(' · ');
 
         const tbody = document.getElementById('classStudentsTableBody');
+        let caption = document.getElementById('rosterSectionTitle');
+        if(!caption){
+          const bar=document.createElement('div');bar.className='roster-toolbar';
+          caption=document.createElement('h4');caption.id='rosterSectionTitle';bar.append(caption);
+          bar.append(document.querySelector('#classDetailsCard .ui-toolbar'));
+          tbody.closest('.ui-table-wrap').before(bar);
+        }
+        caption.textContent='Danh sách sinh viên · '+(data.students?.length || 0);
+        const scrollHint = document.getElementById('rosterScrollHint');
+        if (scrollHint) tbody.closest('.ui-table-wrap').before(scrollHint);
         if (!data.students || data.students.length === 0) {
           tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">Lớp học phần chưa có sinh viên ghi danh. Chọn "Thêm sinh viên" để bổ sung.</td></tr>`;
         } else {
@@ -122,22 +138,35 @@
 
         const card = document.getElementById('classDetailsCard');
         card.classList.remove('hidden');
-        card.scrollIntoView({ behavior: 'smooth' });
+        const back = card.querySelector('button[onclick="closeClassDetails()"]');
+        if(back)back.textContent='Danh sách lớp';
+        document.getElementById('tab-classes').classList.add('class-detail-open');
+        document.querySelectorAll('[data-class-id]').forEach(row => row.setAttribute('aria-pressed', String(Number(row.dataset.classId) === classId)));
+        if (window.innerWidth < 1024) card.scrollIntoView({behavior:'instant'});
       } catch (err) {
+        if (version !== classDetailVersion) return;
+        const contextSelect=document.getElementById('classContextSelect');
+        if(contextSelect)contextSelect.value=selectedClassId?String(selectedClassId):'';
         showFloatingToast('Không tải được thông tin lớp. Hãy chọn lại lớp.', 'danger');
       }
     }
 
     function closeClassDetails() {
+      document.getElementById('tab-classes').classList.remove('class-detail-open');
+      ++classDetailVersion;
       document.getElementById('classDetailsCard').classList.add('hidden');
       selectedClassId = null;
+      document.querySelectorAll('[data-class-id]').forEach(row => row.setAttribute('aria-pressed','false'));
+      document.getElementById('classWorkspaceSearch')?.focus({preventScroll:true});
     }
 
-    function openCreateClassModal() { document.getElementById('createClassModal').classList.remove('hidden'); }
+    function openCreateClassModal() { document.getElementById('newClassError').textContent=''; document.getElementById('createClassModal').classList.remove('hidden'); }
     function closeCreateClassModal() { document.getElementById('createClassModal').classList.add('hidden'); }
 
     async function handleCreateClass(e) {
       e.preventDefault();
+      const error = document.getElementById('newClassError');
+      error.textContent='';
       const subjectName = document.getElementById('newClassSubject').value.trim();
       const classCode = document.getElementById('newClassCode').value.trim();
       const className = document.getElementById('newClassName').value.trim();
@@ -157,10 +186,11 @@
           closeCreateClassModal();
           loadClasses();
         } else {
-          showFloatingToast('Không tạo được lớp. Kiểm tra mã lớp và học phần.', 'danger');
+          error.textContent=res.status===409?'Mã lớp đã tồn tại. Chọn mã lớp khác.':'Không tạo được lớp. Kiểm tra mã lớp và học phần.';
+          if(res.status===409)document.getElementById('newClassCode').focus();
         }
       } catch (err) {
-        showFloatingToast('Không xác nhận được việc tạo lớp. Hãy kiểm tra danh sách lớp.', 'danger');
+        error.textContent='Không xác nhận được việc tạo lớp. Hãy kiểm tra danh sách lớp.';
       }
     }
 
@@ -219,40 +249,54 @@
     }
 
     // Upload Document
+    let documentUploadScopeVersion = 0;
     async function handleUploadDoc(e) {
       e.preventDefault();
       const subjectId = document.getElementById('docSubjectSelect').value;
       const fileInput = document.getElementById('docFileInput');
       const btn = document.getElementById('btnUploadDoc');
       const box = document.getElementById('uploadStatusBox');
+      if (btn.disabled) return;
       if (!subjectId || !fileInput.files || fileInput.files.length === 0) {
         showFloatingToast('Chọn học phần và tệp tài liệu trước khi tải lên.', 'danger');
         return;
       }
+      const file = fileInput.files[0];
+      const scopeVersion = documentUploadScopeVersion;
+      const currentScope = () => scopeVersion === documentUploadScopeVersion && document.getElementById('docSubjectSelect').value === subjectId;
 
       btn.disabled = true;
       btn.innerHTML = `${uiIcon('spinner', 'ui-spin')} <span>Đang trích xuất...</span>`;
       box.className = "p-3.5 rounded-lg text-xs bg-blue-50 text-ictu block border border-blue-200";
       box.textContent = "Đang tải tài liệu lên hệ thống và trích xuất nội dung học phần...";
+      box.dataset.state='uploading';
 
       const formData = new FormData();
       formData.append("subjectId", subjectId);
-      formData.append("file", fileInput.files[0]);
+      formData.append("file", file);
 
       try {
         const res = await fetch("/api/lecturer/upload-subject-document", { method: "POST", body: formData });
         const data = await res.json();
+        if (!currentScope()) return;
         if (!res.ok || !data.success) throw new Error(data.message || 'Không thể tải tài liệu.');
+        if (!data.document) throw new Error('Máy chủ chưa trả thông tin tài liệu. Hãy làm mới thư viện để kiểm tra.');
         if (data.document) {
           const extracted = data.document.extractStatus === 'Extracted';
           box.className = `p-3.5 rounded-lg text-xs block border ${extracted ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`;
           box.textContent = `${data.message || 'Đã lưu tài liệu.'} Tệp: ${data.document.filename}. Trạng thái: ${extracted ? 'Đã trích xuất' : 'Trích xuất thất bại'}.`;
-          fileInput.value = "";
+          box.dataset.state=extracted?'extracted':'extract-failed';
+          if (fileInput.files[0] === file) {
+            fileInput.value = "";
+            fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+          }
           if (typeof loadRubricDocuments === 'function') await loadRubricDocuments();
         }
       } catch (err) {
+        if (!currentScope()) return;
         box.className = "p-3.5 rounded-lg text-xs bg-rose-50 text-rose-800 block border border-rose-200";
         box.textContent = `Lỗi: ${err.message}`;
+        box.dataset.state='error';
       } finally {
         btn.disabled = false;
         btn.innerHTML = `${uiIcon('upload')} <span>Tải lên &amp; trích xuất</span>`;
@@ -283,3 +327,23 @@ async function handleImportStudentsExcel(input) {
     showFloatingToast('Mất kết nối. Kiểm tra danh sách sinh viên trước khi nhập lại.', 'danger');
   }
 }
+
+// Presentation only: announce horizontal overflow at every viewport/zoom level.
+(() => {
+  const wrap = document.querySelector('#classDetailsCard .ui-table-wrap');
+  const table = wrap?.querySelector('table');
+  if (!table || document.getElementById('rosterScrollHint')) return;
+  const hint = document.createElement('p');
+  hint.id = 'rosterScrollHint';hint.className = 'roster-scroll-hint';hint.hidden = true;
+  hint.textContent = 'Cuộn ngang bảng để xem đủ 7 cột, gồm Trạng thái dự thi và Xóa.';
+  wrap.before(hint);
+  wrap.setAttribute('aria-describedby', [wrap.getAttribute('aria-describedby'), hint.id].filter(Boolean).join(' '));
+  const update = () => { hint.hidden = !(wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1); };
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(update);observer.observe(wrap);observer.observe(table);
+  } else {
+    window.addEventListener('resize', update);
+    new MutationObserver(update).observe(table,{childList:true,subtree:true});
+  }
+  update();
+})();

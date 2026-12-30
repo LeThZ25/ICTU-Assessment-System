@@ -24,7 +24,11 @@
         { hour: '2-digit', minute: '2-digit' };
       const clockEl = document.getElementById('liveClock');
       if (clockEl) {
-        clockEl.innerText = now.toLocaleTimeString('vi-VN', opts) + ' · ' + now.toLocaleDateString('vi-VN');
+        let time = clockEl.querySelector('time');
+        if(!time){clockEl.replaceChildren(document.createElement('time'),document.createElement('small'));time=clockEl.querySelector('time')}
+        time.textContent=now.toLocaleTimeString('vi-VN',opts);
+        time.dateTime=now.toISOString();
+        clockEl.querySelector('small').textContent=now.toLocaleDateString('vi-VN',{day:'2-digit',month:'long',year:'numeric'});
       }
     }
     function toggleShowSeconds(show) {
@@ -78,6 +82,10 @@
       const badgeEl = document.getElementById('notifBadge');
       if (!listEl) return;
 
+      const unreadCount = examNotifications.filter(n => !n.read).length;
+      const bell = document.getElementById('btnNotificationBell');
+      bell.title = 'Thông báo khảo thí · ' + unreadCount + ' chưa đọc';
+      bell.setAttribute('aria-label',bell.title);
       if (examNotifications.length === 0) {
         listEl.innerHTML = `
           <div class="py-8 px-4 text-center text-slate-400 space-y-2">
@@ -91,10 +99,9 @@
         return;
       }
 
-      const unreadCount = examNotifications.filter(n => !n.read).length;
       if (badgeEl) {
         if (unreadCount > 0) {
-          badgeEl.innerText = unreadCount;
+          badgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
           badgeEl.classList.remove('hidden');
         } else {
           badgeEl.classList.add('hidden');
@@ -118,12 +125,12 @@
         return `
           <div class="p-3.5 hover:bg-slate-50 transition space-y-1.5 relative ${n.read ? 'opacity-75 bg-white' : 'bg-slate-50/70'}">
             <div class="flex items-center justify-between gap-2">
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${badgeClass}">
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${escapeNotificationHtml(badgeClass)}">
                 ${escapeNotificationHtml(n.badgeText || 'Khảo thí')}
               </span>
               <div class="flex items-center gap-2">
                 <span class="text-[11px] text-slate-400 whitespace-nowrap">${timeLabel}</span>
-                <button type="button" onclick="deleteNotification(${n.id})" aria-label="Xóa thông báo" class="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Xóa thông báo này">
+                <button type="button" onclick="deleteNotification(${Number(n.id)})" aria-label="Xóa thông báo" class="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Xóa thông báo này">
                   ${uiIcon('close', 'ui-icon-xs')}
                 </button>
               </div>
@@ -197,15 +204,15 @@
 
     function showFloatingToast(message, type = 'info', { region = 'floatingToastContainer', persistent = type === 'danger' } = {}) {
       let container = document.getElementById(region);
-      const modal = document.querySelector('dialog[open]:not(#staffConfirm)');
+      const modal = document.querySelector('dialog[open]:not(#staffConfirm)') || document.getElementById([...lecturerDialogs.keys()].at(-1));
       if (modal && region === 'floatingToastContainer') {
         container = modal.querySelector('.staff-dialog-feedback');
         if (!container) {
           container = document.createElement('div');
           container.className = 'staff-dialog-feedback';
           container.setAttribute('role','status');
-          modal.prepend(container);
-          modal.addEventListener('close', () => container.remove(), {once:true});
+          (modal.open ? modal : modal.querySelector('.grade-scroll') || modal.firstElementChild || modal).prepend(container);
+          if (modal.open) modal.addEventListener('close', () => container.remove(), {once:true});
         }
       }
       if (!container) return;
@@ -238,7 +245,14 @@
       if (persistent) toast.querySelector('button').textContent = 'Đóng';
       toast.dataset.toastType = type;
       if (persistent) toast.dataset.message = message;
+      toast.setAttribute('role',type==='danger'?'alert':'status');
+      if(container.closest('.lecturer-feedback')){
+        const host=container.parentElement;
+        const messages=[...host.querySelectorAll('[data-toast-type]')];
+        if(messages.length>=3)(messages.find(el=>el.dataset.toastType!=='danger')||messages[0]).remove();
+      }
       container.appendChild(toast);
+      if(container.closest('.lecturer-feedback'))container.parentElement.scrollTop=container.parentElement.scrollHeight;
       setTimeout(() => {
         toast.classList.remove('translate-y-2', 'opacity-0');
       }, 20);
@@ -264,3 +278,32 @@
       toggleNotificationDropdown();
       document.getElementById('btnNotificationBell')?.focus();
     });
+
+const lecturerDialogs=new Map();
+function showLecturerDialog(id,close){
+  const panel=document.getElementById(id);
+  if(lecturerDialogs.has(id))return;
+  const trigger=document.activeElement;
+  panel.classList.remove('hidden');
+  const trap=e=>{
+    if(document.querySelector('dialog[open]')||[...lecturerDialogs.keys()].at(-1)!==id)return;
+    if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return}
+    if(e.key!=='Tab')return;
+    const items=[...panel.querySelectorAll('button:enabled,select:enabled,textarea:enabled,input:enabled,summary,[tabindex="0"]')].filter(el=>el.getClientRects().length);
+    if(!panel.contains(document.activeElement)||document.activeElement===(e.shiftKey?items[0]:items.at(-1))){
+      e.preventDefault();(e.shiftKey?items.at(-1):items[0])?.focus();
+    }
+  };
+  lecturerDialogs.set(id,{trigger,trap});
+  document.addEventListener('keydown',trap,true);
+  panel.querySelector('button[aria-label]')?.focus();
+}
+function hideLecturerDialog(id){
+  const state=lecturerDialogs.get(id);
+  document.getElementById(id).classList.add('hidden');
+  if(!state)return;
+  document.removeEventListener('keydown',state.trap,true);
+  lecturerDialogs.delete(id);
+  document.getElementById(id).querySelector('.staff-dialog-feedback')?.remove();
+  if(state.trigger?.isConnected)state.trigger.focus({preventScroll:true});
+}

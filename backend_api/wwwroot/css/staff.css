@@ -1,10 +1,3 @@
-:is(.admin-portal, .lecturer-portal) {
-  --staff-blue: #0055a5;
-  --staff-rule: #dbe2ea;
-  --staff-muted: #475569;
-  --staff-surface: #f4f6f9;
-  --staff-field: 44px;
-}
 
 .lecturer-portal:has(> #loginGateOverlay:not([hidden])) {
   display: block;
@@ -58,8 +51,6 @@
 #gateSavedAccounts button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 #gateSavedAccounts [data-remove-saved-login] { width: 52px; flex: none; color: #991b1b; }
 :is(.staff-login,.admin-portal) :focus-visible { outline: 3px solid var(--staff-blue); outline-offset: 2px; }
-
-.admin-portal .tabs { margin-bottom: 0; }
 .admin-portal .panel { border: 0; border-radius: 0 0 10px 10px; }
 .admin-portal .table-scroll { border-radius: 0; border-inline: 0; }
 .admin-portal th { text-transform: none; font-size: 14px; color: var(--staff-muted); letter-spacing: normal; }
@@ -78,8 +69,6 @@
 .subject-layout td { overflow-wrap: anywhere; }
 @media (max-width: 860px) {
   .subject-layout { grid-template-columns: minmax(0,1fr); }
-  .admin-portal .tabs { padding: 0; }
-  .admin-portal .tabs button { flex: 1; padding: 10px 4px; }
   .admin-portal button { min-height: var(--staff-field); }
 }
 @media (max-width: 480px) {

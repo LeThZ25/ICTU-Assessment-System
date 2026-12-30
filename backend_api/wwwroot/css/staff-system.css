@@ -1,0 +1,28 @@
+
+#lecturerMain{background:var(--pilot-canvas);font-size:14px}
+#lecturerMain #tab-dashboard .desk-live-section{border-radius:6px}
+#lecturerMain #tab-dashboard #deskExams .desk-hero{padding:24px;background:#103e68}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-title strong{font-size:24px}
+#lecturerMain #tab-dashboard>.ui-card:first-child h2{font-size:30px}
+.class-list-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.class-list-filters label{font-size:13px}
+.class-list-filters>div{min-width:0}
+#lecturerMain #tab-dashboard #deskExams .desk-hero{justify-content:flex-start;min-height:0}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-top{margin-bottom:8px}
+@media(max-width:600px){.class-list-filters{grid-template-columns:minmax(0,1fr)}}
+#lecturerMain #tab-dashboard #deskExams .desk-hero{padding:24px;gap:18px;background:#082f57;color:white;border-left:4px solid #0055a5;position:relative;isolation:isolate}
+#lecturerMain #tab-dashboard #deskExams .desk-hero :is(strong,.hero-timer-value){color:white}
+#lecturerMain #tab-dashboard #deskExams .desk-hero :is(label,small,.hero-timer-label,.desk-live-indicator){color:#d4e8fa}
+#lecturerMain #tab-dashboard #deskExams .desk-hero .hero-timer-value{font-size:44px;font-weight:650;letter-spacing:-.04em}
+#lecturerMain #tab-dashboard #deskExams .desk-hero .hero-timer-fixed{font-size:22px;letter-spacing:0}
+#lecturerMain #tab-dashboard #deskExamSelect{background:#123e68;color:white;border-color:#7297b8}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-title strong{font-size:26px;line-height:1.25}
+#lecturerMain #tab-dashboard #deskExams .desk-hero-bottom button{background:#0055a5;color:white}
+@media(max-width:600px){#lecturerMain #tab-dashboard #deskExams .desk-hero-title strong{font-size:22px}}
+#lecturerMain #tab-dashboard>.ui-card:first-child h2{font-size:30px}
+#badgeClassCount{min-width:20px;display:inline-block;text-align:center;font-size:12px;padding:2px 5px}
+@media(max-width:900px){}
+@media(max-width:1599px){
+}
+@media(min-width:1600px){}
+@media(max-width:600px){}

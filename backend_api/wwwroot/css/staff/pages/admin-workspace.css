@@ -1,0 +1,76 @@
+
+#adminWorkspace .page-heading{align-items:center;gap:18px}
+#adminWorkspace .page-heading h1{font-size:28px;color:#082f57}
+#adminWorkspace .admin-page-actions{display:flex;flex-wrap:wrap;gap:8px}
+#adminWorkspace .admin-page-actions button{min-height:44px}
+#adminWorkspace .panel{background:white;border:1px solid #d7e3ee;border-radius:8px;padding:20px}
+#adminWorkspace .section-heading{align-items:center;gap:16px;flex-wrap:wrap}
+#adminWorkspace h2{font-size:21px;color:#082f57}
+#adminWorkspace h3{font-size:18px;color:#082f57}
+#adminWorkspace .table-scroll{border:1px solid #d7e3ee;border-radius:7px;overflow:auto}
+#adminWorkspace table{border-collapse:collapse;width:100%}
+#adminWorkspace th{background:#edf5ff;color:#082f57;padding:14px 16px;font-size:13px}
+#adminWorkspace td{padding:14px 16px;vertical-align:middle;line-height:1.5}
+#adminWorkspace td strong{font-size:14px;color:#082f57}
+#adminWorkspace #usersBody .badge{display:inline-flex;align-items:center;padding:5px 9px;font-size:12px;line-height:1.4}
+#adminWorkspace td small{display:block;font-size:12px;color:#52667c;overflow-wrap:anywhere}
+#adminWorkspace tr:hover td{background:#f7fbff}
+#adminWorkspace .role-tabs{display:flex;flex-wrap:wrap;padding:4px;background:#edf5ff;border:1px solid #d3e1ee;border-radius:7px;gap:6px}
+#adminWorkspace .role-tab{font-size:13px;min-height:44px}
+#adminWorkspace #userSearch{min-height:44px}
+#adminWorkspace .subject-layout{gap:20px}
+#adminWorkspace .subject-delete-card{background:#f3f8fe;border:1px solid #cfdfed;border-radius:8px;padding:20px}
+#adminWorkspace .class-action{display:grid;grid-template-columns:minmax(160px,1fr) auto;gap:8px;min-width:0}
+#adminWorkspace #classesBody{vertical-align:top}
+#adminWorkspace #classesBody td{vertical-align:top}
+#adminWorkspace .class-action select{min-width:0;width:100%;max-width:100%;font-size:13px;min-height:44px;grid-column:1;grid-row:1}
+#adminWorkspace .assignment-preview{display:flex;flex-wrap:wrap;gap:0 8px;min-width:0;overflow-wrap:anywhere;line-height:1.5;grid-column:1/-1;grid-row:2}
+#adminWorkspace .assignment-preview small:last-child{flex-basis:100%}
+#adminWorkspace .class-action button{min-height:44px;white-space:nowrap;grid-column:2;grid-row:1}
+#adminWorkspace .details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:600px}
+#adminDataState:not(:empty){padding:14px;border:1px solid #dfbf87;background:#fff6e4;color:#714a0c;border-radius:6px}
+#adminWorkspace button:focus-visible,#adminWorkspace select:focus-visible,#adminWorkspace input:focus-visible,#adminWorkspace .table-scroll:focus-visible,#adminWorkspace summary:focus-visible{outline:2px solid #0055a5;outline-offset:3px}
+@media(max-width:760px){#adminWorkspace .page-heading h1{font-size:24px}#adminWorkspace .panel{padding:14px}#adminWorkspace .class-action{grid-template-columns:minmax(0,1fr)}#adminWorkspace td,#adminWorkspace th{padding:12px}}
+
+#adminWorkspace .admin-user-filters{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 16px}
+#adminWorkspace .admin-user-search{flex:1;max-width:480px;min-width:200px}
+#adminWorkspace .admin-user-search input{width:100%;margin-bottom:0}
+#adminWorkspace .admin-user-filters .role-tabs{margin-bottom:0}
+#adminWorkspace .admin-user-search .search-label{display:block;margin-bottom:8px}
+#adminWorkspace .table-scroll button,#adminWorkspace .details summary{min-height:44px}
+#adminWorkspace .details summary{box-sizing:border-box;padding-block:12px}
+#adminWorkspace #auditEmpty{text-align:left;padding:32px 24px;margin:0;background:#f6f8fb;border-radius:6px}
+#adminWorkspace #auditEmpty h3{margin:0 0 8px;font-size:18px}
+#adminWorkspace #auditEmpty p{margin:0;max-width:65ch;color:#52667c;font-size:14px;line-height:1.6}
+@media(max-width:1200px){#adminWorkspace .admin-user-filters{flex-wrap:wrap}}
+
+#adminWorkspace #subjectsBody tr:has(button[aria-pressed=true]) td{background:#eaf4ff}
+#adminWorkspace #subjectSelection{font-size:17px;font-weight:600;color:#082f57;line-height:1.6}
+#adminWorkspace .subject-delete-card p{line-height:1.6}
+#adminWorkspace #openSubjectDelete,#subjectDeleteDialog button{min-height:44px}
+#subjectDeleteDialog button:focus-visible{outline:2px solid #0055a5;outline-offset:3px}
+@media(max-width:760px){
+ #adminWorkspace .page-heading{gap:12px;margin-bottom:16px}
+ #adminWorkspace .admin-user-filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+ #adminWorkspace .admin-user-search{max-width:none;min-width:0}
+ #adminWorkspace .role-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ #adminWorkspace .role-tab{padding-inline:8px}
+ #adminWorkspace #auditEmpty{padding:24px 16px}
+}
+
+#adminWorkspace .panel>.section-heading h2{font-size:18px}
+@media(max-width:1000px){
+ #adminWorkspace table:has(#usersBody),#adminWorkspace table:has(#classesBody){display:block;table-layout:auto}
+ #adminWorkspace table:has(#usersBody) thead,#adminWorkspace table:has(#classesBody) thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #adminWorkspace #usersBody,#adminWorkspace #classesBody{display:block}
+ #adminWorkspace #usersBody tr,#adminWorkspace #classesBody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 0;border-bottom:1px solid #d7e3ee}
+ #adminWorkspace #usersBody td,#adminWorkspace #classesBody td{display:block;min-width:0;width:auto;padding:8px 12px;border:0}
+ #adminWorkspace #usersBody td:first-child{grid-column:1/-1}
+ #adminWorkspace :is(#usersBody,#classesBody) td[data-heading]:not(:last-child)::before{content:attr(data-heading);display:block;font-size:12px;color:#52667c;margin-bottom:4px}
+ #adminWorkspace #usersBody td:nth-child(3){word-break:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ #adminWorkspace #classesBody :is(strong,small),#adminWorkspace .assignment-preview{overflow-wrap:break-word;word-break:normal;hyphens:none}
+ #adminWorkspace .class-action{grid-template-columns:minmax(0,1fr)}
+ #adminWorkspace .class-action select{grid-column:1;grid-row:1}
+ #adminWorkspace .class-action button{grid-column:1;grid-row:3;width:auto;justify-self:start}
+}
+@media(max-width:480px){#adminWorkspace #usersBody tr,#adminWorkspace #classesBody tr{grid-template-columns:minmax(0,1fr)}}

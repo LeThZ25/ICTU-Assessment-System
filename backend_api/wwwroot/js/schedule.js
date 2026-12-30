@@ -5,6 +5,8 @@
 let currentProgressClassId = null;
 let currentEligibilityData = null;
 let currentOverrideStudent = null;
+let progressRequestVersion = 0;
+let overrideWritePending = false;
 
 function escapeScheduleHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -13,10 +15,18 @@ function escapeScheduleHtml(value) {
 }
 
 async function loadSchedule() {
+  const version = ++progressRequestVersion;
+  const summary = document.getElementById('eligibilitySummaryStats');
+  if (summary) summary.textContent = 'Đang tải danh sách lớp…';
+  currentEligibilityData = null;
+  closeOverrideEligibilityModal();
+  document.getElementById('eligibilityTableBody')?.replaceChildren();
   try {
     const res = await fetch('/api/lecturer/classes');
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('Không tải được lớp');
     const classes = await res.json();
+    if (version !== progressRequestVersion) return;
+    if (!Array.isArray(classes)) throw new Error('Danh sách lớp không hợp lệ');
 
     const select = document.getElementById('progressClassSelect');
     if (!select) return;
@@ -24,6 +34,9 @@ async function loadSchedule() {
     if (!Array.isArray(classes) || classes.length === 0) {
       select.innerHTML = '<option value="">-- Không có lớp học phần --</option>';
       currentProgressClassId = null;
+      ++progressRequestVersion;
+      currentEligibilityData = null;
+      closeOverrideEligibilityModal();
       renderHomeAssignmentsList([]);
       renderEligibilityTable({ students: [], totalStudents: 0 });
       return;
@@ -43,32 +56,50 @@ async function loadSchedule() {
     currentProgressClassId = Number(select.value);
     await loadClassProgressAndEligibility(currentProgressClassId);
   } catch (err) {
-    console.error("loadSchedule error:", err);
+    if (version !== progressRequestVersion) return;
+    if (summary) summary.textContent = 'Không tải được danh sách lớp. Hãy làm mới để thử lại.';
   }
 }
 
 function onProgressClassChanged(classId) {
   currentProgressClassId = Number(classId) || null;
   if (currentProgressClassId) loadClassProgressAndEligibility(currentProgressClassId);
+  else {
+    ++progressRequestVersion;
+    currentEligibilityData = null;
+    closeOverrideEligibilityModal();
+    document.getElementById('eligibilitySummaryStats').textContent = 'Chọn lớp để xem điều kiện dự thi.';
+    document.getElementById('eligibilityTableBody').replaceChildren();
+  }
 }
 
 async function loadClassProgressAndEligibility(classId) {
   if (!classId) return;
+  const version = ++progressRequestVersion;
+  const isCurrent = () => version === progressRequestVersion && currentProgressClassId === classId;
+  currentEligibilityData = null;
+  closeOverrideEligibilityModal();
+  const loadingTable = document.getElementById('eligibilityTableBody');
+  if (loadingTable) loadingTable.innerHTML = '<tr><td colspan="9">Đang tải điều kiện dự thi của lớp đã chọn…</td></tr>';
+  const summary = document.getElementById('eligibilitySummaryStats');
+  if (summary) summary.textContent = 'Đang tải cơ sở đánh giá và điều kiện dự thi…';
 
   const assignContainer = document.getElementById('homeAssignmentsListContainer');
   if (assignContainer) {
     assignContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center col-span-full">Đang tải danh sách bài tập về nhà...</p>';
     try {
       const res = await fetch(`/api/lecturer/classes/${classId}/home-assignments`);
+      if (!isCurrent()) return;
       if (res.ok) {
         const json = await res.json();
         const assignments = Array.isArray(json) ? json : [];
-        if (currentProgressClassId !== classId) return;
+        if (!isCurrent()) return;
         renderHomeAssignmentsList(assignments);
       } else {
         assignContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center col-span-full">Không tải được bài tập về nhà.</p>';
       }
     } catch (e) {
+      if (!isCurrent()) return;
       assignContainer.textContent = `Lỗi kết nối: ${e.message}`;
     }
   }
@@ -78,15 +109,21 @@ async function loadClassProgressAndEligibility(classId) {
     tableBody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-400">Đang tính toán điều kiện dự thi...</td></tr>';
     try {
       const res = await fetch(`/api/lecturer/classes/${classId}/exam-eligibility`);
+      if (!isCurrent()) return;
       if (res.ok) {
         const json = await res.json();
-        if (currentProgressClassId !== classId) return;
+        if (!isCurrent()) return;
+        if (!Array.isArray(json?.students) || json.students.some(s=>!s) ||
+            (json.courseClassId != null && Number(json.courseClassId) !== classId)) throw new Error('Sai dữ liệu lớp');
         currentEligibilityData = json;
         renderEligibilityTable(currentEligibilityData);
       } else {
+        if (summary) summary.textContent = res.status === 403 ? 'Không có quyền xem điều kiện dự thi của lớp này. Chọn lại lớp hoặc làm mới để thử lại.' : 'Không tải được điều kiện dự thi. Bấm Làm mới để thử lại.';
         tableBody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-600">Lỗi nạp dữ liệu điều kiện dự thi.</td></tr>';
       }
     } catch (e) {
+      if (!isCurrent()) return;
+      if (summary) summary.textContent = 'Mất kết nối khi tải điều kiện dự thi. Bấm Làm mới để thử lại.';
       tableBody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-600">Không thể kết nối để tải tư cách dự thi.</td></tr>';
     }
   }
@@ -289,24 +326,44 @@ async function updateHomeSubmission(assignmentId, submissionId, action, body) {
 }
 
 function renderEligibilityTable(data) {
+  const renderedClassId = currentProgressClassId;
+  const renderedVersion = progressRequestVersion;
   const tableBody = document.getElementById('eligibilityTableBody');
   const statsContainer = document.getElementById('eligibilitySummaryStats');
   if (!tableBody) return;
 
   const students = Array.isArray(data.students) ? data.students : [];
   const threshold = data.thresholdPercent ?? 30;
-  const expiredCount = data.eligibleHomeCount ?? 0;
+  const expiredCount = staffCharts.count(data.eligibleHomeCount) ? data.eligibleHomeCount : null;
   const bannedCount = students.filter(s => s.examEligibility === 'Banned').length;
   const eligibleCount = students.filter(s => s.examEligibility === 'Eligible').length;
-  const pendingCount = students.filter(s => s.examEligibility !== 'Eligible' && s.examEligibility !== 'Banned').length;
+  const pendingCount = students.filter(s => s.examEligibility === 'PendingReview').length;
 
   if (statsContainer) {
-    statsContainer.innerHTML = `
-      <span class="px-2.5 py-1 bg-slate-100 text-slate-700 rounded border border-slate-200 whitespace-nowrap tabular-nums">Sĩ số: <b>${escapeScheduleHtml(data.totalStudents ?? students.length)}</b></span>
-      <span class="px-2.5 py-1 bg-emerald-50 text-emerald-800 rounded border border-emerald-200 whitespace-nowrap tabular-nums">Đủ điều kiện: <b>${eligibleCount}</b></span>
-      <span class="px-2.5 py-1 ${bannedCount > 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-600 border-slate-200'} rounded border whitespace-nowrap tabular-nums">Cấm thi: <b>${bannedCount}</b></span>
-      <span class="px-2.5 py-1 bg-amber-50 text-amber-800 rounded border border-amber-200 whitespace-nowrap tabular-nums">Chờ chấm: <b>${pendingCount}</b></span>
-    `;
+    const total = data.totalStudents;
+    statsContainer.replaceChildren();
+    const valid = staffCharts.count(total) && total === students.length &&
+      eligibleCount + bannedCount + pendingCount === total;
+    if (!valid) statsContainer.textContent = 'Chưa đủ dữ liệu nhất quán để tổng hợp điều kiện dự thi.';
+    else if (!total) statsContainer.textContent = 'Chưa có dữ liệu sinh viên.';
+    else {
+      const body = document.createElement('div');
+      body.className = 'share-body';
+      if (expiredCount > 0) body.append(staffCharts.ring(eligibleCount,total));
+      const labels = document.createElement('div');
+      labels.className = 'share-labels';
+      const ratio = document.createElement('strong');
+      ratio.className = 'eligibility-ratio';
+      ratio.textContent = eligibleCount + ' / ' + total + ' đủ điều kiện dự thi';
+      labels.append(ratio, pendingCount + ' chờ chấm · ' + bannedCount + ' cấm thi');
+      body.append(labels);
+      const evidence = document.createElement('p');
+      evidence.className = 'eligibility-evidence';
+      evidence.textContent = expiredCount === null ? 'Chưa có dữ liệu về số bài hết hạn.' :
+        expiredCount > 0 ? 'Cơ sở đánh giá: ' + expiredCount + ' bài về nhà đã hết hạn. Chỉ kết quả được duyệt mới là kết quả chính thức.' :
+        'Chưa có bài về nhà hết hạn để đánh giá. Trạng thái dự thi hiện tại do hệ thống xác định theo chính sách, không biểu thị đã hoàn thành bài tập.';
+      statsContainer.append(body,evidence);
+    }
   }
 
   if (students.length === 0) {
@@ -328,13 +385,13 @@ function renderEligibilityTable(data) {
       ? 'bg-amber-50 text-amber-800 border border-amber-200'
       : isBanned ? 'bg-rose-50 text-rose-700 border border-rose-200'
         : 'bg-emerald-50 text-emerald-800 border border-emerald-200';
-    const statusLabel = isPending ? 'Chờ chấm' : isBanned ? 'Cấm thi' : 'Đủ điều kiện';
+    const statusLabel = isPending ? (s.examEligibility === 'PendingReview' ? 'Chờ chấm' : 'Chưa xác định') : isBanned ? 'Cấm thi' : 'Đủ điều kiện';
 
     return `
       <tr>
         <td class="font-mono font-bold text-ictu">${escapeScheduleHtml(s.studentCode)}</td>
         <td class="font-medium text-slate-900">${escapeScheduleHtml(s.studentName)}</td>
-        <td class="text-center text-slate-600 font-semibold">${expiredCount}</td>
+        <td class="text-center text-slate-600 font-semibold">${expiredCount ?? '—'}</td>
         <td class="text-center text-emerald-700 font-bold">${passCount}</td>
         <td class="text-center text-rose-600 font-bold">${escapeScheduleHtml(s.failCount ?? 0)}</td>
         <td class="text-center font-bold ${(s.failRate ?? 0) > threshold ? 'text-rose-600' : 'text-slate-700'}">
@@ -360,28 +417,22 @@ function renderEligibilityTable(data) {
 
   tableBody.querySelectorAll('button[data-eligibility-index]').forEach(button => {
     button.addEventListener('click', () => {
+      if (renderedClassId !== currentProgressClassId || renderedVersion !== progressRequestVersion || currentEligibilityData !== data) return;
       const s = students[Number(button.dataset.eligibilityIndex)];
-      openOverrideEligibilityModal(s.studentCode, s.studentName, s.examEligibility === 'Banned', s.overrideDecision, s.overrideReason);
+      openOverrideEligibilityModal(s.studentCode, s.studentName, s.examEligibility === 'Banned', s.overrideDecision, s.overrideReason, renderedClassId, renderedVersion);
     });
   });
 }
 
 function openCreateHomeAssignmentModal() {
-  switchTab('exam-creator');
-  const c = currentClassesList.find(item => Number(item.id) === Number(currentProgressClassId));
-  if (c) {
-    document.getElementById('examSubjectSelect').value = String(c.subjectId);
-    onStudioSubjectChanged(String(c.subjectId));
-    document.getElementById('examClassSelect').value = String(c.id);
-    onStudioClassChanged(String(c.id));
-  }
-  document.getElementById('studioAssessmentCategory').value = 'home';
-  onAssessmentCategoryChanged('home');
-  document.getElementById('examTitle').focus();
+  const course=currentClassesList.find(item=>Number(item.id)===Number(currentProgressClassId));
+  if(!course) return showFloatingToast('Chọn lớp trước khi giao bài.', 'danger');
+  startNewAssessment(course);
 }
 
-function openOverrideEligibilityModal(studentCode, studentName, isBanned, currentDecision, currentReason) {
-  currentOverrideStudent = { studentCode, studentName, classId: currentProgressClassId };
+function openOverrideEligibilityModal(studentCode, studentName, isBanned, currentDecision, currentReason, classId, version) {
+  if (classId !== currentProgressClassId || version !== progressRequestVersion || !currentEligibilityData) return;
+  currentOverrideStudent = { studentCode, studentName, classId, version };
   const modal = document.getElementById('overrideEligibilityModal');
   if (!modal) return;
 
@@ -395,6 +446,7 @@ function openOverrideEligibilityModal(studentCode, studentName, isBanned, curren
   }
 
   document.getElementById('overrideReasonText').value = currentReason || '';
+  document.getElementById('btnSaveOverride').disabled = overrideWritePending;
   modal.classList.remove('hidden');
 }
 
@@ -406,7 +458,10 @@ function closeOverrideEligibilityModal() {
 
 async function handleSaveOverrideEligibility(e) {
   e.preventDefault();
-  if (!currentOverrideStudent) return;
+  const target = currentOverrideStudent;
+  if (!target || overrideWritePending || target.classId !== currentProgressClassId || target.version !== progressRequestVersion) return;
+  const isCurrentTarget = () => currentOverrideStudent === target && target.classId === currentProgressClassId && target.version === progressRequestVersion;
+  overrideWritePending = true;
 
   const btn = document.getElementById('btnSaveOverride');
   btn.disabled = true;
@@ -420,14 +475,15 @@ async function handleSaveOverrideEligibility(e) {
   const reason = document.getElementById('overrideReasonText').value.trim();
 
   try {
-    const classId = currentOverrideStudent.classId;
-    const res = await fetch(`/api/lecturer/classes/${classId}/exam-eligibility/${encodeURIComponent(currentOverrideStudent.studentCode)}`, {
+    const classId = target.classId;
+    const res = await fetch(`/api/lecturer/classes/${classId}/exam-eligibility/${encodeURIComponent(target.studentCode)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision, reason })
     });
 
     const json = await res.json();
+    if (!isCurrentTarget()) return;
     if (res.ok) {
       showFloatingToast('Đã cập nhật quyết định dự thi.', 'success');
       closeOverrideEligibilityModal();
@@ -436,14 +492,16 @@ async function handleSaveOverrideEligibility(e) {
       showFloatingToast('Không lưu được quyết định dự thi.', 'danger');
     }
   } catch (err) {
-    showFloatingToast('Chưa xác nhận được quyết định dự thi. Kiểm tra sổ tiến độ.', 'danger');
+    if (isCurrentTarget()) showFloatingToast('Chưa xác nhận được quyết định dự thi. Kiểm tra sổ tiến độ.', 'danger');
   } finally {
+    overrideWritePending = false;
     btn.disabled = false;
     btn.textContent = 'Lưu quyết định';
   }
 }
 
 async function syncFromPortal() {
+  if(document.getElementById('sampleSync').hidden) return;
   try {
     const res = await fetch("/api/lecturer/sync-training-portal", {
       method: "POST",
@@ -455,7 +513,7 @@ async function syncFromPortal() {
     });
     const data = await res.json();
     if (!res.ok || data.success === false) throw new Error();
-    showFloatingToast('Đã hoàn tất đồng bộ.', 'success');
+    showFloatingToast('Đã đồng bộ dữ liệu mẫu.', 'success');
     loadClasses();
   } catch (e) {
     showFloatingToast('Không đồng bộ được dữ liệu. Kiểm tra kết nối.', 'danger');

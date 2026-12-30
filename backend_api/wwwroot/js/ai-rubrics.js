@@ -16,7 +16,10 @@ function aiRubricStatus(text, kind) {
 // Refresh the AI rubric card whenever the subject of the Documents tab changes.
 const aiRubricOriginalLoadDocuments = loadRubricDocuments;
 loadRubricDocuments = async function () {
-  const refresh = aiRubricOnSubjectChanged();
+  // Uploads refresh the library without replacing the active target or editor.
+  const sameSubject = document.getElementById('aiRubricDocs')?.dataset.subject === String(aiRubricSubjectId());
+  const refresh = sameSubject && (aiRubricCurrent || aiRubricGenerating)
+    ? aiRubricLoadDocs() : aiRubricOnSubjectChanged();
   await aiRubricOriginalLoadDocuments();
   await refresh;
 };
@@ -26,21 +29,40 @@ async function aiRubricOnSubjectChanged() {
   await Promise.all([aiRubricLoadDocs(), aiRubricLoadTargets()]);
 }
 
+let aiDocsVersion = 0;
+let aiEditorDirty = false;
+let aiOpenVersion = 0;
+function syncAiDocs() {
+  const choices = [...document.querySelectorAll('.ai-rubric-doc')];
+  const count = choices.filter(el=>el.checked).length;
+  document.getElementById('aiDocsCount').textContent = count + ' / 5';
+  choices.forEach(el=>el.disabled = !el.checked && count >= 5);
+}
+
 async function aiRubricLoadDocs() {
+  const version = ++aiDocsVersion;
   const box = document.getElementById('aiRubricDocs');
   const subjectId = aiRubricSubjectId();
   if (!box) return;
+  const selected = box.dataset.subject === String(subjectId)
+    ? [...box.querySelectorAll(':checked')].map(el=>el.value) : [];
+  box.dataset.subject = String(subjectId);
+  box.textContent = 'Đang tải tài liệu…';
+  box.onchange = syncAiDocs;
+  syncAiDocs();
   if (!subjectId) { box.textContent = 'Chọn học phần.'; return; }
   try {
     const docs = await lcmsJson(`/api/lecturer/subjects/${subjectId}/documents`);
-    if (subjectId !== aiRubricSubjectId()) return;
+    if (version !== aiDocsVersion || subjectId !== aiRubricSubjectId()) return;
     const usable = docs.filter(d => d.aiReady || d.aiUploadable);
     box.innerHTML = usable.length
       ? usable.map(d => `<label class="flex items-center gap-1"><input type="checkbox" class="ai-rubric-doc" value="${Number(d.id)}">
-          ${lcmsEscape(d.filename)}${d.aiReady ? '' : ' <span class="text-slate-400">(sẽ tải lên AI khi dùng)</span>'}</label>`).join('')
+          <span>${lcmsEscape(d.filename)}<small>ID ${Number(d.id)} · ${d.aiReady ? 'Sẵn sàng cho AI' : 'Sẽ tải lên AI khi dùng'}</small></span></label>`).join('')
       : '<span class="text-slate-500">Chưa có tài liệu PDF/DOCX. Không chọn tài liệu thì rubric được tạo từ đề bài, đáp án mẫu và thông tin học phần (gắn nhãn "không bám tài liệu").</span>';
+    box.querySelectorAll('input').forEach(el=>el.checked=selected.includes(el.value));
+    syncAiDocs();
   } catch (error) {
-    if (subjectId !== aiRubricSubjectId()) return;
+    if (version !== aiDocsVersion || subjectId !== aiRubricSubjectId()) return;
     box.textContent = `Không tải được tài liệu: ${error.message}`;
   }
 }
@@ -181,7 +203,8 @@ async function aiRubricGenerate() {
   const scope = aiRubricScope();
   const question = document.getElementById('aiRubricQuestion').value.trim();
   const expectedAnswer = document.getElementById('aiRubricExpected').value.trim();
-  const documentIds = Array.from(document.querySelectorAll('.ai-rubric-doc:checked')).map(el => Number(el.value)).slice(0, 5);
+  const documentIds = Array.from(document.querySelectorAll('.ai-rubric-doc:checked')).map(el => Number(el.value));
+  if (documentIds.length > 5) { aiRubricStatus('Chỉ được chọn tối đa 5 tài liệu.', 'error'); return; }
   if (!subjectId || !target.id) { aiRubricStatus('Chọn học phần và bài đánh giá.', 'error'); return; }
   if (question.length < 5 || expectedAnswer.length < 5) { aiRubricStatus('Nhập đề bài và đáp án mẫu (ít nhất 5 ký tự).', 'error'); return; }
   aiRubricGenerating = true;
@@ -206,10 +229,11 @@ async function aiRubricGenerate() {
 }
 
 async function aiRubricOpen(id) {
+  const version = ++aiOpenVersion;
   const scope = aiRubricScope();
   try {
     const data = await lcmsJson(`/api/lecturer/ai-rubrics/${id}`);
-    if (scope === aiRubricScope()) aiRubricShowEditor(data.rubric);
+    if (version === aiOpenVersion && scope === aiRubricScope()) aiRubricShowEditor(data.rubric);
   } catch (error) {
     if (scope === aiRubricScope()) aiRubricStatus(error.message, 'error');
   }
@@ -231,6 +255,8 @@ async function deleteApprovedOrDraftRubric(id) {
 }
 
 function aiRubricCloseEditor() {
+  ++aiOpenVersion;
+  aiEditorDirty = false;
   aiRubricCurrent = null;
   const editor = document.getElementById('aiRubricEditor');
   if (editor) { editor.classList.add('hidden'); editor.innerHTML = ''; }
@@ -239,6 +265,8 @@ function aiRubricCloseEditor() {
 // ---------------------------------------------------------------- editor
 
 function aiRubricShowEditor(record, reviewIssues) {
+  ++aiOpenVersion;
+  aiEditorDirty = false;
   aiRubricCurrent = JSON.parse(JSON.stringify(record));
   const rubric = aiRubricCurrent.rubric || {};
   rubric.criteria = Array.isArray(rubric.criteria) ? rubric.criteria : [];
@@ -296,10 +324,10 @@ function aiRubricCriterionHtml(c, i, homework) {
         <textarea class="ai-ed-keys w-full border rounded p-1" rows="2">${lcmsEscape((c.key_points || []).join('\n'))}</textarea></label>
       <table class="w-full"><thead><tr class="text-left text-slate-500"><th class="w-32">Mức</th><th class="w-20">Điểm</th><th>Mô tả quan sát được</th><th class="w-8"></th></tr></thead>
         <tbody>${levels.map((lv, j) => `<tr class="ai-ed-level">
-          <td><input class="ai-ed-lv-label w-full border rounded p-1" maxlength="60" value="${lcmsEscape(lv.label || '')}"></td>
-          <td><input class="ai-ed-lv-points w-full border rounded p-1" type="number" min="0" step="0.25" value="${Number(lv.points ?? 0)}"></td>
-          <td><input class="ai-ed-lv-desc w-full border rounded p-1" maxlength="600" value="${lcmsEscape(lv.descriptor || '')}"></td>
-          <td><button type="button" class="text-rose-600" onclick="aiRubricRemoveLevel(${i}, ${j})">×</button></td></tr>`).join('')}</tbody></table>
+          <td><input aria-label="Mức" class="ai-ed-lv-label w-full border rounded p-1" maxlength="60" value="${lcmsEscape(lv.label || '')}"></td>
+          <td><input aria-label="Điểm" class="ai-ed-lv-points w-full border rounded p-1" type="number" min="0" step="0.25" value="${Number(lv.points ?? 0)}"></td>
+          <td><input aria-label="Mô tả quan sát được" class="ai-ed-lv-desc w-full border rounded p-1" maxlength="600" value="${lcmsEscape(lv.descriptor || '')}"></td>
+          <td><button type="button" aria-label="Xóa mức" class="text-rose-600" onclick="aiRubricRemoveLevel(${i}, ${j})">×</button></td></tr>`).join('')}</tbody></table>
       <button type="button" class="px-2 py-0.5 bg-white border rounded" onclick="aiRubricAddLevel(${i})">+ Mức</button>
     </div>`;
 }
@@ -389,6 +417,7 @@ async function aiRubricSave(approve) {
       body: JSON.stringify({ rubric, question: aiRubricCurrent.questionText, expectedAnswer: aiRubricCurrent.expectedAnswer })
     });
     if (scope !== aiRubricScope() || aiRubricCurrent?.id !== id) return;
+    aiEditorDirty = false;
     aiRubricCurrent = { ...saved.rubric };
     const violations = saved.violations || [];
     if (!approve || violations.length) {

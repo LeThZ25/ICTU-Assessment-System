@@ -107,6 +107,10 @@ internal static class ReportRegressionTests
         var textRow = Rows(await controller.ExportScores(1)).Single(r => r.Length == 12 && r[1] == "SAFE-TEXT");
         Expect(textRow[2] == "'" + textFields.StudentName && textRow[11] == "'" + textFields.LecturerFeedback &&
             textRow[7] == "8.5", "Graphify export: text is neutralized without changing numeric cells or CSV quoting");
+        var below = (await Report()).GetProperty("CLO1");
+        Expect(below.GetProperty("PassRate").GetDouble() == 75 && !below.GetProperty("MeetsStandard").GetBoolean()
+            && Rows(await controller.ExportCloReport(1)).Single(r => r[0] == "CLO1")[5] == "CẦN CỦNG CỐ",
+            "V56 CLO 3/4 below standard, pending excluded");
         // The older attempt would pull the canonical 6 below the CLO threshold if averaged in.
         var replacement = Attempt(" b ", "Final", 6);
         replacement.EndTime = DateTime.UtcNow.AddDays(-1);
@@ -127,6 +131,16 @@ internal static class ReportRegressionTests
         Expect(pending.GetProperty("PassCount").GetInt32() == 2 && pending.GetProperty("PassRate").GetDouble() == 100 &&
             pending.GetProperty("AverageScore").GetDouble() == 5.5 && pendingCsv[3] == "2" && pendingCsv[4] == "100%",
             "Graphify CLO: pending or reopened latest session does not resurrect a superseded official score");
+        db.AddRange(Attempt("D", "Final", 5, 5, 0), Attempt("E", "Final", 8), Attempt("F", "Final", 4));
+        await db.SaveChangesAsync();
+        var boundary = await Report();
+        var csvBoundary = Rows(await controller.ExportCloReport(1));
+        Expect(boundary.GetProperty("CLO1").GetProperty("PassRate").GetDouble() == 80 &&
+            boundary.GetProperty("CLO1").GetProperty("MeetsStandard").GetBoolean() &&
+            csvBoundary.Single(r => r[0] == "CLO1")[5] == "ĐẠT CHUẨN", "V56 CLO 4/5 meets standard at 80 and score 5 passes");
+        Expect(boundary.GetProperty("CLO2").GetProperty("PassCount").GetInt32() == 0 &&
+            csvBoundary.Single(r => r[0] == "CLO2")[5] == "CHƯA CÓ BÀI ĐẠT" &&
+            csvBoundary.Single(r => r[0] == "CLO5")[5] == "CHỜ CHẤM", "V56 zero passes distinct from pending");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join(", ", failures));
     }
 }

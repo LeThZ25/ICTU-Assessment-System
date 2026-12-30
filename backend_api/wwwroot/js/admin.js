@@ -8,6 +8,32 @@
   let audits = [];
   let currentUserEmail = '';
   let toastTimer;
+  let editorVersion=0,userWritePending=false,accessVersion=0;
+  const classWrites=new Set();
+  let dataState='loading';
+  function syncTableStates() {
+    for (const [bodyId, emptyId] of [['usersBody','usersEmpty'],['classesBody','classesEmpty'],['auditBody','auditEmpty'],['subjectsBody',null]]) {
+      const body=$(bodyId),hasRows=body.rows.length>0;
+      body.closest('.table-scroll').hidden=!hasRows;
+      if(emptyId)$(emptyId).hidden=dataState!=='ready'||hasRows;
+    }
+  }
+  function revokeAccess(status){
+    ++accessVersion;++refreshVersion;
+    users=[];classes=[];subjects=[];audits=[];
+    closeEditor();
+    ['usersBody','classesBody','subjectsBody','auditBody'].forEach(id=>$(id).replaceChildren());
+    $('subjectToDelete').replaceChildren();
+    $('subjectSelection').textContent='';
+    $('openSubjectDelete').disabled=true;
+    $('signedInAs').textContent='';
+    currentUserEmail='';
+    if($('subjectDeleteDialog').open)$('subjectDeleteDialog').close();
+    $('subjectDeleteName').textContent='';
+    $('adminWorkspace').hidden=true;
+    $('loginPanel').hidden=false;
+    notify(status===401?'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.':'Không còn quyền quản trị. Vui lòng xác thực lại tài khoản.',true);
+  }
 
   async function api(path, options = {}) {
     const response = await fetch(path, {
@@ -18,6 +44,7 @@
     });
     const data = await response.json().catch(() => null);
     if (response.status === 429) throw new Error('Đã thử đăng nhập nhiều lần. Vui lòng đợi một phút rồi thử lại.');
+    if((response.status===401||response.status===403)&&path.startsWith('/api/admin/'))revokeAccess(response.status);
     if (!response.ok) throw new Error(data?.message || data?.Message || `Máy chủ trả lỗi ${response.status}`);
     return data;
   }
@@ -117,6 +144,7 @@
       body.append(row);
     }
     labelRows(body);
+    syncTableStates();
   }
 
   function renderClasses() {
@@ -127,7 +155,12 @@
     for (const course of classes) {
       const row = document.createElement('tr');
       const classCell = cell(row);
-      classCell.append(element('strong', course.classCode), element('small', course.className));
+      const subjectPrefix=typeof course.subjectName==='string'?course.subjectName:'';
+      const className=typeof course.className==='string'?course.className:'';
+      const separator=subjectPrefix&&className.startsWith(subjectPrefix)?[' — ',' – ',' - '].find(value=>className.startsWith(subjectPrefix+value)):null;
+      const classDescription=separator&&className.slice(subjectPrefix.length+separator.length).trim()
+        ?className.slice(subjectPrefix.length+separator.length):className;
+      classCell.append(element('strong', course.classCode), element('small', classDescription));
       const subject = cell(row);
       subject.append(element('strong', course.subjectCode), element('small', course.subjectName));
       const assigned = cell(row);
@@ -139,29 +172,55 @@
       select.setAttribute('aria-label', `Giảng viên phụ trách lớp ${course.classCode}`);
       select.append(new Option('Chọn giảng viên', ''));
       for (const lecturer of lecturers) {
-        const option = new Option(`${lecturer.fullName} (${lecturer.email})`, lecturer.id);
-        if (lecturer.email.toLowerCase() === (course.lecturerEmail || '').toLowerCase()) option.selected = true;
+        const isCurrent=lecturer.email.toLowerCase() === (course.lecturerEmail || '').toLowerCase();
+        const option = new Option(isCurrent?'Giữ nguyên giảng viên hiện tại':`${lecturer.fullName} (${lecturer.email})`, lecturer.id);
+        if(isCurrent){option.selected=true;option.setAttribute('aria-label',`Giữ nguyên: ${lecturer.fullName} (${lecturer.email})`);}
         select.append(option);
       }
+      const preview = element('div', null, 'assignment-preview');
+      preview.id = `assignment-preview-${course.id}`;
+      preview.setAttribute('role', 'status');
+      preview.setAttribute('aria-atomic', 'true');
+      select.setAttribute('aria-describedby', preview.id);
+      const updatePreview = () => {
+        const selected = lecturers.find(lecturer => String(lecturer.id) === select.value);
+        preview.hidden=Boolean(selected&&selected.email.toLowerCase()===(course.lecturerEmail||'').toLowerCase());
+        if(selected&&selected.email.toLowerCase()===(course.lecturerEmail||'').toLowerCase()){
+          preview.replaceChildren(element('small','Đang chọn giảng viên hiện tại.'));
+          return;
+        }
+        preview.replaceChildren(
+          element('small', `Lớp ${course.classCode} · ${course.subjectCode}`),
+          element('strong', selected ? selected.fullName : 'Chưa chọn giảng viên'),
+          element('small', selected ? selected.email : 'Chọn giảng viên đang hoạt động trước khi lưu.')
+        );
+      };
+      select.addEventListener('change', updatePreview);
+      updatePreview();
       const save = element('button', 'Lưu phân công', 'secondary');
       save.type = 'button';
+      save.disabled=classWrites.has(course.id);
       save.addEventListener('click', async () => {
+        if(classWrites.has(course.id))return;
         if (!select.value) return notify('Hãy chọn giảng viên đang hoạt động.', true);
+        const target=Number(select.value);
+        classWrites.add(course.id);
         save.disabled = true;
         try {
           await api(`/api/admin/classes/${course.id}/lecturer`, {
-            method: 'PUT', body: JSON.stringify({ lecturerUserId: Number(select.value) })
+            method: 'PUT', body: JSON.stringify({ lecturerUserId: target })
           });
           await refresh();
           notify(`Đã cập nhật giảng viên lớp ${course.classCode}.`);
         } catch (error) { notify(error.message, true); }
-        finally { save.disabled = false; }
+        finally {classWrites.delete(course.id);if(!$('adminWorkspace').hidden)renderClasses();}
       });
-      wrapper.append(select, save);
+      wrapper.append(select, preview, save);
       action.append(wrapper);
       body.append(row);
     }
     labelRows(body);
+    syncTableStates();
   }
 
   function selectedSubject() {
@@ -211,6 +270,8 @@
     }
     selector.value = subjects.some(subject => String(subject.id) === previous) ? previous : '';
     updateSubjectAction();
+    labelRows(body);
+    syncTableStates();
   }
 
   function openSubjectDeleteDialog() {
@@ -265,6 +326,7 @@
       body.append(row);
     }
     labelRows(body);
+    syncTableStates();
   }
 
   function updateStudentField() {
@@ -274,6 +336,8 @@
   }
 
   function openEditor(user = null) {
+    ++editorVersion;
+    $('userForm').querySelector('button[type=submit]').disabled=userWritePending;
     $('editUserId').value = user?.id ?? '';
     $('userEditorTitle').textContent = user ? `Cập nhật ${user.fullName}` : 'Thêm tài khoản';
     $('userFullName').value = user?.fullName || '';
@@ -293,12 +357,15 @@
   }
 
   function closeEditor() {
+    ++editorVersion;
     $('userEditor').hidden = true;
     $('userForm').reset();
   }
 
   async function saveUser(event) {
     event.preventDefault();
+    if(userWritePending)return;
+    const version=editorVersion,access=accessVersion;
     const id = $('editUserId').value;
     const payload = {
       fullName: $('userFullName').value.trim(), email: $('userEmail').value.trim(),
@@ -308,12 +375,14 @@
       password: $('userPassword').value || null
     };
     const button = $('userForm').querySelector('button[type=submit]');
+    userWritePending=true;
     button.disabled = true;
     try {
       await api(id ? `/api/admin/users/${id}` : '/api/admin/users', {
         method: id ? 'PUT' : 'POST', body: JSON.stringify(payload)
       });
-      closeEditor();
+      if(access!==accessVersion)return;
+      if(version===editorVersion && $('editUserId').value===id)closeEditor();
       if (payload.password && payload.email.toLowerCase() === currentUserEmail.toLowerCase()) {
         const session = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
         if (session.status === 401) { location.reload(); return; }
@@ -321,17 +390,37 @@
       await refresh();
       notify('Đã lưu tài khoản và cập nhật nhật ký.');
     } catch (error) { notify(error.message, true); }
-    finally { button.disabled = false; }
+    finally {userWritePending=false;button.disabled = false;}
   }
 
+
+  let refreshVersion=0;
   async function refresh() {
-    [users, classes, subjects, audits] = await Promise.all([
-      api('/api/admin/users'), api('/api/admin/classes'), api('/api/admin/subjects'), api('/api/admin/audit?limit=100')
-    ]);
-    renderUsers();
-    renderClasses();
-    renderSubjects();
-    renderAudits();
+    const version=++refreshVersion;
+    const state=$('adminDataState');
+    dataState='loading';
+    syncTableStates();
+    state.textContent='Đang tải dữ liệu quản trị…';
+    $('adminWorkspace').setAttribute('aria-busy','true');
+    try{
+      const result=await Promise.all([
+        api('/api/admin/users'),api('/api/admin/classes'),api('/api/admin/subjects'),api('/api/admin/audit?limit=100')
+      ]);
+      if(version!==refreshVersion)return;
+      if(result.some(rows=>!Array.isArray(rows)))throw new Error('Dữ liệu quản trị không hợp lệ.');
+      [users,classes,subjects,audits]=result;
+      dataState='ready';
+      renderUsers();renderClasses();renderSubjects();renderAudits();
+      state.textContent='';
+    }catch(error){
+      if(version!==refreshVersion)return;
+      dataState='error';
+      syncTableStates();
+      state.textContent='Không tải được dữ liệu. Danh sách đang thấy có thể chưa cập nhật. Bấm Tải lại dữ liệu để thử lại.';
+      throw error;
+    }finally{
+      if(version===refreshVersion)$('adminWorkspace').removeAttribute('aria-busy');
+    }
   }
 
   async function showWorkspace() {
@@ -349,6 +438,10 @@
   }
 
   function selectPanel(panelId) {
+    const heading=document.querySelector('.page-heading h1');
+    heading.textContent={usersPanel:'Quản lý tài khoản',classesPanel:'Phân công lớp học phần',auditPanel:'Nhật ký thay đổi hệ thống'}[panelId]||'Quản trị hệ thống';
+    heading.nextElementSibling.textContent={usersPanel:'Phân quyền và cập nhật tài khoản trong hệ thống.',classesPanel:'Chọn đúng giảng viên và lớp học phần trước khi lưu.',auditPanel:'Tra cứu người thực hiện và nội dung thay đổi trong hệ thống.'}[panelId]||'';
+    $('newUserButton').hidden=panelId!=='usersPanel';
     for (const button of document.querySelectorAll('.tabs button')) {
       const current = button.dataset.panel === panelId;
       button.setAttribute('aria-current', current ? 'page' : 'false');
@@ -359,6 +452,7 @@
 
   document.querySelectorAll('.tabs button').forEach(button =>
     button.addEventListener('click', () => selectPanel(button.dataset.panel)));
+  $('userForm').addEventListener('input',()=>{++editorVersion});
   $('userSearch').addEventListener('input', renderUsers);
   $('subjectToDelete').addEventListener('change', updateSubjectAction);
   $('openSubjectDelete').addEventListener('click', openSubjectDeleteDialog);

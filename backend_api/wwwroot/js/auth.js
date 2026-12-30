@@ -201,6 +201,7 @@ function closeLoginGate() {
 }
 
 async function openLoginModal() {
+  lecturerTourUI.reset();
   document.getElementById('loginGateOverlay').hidden = false;
   document.getElementById('loginGateOverlay').classList.remove('hidden');
   document.getElementById('gateReturn').hidden = !lecturerSessionActive;
@@ -244,6 +245,16 @@ async function endLecturerSession() {
 
 function applyUserSession(user) {
   currentUser = user;
+  const sync = document.getElementById('sampleSync');
+  const hint = document.getElementById('portalUnavailable');
+  sync.hidden = true;
+  hint.hidden = false;
+  authRequest('/api/auth/lecturer-demo-accounts').then(({response,data})=>{
+    if(currentUser !== user || !response.ok || !Array.isArray(data?.accounts)) return;
+    sync.hidden=false;
+    hint.hidden=true;
+  }).catch(()=>{});
+  loadSystemSettings();
   const name = user.fullName || 'Giảng viên';
   document.getElementById('sidebarUserName').textContent = name;
   document.getElementById('sidebarUserEmail').textContent = user.email;
@@ -294,6 +305,7 @@ async function checkAuthentication() {
     if (initializeSession) applyUserSession(user);
     if (!authError) {
       closeLoginGate();
+      lecturerTourUI.start(user);
       return;
     }
   } else {

@@ -2,8 +2,19 @@
 // 11. EXAM REPORTS, APPEALS & EXPORTS
 // ==============================================================
     let reportRequestId = 0;
+    function setReportState(message, isError = false) {
+      const state = document.getElementById('reportState');
+      state.textContent = message;
+      state.hidden = !message;
+      state.classList.toggle('report-state-error', isError);
+      document.getElementById('reportTableContainer').classList.toggle('hidden', !!message);
+    }
     async function loadReport(examId) {
+      if(detailTarget!=null)closeSubmissionDetail();
       const requestId = ++reportRequestId;
+      const queue=document.getElementById('pendingGrade');
+      queue.hidden=true;
+      queue.onclick=null;
       const targetExamId = Number(examId);
       currentExamId = Number.isSafeInteger(targetExamId) && targetExamId > 0 ? targetExamId : null;
       const reportSelect = document.getElementById('reportExamSelect');
@@ -22,7 +33,11 @@
       currentReportSessions = [];
       box.replaceChildren();
       grid.replaceChildren();
-      body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">${currentExamId ? 'Đang tải kết quả ca thi…' : 'Chọn ca thi để xem báo cáo.'}</td></tr>`;
+      grid.textContent = currentExamId ? 'Đang tải thống kê CLO…' : 'Chọn ca thi để xem thống kê CLO.';
+      grid.removeAttribute('tabindex');
+      document.getElementById('reportGradingState').textContent = '';
+      body.replaceChildren();
+      setReportState(currentExamId ? 'Đang tải kết quả ca thi…' : 'Chọn ca thi để xem báo cáo.');
       if (!currentExamId) return;
 
       try {
@@ -30,7 +45,8 @@
         if (!res.ok) throw new Error(`Không tải được báo cáo (HTTP ${res.status}).`);
         const data = await res.json();
         if (requestId !== reportRequestId) return;
-        currentReportSessions = Array.isArray(data.sessions) ? data.sessions : [];
+        if(!data || !Array.isArray(data.sessions) || data.sessions.some(s=>!s||!Number.isSafeInteger(Number(s.id))))throw new Error('Dữ liệu báo cáo không hợp lệ.');
+        currentReportSessions = data.sessions;
 
         const attCard = document.getElementById('classAttendanceBanner');
         if (data.courseClass) {
@@ -48,16 +64,16 @@
 
         box.innerHTML = `
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-ictu">
-            <span class="text-xs text-slate-500 font-medium">Điểm trung bình</span>
+            <span class="text-xs text-slate-500 font-medium">Điểm trung bình chính thức</span>
             <h4 class="text-xl font-bold text-slate-900 mt-1 tabular-nums">${data.averageScore == null ? 'Chờ chấm' : escapeSubmissionHtml(data.averageScore) + ' / 10'}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-emerald-600">
-            <span class="text-xs text-slate-500 font-medium">Điểm cao nhất</span>
+            <span class="text-xs text-slate-500 font-medium">Điểm cao nhất chính thức</span>
             <h4 class="text-xl font-bold text-emerald-700 mt-1 tabular-nums">${data.maxScore == null ? 'Chờ chấm' : escapeSubmissionHtml(data.maxScore) + ' / 10'}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-sky-600">
             <span class="text-xs text-slate-500 font-medium">Tổng bài nộp</span>
-            <h4 class="text-xl font-bold text-slate-900 mt-1 tabular-nums">${escapeSubmissionHtml(data.totalSubmissions)}</h4>
+            <h4 class="text-xl font-bold text-slate-900 mt-1 tabular-nums">${staffCharts.count(data.totalSubmissions) ? data.totalSubmissions : "—"}</h4>
           </div>
           <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 border-l-4 border-l-rose-600">
             <span class="text-xs text-slate-500 font-medium">Cảnh báo vi phạm</span>
@@ -65,22 +81,28 @@
           </div>
         `;
 
-        if (data.cloAchievement) {
-          const clos = Object.values(data.cloAchievement);
-          if (clos.length > 0) {
-            grid.innerHTML = clos.map((c, i) => `
-              <div class="bg-white p-3.5 rounded-lg border border-slate-200">
-                <p class="text-xs text-slate-500 font-semibold">${escapeSubmissionHtml(c.cloCode || ('CLO ' + (i + 1)))}</p>
-                <h5 class="text-lg font-bold ${c.passRate == null ? 'text-slate-500' : c.meetsStandard ? 'text-ictu' : 'text-amber-600'} mt-1 tabular-nums">${c.passRate == null ? 'Chờ chấm' : escapeSubmissionHtml(c.passRate) + '%'}</h5>
-                <span class="text-[11px] ${c.passRate == null ? 'text-slate-500' : c.meetsStandard ? 'text-emerald-700' : 'text-amber-700'} font-medium">${c.passRate == null ? 'Chưa có điểm chính thức' : c.meetsStandard ? 'Đạt chuẩn' : 'Cần củng cố'}</span>
-              </div>
-            `).join("");
-          }
-        }
-
-        if (!grid.hasChildNodes()) grid.textContent = 'Chưa có dữ liệu CLO cho ca thi này.';
+        box.querySelectorAll(':scope>div').forEach((card,index)=>{
+          const mark=document.createElement('span');mark.className='report-metric-icon';mark.setAttribute('aria-hidden','true');
+          mark.innerHTML=uiIcon(['bar-chart','check-circle','file-text','shield-alert'][index],'ui-icon');
+          card.prepend(mark);
+        });
+        const clos = Object.values(data.cloAchievement || {}).map(c => ({...c,...staffCharts.cloStatus(c,data.gradedSubmissions)})).sort((a,b) => String(a.cloCode).localeCompare(String(b.cloCode),'vi',{numeric:true}));
+        staffCharts.report(document.getElementById('reportGradingState'),data,clos);
+        if (clos.length) {
+          grid.tabIndex = 0;
+          grid.innerHTML = `<table class="report-clo-table">
+            <caption class="sr-only">Kết quả từng CLO theo điểm chính thức của ca thi được chọn</caption>
+            <thead><tr><th scope="col">CLO</th><th scope="col">Số câu</th><th scope="col">Điểm TB / 10</th><th scope="col">Tỷ lệ đạt</th><th scope="col">Đánh giá</th></tr></thead>
+            <tbody>${clos.map(c => `<tr>
+              <th scope="row">${escapeSubmissionHtml(c.cloCode)}</th>
+              <td>${escapeSubmissionHtml(c.questionCount)}</td>
+              <td>${c.averageScore == null ? c.label : escapeSubmissionHtml(c.averageScore)}</td>
+              <td>${c.passRate == null ? "—" : c.passRate + "%"}</td>
+              <td>${c.label}</td>
+            </tr>`).join('')}</tbody></table><p class="report-clo-scroll-hint">Cuộn ngang để xem đủ thông tin CLO.</p>`;
+        } else grid.textContent = 'Ca thi này chưa có câu hỏi gắn CLO để thống kê.';
         if (currentReportSessions.length === 0) {
-          body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">Chưa có thí sinh nộp bài cho ca thi này.</td></tr>`;
+          setReportState('Chưa có thí sinh nộp bài cho ca thi này.');
           return;
         }
 
@@ -98,7 +120,7 @@
                 ${escapeSubmissionHtml(s.cheatingCount)} lần
               </span>
             </td>
-            <td class="text-slate-600 max-w-md">${escapeSubmissionHtml(s.aiFeedback || (s.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm' : 'Đã hoàn tất chấm điểm'))}</td>
+            <td class="text-slate-600 max-w-md"><strong class="report-grade-status">${s.gradingStatus === 'PendingReview' || s.score == null ? 'Chờ chấm; chưa có điểm chính thức' : 'Đã có điểm chính thức'}</strong>${escapeSubmissionHtml(s.aiFeedback || (s.gradingStatus === 'PendingReview' ? 'Đang chờ giảng viên chấm' : 'Đã hoàn tất chấm điểm'))}</td>
             <td class="text-right">
               <div class="inline-flex items-center justify-end gap-1.5">
                 <button type="button" ${actionDisabled} onclick="openReportSessionTimeline(${hasValidSessionId ? sessionId : 0})" class="ui-btn-sm ui-btn-danger-soft !px-2" aria-label="Xem dòng thời gian vi phạm của ${escapeSubmissionHtml(s.studentName)}" title="Xem nhật ký giám sát">
@@ -106,20 +128,31 @@
                 </button>
                 <button type="button" ${actionDisabled} onclick="openSubmissionDetail(${hasValidSessionId ? sessionId : 0})" class="ui-btn-sm ui-btn-primary">
                   ${uiIcon('edit', 'ui-icon-xs')}
-                  <span>Phúc khảo</span>
+                  <span>${s.gradingStatus==='PendingReview'?'Chấm bài':s.score==null?'Xem bài':'Phúc khảo'}</span>
                 </button>
               </div>
             </td>
           </tr>
         `;
         }).join("");
+        const pending=currentReportSessions.filter(row=>row.gradingStatus==='PendingReview');
+        if(pending.length){
+          queue.textContent='Chờ chấm ('+pending.length+')';
+          queue.hidden=false;
+          queue.onclick=()=>{if(requestId===reportRequestId)openSubmissionDetail(pending[0].id)};
+        }
+        setReportState('');
       } catch (e) {
         console.error(e);
         if (requestId !== reportRequestId) return;
         box.replaceChildren();
         grid.replaceChildren();
+        grid.textContent = 'Không tải được thống kê CLO. Hãy làm mới ca thi để thử lại.';
+        grid.removeAttribute('tabindex');
+        document.getElementById('reportGradingState').textContent = '';
         currentReportSessions = [];
-        body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-rose-700">${escapeSubmissionHtml(e.message || 'Không thể tải báo cáo.')}</td></tr>`;
+        body.replaceChildren();
+        setReportState(e.message || 'Không thể tải báo cáo.', true);
       }
     }
 
@@ -159,6 +192,18 @@
     // SUBMISSION REVIEW & APPEALS
     // ==========================================
     let currentDetailSession = null;
+    let detailVersion=0, detailTarget=null, detailSaving=false;
+    function detailSaveDisabled(value){
+      document.querySelector('button[onclick="saveDetailedAppeal()"]').disabled=value;
+    }
+    function clearDetail(){
+      currentDetailSession=null;
+      for(const id of ['submStudentHeading','submClassName','submSubmittedAt','submOriginalScore','submStatusBadge','submViolationsCount','submReviewedInfo','submAuditHistory'])document.getElementById(id).textContent='';
+      document.getElementById('submFinalScoreInput').value='';
+      document.getElementById('submLecturerFeedback').value='';
+      document.getElementById('submAnswersContainer').replaceChildren();
+      detailSaveDisabled(true);
+    }
 
     function escapeSubmissionHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -167,19 +212,25 @@
     }
 
     async function openSubmissionDetail(sessionId) {
-      document.getElementById('modal-submission-detail').classList.remove('hidden');
+      const version=++detailVersion;
+      detailTarget=Number(sessionId);
+      const current=()=>version===detailVersion && detailTarget===Number(sessionId);
+      clearDetail();
+      document.getElementById('gradeIntent').textContent='Chi tiết bài làm';
+      document.getElementById('gradeAssessment').textContent=document.getElementById('reportExamSelect').selectedOptions[0]?.text || '';
+      showLecturerDialog('modal-submission-detail',closeSubmissionDetail);
       const container = document.getElementById('submAnswersContainer');
       container.innerHTML = `<p class="text-xs text-slate-400 py-8 text-center">Đang tải dữ liệu bài làm và phân tích chấm thi...</p>`;
 
       try {
         const res = await fetch(`/api/lecturer/submissions/${sessionId}/detail`);
-        if (!res.ok) {
-          showFloatingToast('Không tải được chi tiết bài làm.', 'danger');
-          closeSubmissionDetail();
-          return;
-        }
+        if(!current())return;
+        if(!res.ok)throw new Error('Không tải được chi tiết bài làm (HTTP '+res.status+').');
         const raw = await res.json();
+        if(!current())return;
         const s = raw.session || raw;
+        if(Number(s.id || s.sessionId)!==Number(sessionId)||!Array.isArray(raw.answers)||raw.answers.some(a=>!Number.isSafeInteger(Number(a.id||a.answerId))))
+          throw new Error('Dữ liệu hoặc mã bài làm không hợp lệ.');
         currentDetailSession = {
           sessionId: s.id || s.sessionId,
           studentCode: s.studentCode,
@@ -212,6 +263,7 @@
           }))
         };
 
+        document.getElementById('gradeIntent').textContent=currentDetailSession.gradingStatus==='PendingReview'?'Chấm bài':currentDetailSession.currentScore==null?'Chi tiết bài làm':'Phúc khảo';
         document.getElementById('submStudentHeading').innerText = `Thí sinh: ${currentDetailSession.studentCode} — ${currentDetailSession.studentName}`;
         document.getElementById('submClassName').innerText = currentDetailSession.className;
         document.getElementById('submSubmittedAt').innerText = currentDetailSession.submittedAt ? new Date(currentDetailSession.submittedAt).toLocaleTimeString('vi-VN') : '--:--';
@@ -224,7 +276,7 @@
 
         const rev = document.getElementById('submReviewedInfo');
         if (currentDetailSession.reviewedBy) {
-          rev.innerText = `Phúc khảo gần nhất bởi: ${currentDetailSession.reviewedBy} (${new Date(currentDetailSession.reviewedAt).toLocaleString('vi-VN')})`;
+          rev.innerText = `Lần duyệt gần nhất bởi: ${currentDetailSession.reviewedBy} (${new Date(currentDetailSession.reviewedAt).toLocaleString('vi-VN')})`;
         } else {
           rev.innerText = currentDetailSession.gradingStatus === 'PendingReview'
             ? 'Bài thi đang chờ giảng viên chấm và xác nhận điểm.' : 'Chưa có giảng viên phúc khảo.';
@@ -232,23 +284,30 @@
 
         renderSubmissionAnswers(currentDetailSession.answers || []);
         recalculateTotalAppealScore();
-        await loadSubmissionHistory(sessionId);
+        detailSaveDisabled(detailSaving);
+        await loadSubmissionHistory(sessionId,version);
       } catch (err) {
-        console.error("openSubmissionDetail error:", err);
+        if(!current())return;
+        clearDetail();
+        container.textContent=err.message+' Đóng và mở lại để thử lại.';
       }
     }
 
     function closeSubmissionDetail() {
-      document.getElementById('modal-submission-detail').classList.add('hidden');
+      ++detailVersion;detailTarget=null;clearDetail();
+      hideLecturerDialog('modal-submission-detail');
     }
 
-    async function loadSubmissionHistory(sessionId) {
+    async function loadSubmissionHistory(sessionId,version=detailVersion) {
+      const current=()=>version===detailVersion && detailTarget===Number(sessionId);
       const historyBox = document.getElementById('submAuditHistory');
       historyBox.textContent = 'Đang tải lịch sử...';
       try {
         const response = await fetch(`/api/lecturer/sessions/${sessionId}/history`);
         if (!response.ok) throw new Error('Không thể tải lịch sử điều chỉnh.');
         const entries = await response.json();
+        if(!current())return;
+        if(!Array.isArray(entries))throw new Error("Lịch sử không hợp lệ.");
         historyBox.innerHTML = entries.length ? entries.map(item => {
           const before = JSON.parse(item.beforeJson || '{}');
           const after = JSON.parse(item.afterJson || '{}');
@@ -264,7 +323,7 @@
           </div>`;
         }).join('') : 'Chưa có lịch sử điều chỉnh.';
       } catch (error) {
-        historyBox.textContent = error.message;
+        if(current())historyBox.textContent = error.message;
       }
     }
 
@@ -280,7 +339,7 @@
           <div class="flex items-center justify-between pb-2 border-b border-slate-100">
             <div class="flex items-center gap-2">
               <span class="text-xs font-bold text-slate-900 uppercase">Câu ${idx + 1}</span>
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-ictu font-mono">${escapeSubmissionHtml(a.clo || 'CLO1')}</span>
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-ictu font-mono">${escapeSubmissionHtml(a.clo || 'Chưa gán CLO')}</span>
               <span class="text-xs">${escapeSubmissionHtml(({mcq:'Trắc nghiệm',essay:'Tự luận',code:'Lập trình'})[a.questionType] || a.questionType || 'Trắc nghiệm')}</span>
             </div>
             <span class="text-xs text-slate-500">Thang điểm: <b class="text-slate-800">${a.maxScore}</b></span>
@@ -333,7 +392,9 @@
     }
 
     async function saveDetailedAppeal() {
-      if (!currentDetailSession) return;
+      if (!currentDetailSession || detailSaving || detailTarget!==Number(currentDetailSession.sessionId)) return;
+      const version=detailVersion, target=currentDetailSession.sessionId, exam=currentExamId;
+      const current=()=>version===detailVersion && detailTarget===Number(target);
       recalculateTotalAppealScore();
       const scoreInput = document.getElementById('submFinalScoreInput');
       const finalScore = Number(scoreInput.value);
@@ -356,12 +417,16 @@
         });
       }
 
+      const grading=currentDetailSession.gradingStatus==='PendingReview';
+      detailSaving=true;detailSaveDisabled(true);
+      const saveLabel=document.querySelector('button[onclick="saveDetailedAppeal()"] span');
+      saveLabel.textContent='Đang lưu…';
       try {
         const res = await fetch("/api/lecturer/override-score", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            sessionId: currentDetailSession.sessionId,
+            sessionId: target,
             finalScore: finalScore,
             lecturerFeedback: lecturerFeedback,
             lecturerName: currentUser.fullName,
@@ -369,16 +434,18 @@
           })
         });
         const data = await res.json();
-        if (data.success) {
-          showFloatingToast('Đã lưu kết quả phúc khảo.', 'success');
+        if(!current())return;
+        if (res.ok && data.success) {
           closeSubmissionDetail();
-          if (currentExamId) loadReport(currentExamId);
+          showFloatingToast(grading?'Đã lưu điểm chính thức.':'Đã lưu kết quả phúc khảo.', 'success');
+          if (exam && currentExamId===exam) loadReport(exam);
         } else {
-          showFloatingToast('Không lưu được kết quả phúc khảo. Kiểm tra điểm và quyền chấm.', 'danger');
+          showFloatingToast('Không lưu được điểm. Kiểm tra điểm và quyền chấm.', 'danger');
         }
       } catch (err) {
-        showFloatingToast('Không xác nhận được kết quả phúc khảo. Kiểm tra lịch sử trước khi thử lại.', 'danger');
-      }
+        if(!current())return;
+        showFloatingToast('Không xác nhận được điểm. Kiểm tra lịch sử trước khi thử lại.', 'danger');
+      } finally {saveLabel.textContent='Xác nhận & Lưu điểm';detailSaving=false;if(currentDetailSession)detailSaveDisabled(false);}
     }
 
     function csvExportFilename(header, fallback) {

@@ -151,11 +151,11 @@ try {
 
     toggleCompactSidebar(true);
     if (!navButton.getAttribute('aria-label')?.includes('Ngân Hàng Câu Hỏi') ||
-        !navButton.querySelector('span').classList.contains('hidden') ||
+        navButton.querySelector('span').classList.contains('hidden') !== matchMedia('(min-width:1024px)').matches ||
         !document.getElementById('mainSidebar').classList.contains('w-20')) return false;
 
-    const previousSettings = sessionStorage.getItem('ictu_system_settings');
-    sessionStorage.setItem('ictu_system_settings', JSON.stringify({ sidebarCompact: true, showSeconds: false }));
+    const previousSettings = sessionStorage.getItem(settingsStorageKey());
+    sessionStorage.setItem(settingsStorageKey(), JSON.stringify({ sidebarCompact: true, showSeconds: false }));
     toggleCompactSidebar(false);
     toggleShowSeconds(true);
     loadSystemSettings();
@@ -163,8 +163,8 @@ try {
       document.getElementById('mainSidebar').classList.contains('w-20') &&
       !document.getElementById('settingShowSeconds').checked && !isShowingSeconds;
 
-    if (previousSettings === null) sessionStorage.removeItem('ictu_system_settings');
-    else sessionStorage.setItem('ictu_system_settings', previousSettings);
+    if (previousSettings === null) sessionStorage.removeItem(settingsStorageKey());
+    else sessionStorage.setItem(settingsStorageKey(), previousSettings);
     toggleCompactSidebar(false);
     toggleShowSeconds(true);
     switchSettingsSubTab('account');
@@ -241,8 +241,8 @@ try {
     const essay = previews.find(item => item.querySelector('summary').textContent.includes('barem'));
     mcq?.querySelector('summary').click();
     essay?.querySelector('summary').click();
-    return mcq?.open && /^[A-D]$/.test(mcq.querySelector('p').textContent.trim()) &&
-      essay?.open && essay.querySelector('p').textContent.trim().length > 20;
+    return mcq?.open && /^[A-D]$/.test(mcq.querySelector('.bank-answer p').textContent.trim()) &&
+      essay?.open && essay.querySelector('.bank-answer p').textContent.trim().length > 20;
   })()`);
   if (!bankPreview) throw new Error('Question bank did not expose the answer key and essay rubric.');
   recordPass('Question bank previews the correct answer and essay rubric');
@@ -266,6 +266,7 @@ try {
 
   const lecturerEditor = await evaluate(`(() => {
     switchTab('exam-creator');
+    document.querySelector('.studio-steps')?.children[1].click();
     document.querySelector('button[onclick="openStudioCustomQuestionModal()"]')?.click();
     const dialog = document.getElementById('customQuestionModal');
     if (!dialog.open || document.activeElement?.id !== 'cqQuestionText' ||
@@ -291,7 +292,7 @@ try {
   recordPass('AI CLO matrix drawer opens and closes with matching accessibility state');
 
   await waitUntil(() => evaluate(`Number(document.getElementById('examSubjectSelect').value) > 0`), 'Studio subject options');
-  await evaluate("document.getElementById('btnToggleMatrix').focus()");
+  await evaluate("document.querySelector('.studio-steps')?.children[1].click(); document.getElementById('btnToggleMatrix').focus()");
   for (const expanded of [true, false]) {
     for (const type of ['keyDown', 'keyUp']) {
       await command('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : '' });
@@ -363,7 +364,7 @@ try {
         cards[3].querySelector('#staged-rubric-3').getAttribute('aria-describedby') !== 'staged-feedback-3' ||
         cards[0].querySelector('#staged-option-0-C').getAttribute('aria-invalid') !== 'true' ||
         cards[0].querySelector('#staged-option-0-C').getAttribute('aria-describedby') !== 'staged-feedback-0' ||
-        !document.getElementById('studioExamBadge').textContent.includes('Cần bổ sung')) return false;
+        !document.getElementById('studioExamBadge').textContent.includes('Câu hỏi cần bổ sung')) return false;
 
     updateStagedOption(0, 2, 'Third');
     updateStagedOption(0, 3, 'Fourth');
@@ -385,7 +386,7 @@ try {
         !document.querySelector('#generatedQuestionsList [data-staged-index="0"] [data-staged-answer]').textContent.includes('B') ||
         cards[0].querySelector('[aria-invalid="true"]') ||
         cards[3].querySelector('[aria-invalid="true"]') ||
-        document.getElementById('studioExamBadge').textContent !== 'Đã sẵn sàng') return false;
+        document.getElementById('studioExamBadge').textContent !== 'Câu hỏi đã đầy đủ') return false;
     return true;
   })()`);
   if (!generatedQuestionEditor) throw new Error('AI-generated questions did not expose complete MCQ and essay grading editors.');

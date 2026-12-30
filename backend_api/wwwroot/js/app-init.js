@@ -6,5 +6,5 @@ window.addEventListener('DOMContentLoaded', () => {
   initializeLecturerLogin();
   const savedTheme = sessionStorage.getItem('ictu_theme') || 'ictu';
   applyTheme(savedTheme);
-  loadSystemSettings();
+
 });

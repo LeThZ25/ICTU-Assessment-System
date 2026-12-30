@@ -1,0 +1,34 @@
+/* Staff portals only. Keep aliases while legacy pages are migrated. */
+:is(.admin-portal,.lecturer-portal){
+ --staff-blue:#0055a5;
+ --staff-navy:#082f57;
+ --staff-paper:#fff;
+ --staff-canvas:#f6f8fb;
+ --staff-rule:#dbe2ea;
+ --staff-muted:#475569;
+ --staff-surface:#f4f6f9;
+ --staff-field:44px;
+ --staff-header-height:72px;
+ --staff-space:8px;
+ --workspace-blue:#0055a5; --workspace-dark:#082f57; --workspace-ink:#112d47;
+ --workspace-muted:#526986; --workspace-paper:#fff; --workspace-canvas:#f6f8fb;
+ --workspace-line:#dce5ee; --workspace-selected:#e8f2fd;
+ --staff-font:Inter,"Segoe UI",system-ui,sans-serif;
+ --pilot-ink:var(--staff-navy);
+ --pilot-blue:var(--staff-blue);
+ --pilot-line:#dce5ee;
+ --pilot-paper:var(--staff-paper);
+ --pilot-canvas:var(--staff-canvas);
+}
+
+
+
+/* Modern Academic Workspace / visual iteration 2.
+   Local component sizing, not global form resets. */
+:is(.admin-portal,.lecturer-portal) {
+  --academic-ink:#17334e;
+  --academic-subtle:#f3f7fb;
+  --academic-line:#dce6f0;
+  --academic-accent:#0756a3;
+  --academic-surface:#fff;
+}

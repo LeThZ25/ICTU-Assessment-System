@@ -1,0 +1,62 @@
+
+#tab-settings>.ui-card{padding:0;background:transparent;border:0}
+#tab-settings .ui-card-header{align-items:center;flex-wrap:wrap;gap:16px}
+#tab-settings .ui-card-title{font-size:28px;color:#082f57}
+#tab-settings h3{font-size:18px;line-height:1.5;text-transform:none;letter-spacing:normal}
+#tab-settings [id^=setSubTab]>div{background:white;border:1px solid #d6e3ef;border-radius:8px;padding:20px;min-width:0}
+#tab-settings input,#tab-settings select{min-width:0;max-width:100%;min-height:38px}
+#tab-settings #setSubTabAccount input[readonly]{border:0;border-radius:0;background:transparent;box-shadow:none;padding-left:0;color:#234b72}
+.settings-scope-note{font-size:13px;padding:12px 16px;background:#eaf4ff;color:#234b72;border-left:3px solid #0055a5}
+#tab-settings button[id^=setTabBtn]{font-size:14px;padding:14px 12px}
+@media(max-width:600px){#tab-settings .ui-card-title{font-size:24px}#tab-settings [id^=setSubTab]>div{padding:14px}}
+
+
+#settingsIdentity{display:flex;flex-direction:column;gap:6px;padding:18px;background:#edf5ff;border-radius:6px;margin-bottom:18px}
+#settingsIdentity strong{font-size:20px;color:#082f57}
+#settingsIdentity span{font-size:14px;overflow-wrap:anywhere}
+
+
+#setSubTabAccount{align-items:start}
+#setSubTabAppearance{align-items:start}
+#tab-settings [id^=setSubTab] h3{font-size:18px;font-weight:650;line-height:1.5}
+#tab-settings .settings-checks label{display:flex;flex-flow:row nowrap;gap:12px;align-items:flex-start;min-height:44px;line-height:1.6}
+#tab-settings .settings-checks span{flex:1;min-width:0}
+#tab-settings .settings-checks input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:0 0 18px;margin-top:3px}
+.settings-field-note{font-size:14px;line-height:1.6;color:#405670;margin:0}
+.settings-readonly-label{font-size:12px;font-weight:600;color:#405670;white-space:nowrap}
+.settings-preference-actions{display:flex;flex-wrap:wrap;gap:10px;padding-top:18px;border-top:1px solid #d6e3ef}
+.settings-preference-actions button{min-height:44px}
+#settingsPreferenceStatus{flex-basis:100%;font-size:13px;line-height:1.5;color:#405670}
+.settings-reference-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.settings-reference-section{padding:20px;background:white;border:1px solid #d6e3ef;border-radius:8px;min-width:0}
+.settings-reference-section h3{margin:0 0 12px}
+.settings-reference-list{margin:20px 0 0}
+.settings-reference-list>div{padding:14px 0;border-top:1px solid #e0e8f0}
+.settings-reference-list dt{font-size:14px;font-weight:650;color:#082f57;margin-bottom:6px}
+.settings-reference-list dd{margin:0;font-size:14px;line-height:1.65;color:#405670}
+#tab-settings #setSubTabExamPolicy .settings-reference-section{grid-column:1/-1}
+@media(max-width:800px){.settings-reference-layout{grid-template-columns:minmax(0,1fr)}.settings-reference-section{padding:16px}.settings-preference-actions button{flex:1 1 180px}}
+/* Help owns its workflow, reference and copy feedback; no settings overrides. */
+#tab-help>.ui-card{padding:0;background:transparent;border:0}
+#tab-help .help-page-heading{margin-bottom:24px}
+#tab-help .ui-card-title{font-size:28px;color:#082f57}
+#tab-help .help-layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+#tab-help .help-workflow,#tab-help .help-import-guide,#tab-help .help-manual-guide{background:white;border:1px solid #d6e3ef;border-radius:8px;padding:20px;min-width:0}
+#tab-help .help-workflow h3,#tab-help .help-reference h3{font-size:20px;font-weight:650;color:#082f57;line-height:1.4;margin:0;text-transform:none;letter-spacing:normal}
+#tab-help .help-steps{list-style:none;padding:0;margin:18px 0 0}
+#tab-help .help-steps li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:14px;align-items:start;padding:18px 0;border-top:1px solid #e0e8f0}
+#tab-help .help-step-number{display:grid;place-items:center;width:32px;height:32px;background:#edf5ff;color:#0055a5;border-radius:50%;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+#tab-help .help-steps h4{font-size:16px;font-weight:650;line-height:1.45;color:#082f57;margin:0 0 6px}
+#tab-help .help-steps p,#tab-help .help-reference p{font-size:14px;line-height:1.65;color:#405670;margin:0}
+#tab-help .help-steps button{min-width:110px;min-height:44px;font-size:13px;margin:0}
+#tab-help .help-task-note{margin-top:10px;padding-left:10px;border-left:2px solid #b8d5f2;font-size:13px}
+#tab-help .help-reference{display:grid;gap:20px;min-width:0}
+#tab-help .help-reference-heading{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-bottom:14px}
+#tab-help .help-reference button{min-height:44px}
+#tab-help pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.75;background:#f6f8fb;color:#082f57;border:1px solid #d6e3ef;border-radius:6px;padding:16px;margin:16px 0 12px}
+#tab-help .help-reference .help-format-note{font-size:13px;margin-top:12px}
+#tab-help #helpCopyStatus{color:#234b72;font-size:13px}
+#tab-help .help-manual-guide{background:#edf5ff}
+#tab-help .help-manual-guide p{margin:12px 0 16px}
+@media(max-width:1050px){#tab-help .help-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#tab-help .ui-card-title{font-size:24px}#tab-help .help-workflow,#tab-help .help-import-guide,#tab-help .help-manual-guide{padding:16px}#tab-help .help-steps li{grid-template-columns:28px minmax(0,1fr);gap:10px}#tab-help .help-step-number{width:28px;height:28px}#tab-help .help-steps button{grid-column:2;justify-self:start}#tab-help .help-workflow h3,#tab-help .help-reference h3{font-size:18px}}

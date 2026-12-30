@@ -81,6 +81,8 @@ console.log('PASS: target merge, examId payload, stale target/list/generation an
 
 // Exercise the real approval function with edited and original rubric values.
 const flows = fs.readFileSync(new URL('../wwwroot/js/lcms-flows.js', import.meta.url), 'utf8');
+const questionScope = flows.slice(flows.indexOf('let rubricBusy ='), flows.indexOf('async function generateLcmsRubricDraft()'));
+vm.runInContext('let rubricTargetLoadSeq = 0;\n' + questionScope, context);
 const approval = flows.slice(flows.indexOf('async function approveLcmsRubricDraft()'), flows.indexOf('async function loadLcmsRoomSessions()'));
 vm.runInContext('let currentRubricDraft = "draft-1";\n' + approval, context);
 const row = {
