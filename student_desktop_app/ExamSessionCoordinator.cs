@@ -1,66 +1,111 @@
-using System.Text.Json;
+using System;
 
-namespace student_desktop_app;
-
-internal enum Decision { Ignore, Exit, RequestProctor, Monitoring, Kiosk, End }
-
-internal sealed class ExamSessionCoordinator(Uri portal)
+namespace student_desktop_app
 {
-    private readonly record struct SessionKey(bool IsRoom, int Id);
-    private readonly Dictionary<SessionKey, int> completed = new();
-    private (SessionKey Key, int Attempt)? active;
-    private bool kiosk;
-    public bool BlockUserClose => kiosk;
+    public sealed record ExamModeTransition(bool ShouldLockKiosk, bool ShouldRunMonitoring);
 
-    // Re-authenticate and obtain a fresh server policy on a real document reload.
-    public void ResetMonitoringForNavigation()
+    /// <summary>
+    /// Điều phối trạng thái phiên thi và kiểm tra origin cho WebView2 xuyên suốt một phiên làm việc.
+    /// </summary>
+    public sealed class ExamSessionCoordinator
     {
-        if (!kiosk) active = null;
-    }
+        public int ActiveSessionId { get; private set; }
+        public string ActiveStudentCode { get; private set; } = "";
+        public string ActiveStudentName { get; private set; } = "";
+        public bool IsExamSecurityActive { get; private set; }
+        public bool IsMonitoringActive { get; private set; }
 
-    public bool IsPortalPage(string address) =>
-        Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
-        uri.UserInfo.Length == 0 &&
-        uri.GetLeftPart(UriPartial.Authority).Equals(portal.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase) &&
-        uri.AbsolutePath == AppConfig.PortalPath;
-
-    public Decision Receive(string source, string message)
-    {
-        if (!IsPortalPage(source)) return Decision.Ignore;
-        using var document = JsonDocument.Parse(message);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("action", out var action) || action.ValueKind != JsonValueKind.String)
-            return Decision.Ignore;
-
-        var name = action.GetString();
-        if (name == "exit" && active is null) return Decision.Exit;
-        if (name == "proctorExit" && kiosk) return Decision.RequestProctor;
-        var isRoom = name is "examRoomStarted" or "examRoomEnded";
-        if (!root.TryGetProperty(isRoom ? "roomSessionId" : "sessionId", out var id) || id.ValueKind != JsonValueKind.Number ||
-            !id.TryGetInt32(out var number) || number <= 0) return Decision.Ignore;
-
-        var key = new SessionKey(isRoom, number);
-        // Older portals only support the first attempt.
-        var attempt = 1;
-        if (isRoom && root.TryGetProperty("roomAttempt", out var value) &&
-            (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out attempt) || attempt < 1))
-            return Decision.Ignore;
-        var session = (key, attempt);
-        if ((name is "examEnded" or "examRoomEnded") && session == active)
+        public static bool IsTrustedOrigin(Uri? expectedPortalUri, string? sourceUrl)
         {
-            completed[key] = attempt;
-            active = null;
-            kiosk = false;
-            return Decision.End;
+            if (expectedPortalUri == null || string.IsNullOrWhiteSpace(sourceUrl))
+            {
+                return false;
+            }
+
+            if (!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri))
+            {
+                return false;
+            }
+
+            return string.Equals(expectedPortalUri.Scheme, sourceUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(expectedPortalUri.Host, sourceUri.Host, StringComparison.OrdinalIgnoreCase)
+                && expectedPortalUri.Port == sourceUri.Port;
         }
 
-        if (name is not ("examStarted" or "examRoomStarted") || active is not null || attempt <= completed.GetValueOrDefault(key) ||
-            !root.TryGetProperty("examMode", out var mode) || mode.ValueKind != JsonValueKind.String ||
-            (mode.GetString() != "monitoring" && (isRoom || mode.GetString() != "kiosk"))) return Decision.Ignore;
+        public void UpdateStudentIdentity(string? studentCode, string? studentName)
+        {
+            if (!string.IsNullOrWhiteSpace(studentCode))
+            {
+                ActiveStudentCode = studentCode.Trim();
+            }
 
-        active = session;
-        kiosk = mode.GetString() == "kiosk";
-        return kiosk ? Decision.Kiosk : Decision.Monitoring;
+            if (!string.IsNullOrWhiteSpace(studentName))
+            {
+                ActiveStudentName = studentName.Trim();
+            }
+        }
+
+        public ExamModeTransition HandleExamStarted(
+            int sessionId,
+            string? studentCode,
+            string? studentName,
+            string? examMode,
+            string? examCategory)
+        {
+            UpdateStudentIdentity(studentCode, studentName);
+
+            if (sessionId <= 0)
+            {
+                ActiveSessionId = 0;
+                IsExamSecurityActive = false;
+                IsMonitoringActive = false;
+                return new ExamModeTransition(false, false);
+            }
+
+            ActiveSessionId = sessionId;
+
+            bool isHomework = string.Equals(examCategory, "regular", StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(examCategory, "homework", StringComparison.OrdinalIgnoreCase);
+
+            if (isHomework)
+            {
+                IsExamSecurityActive = false;
+                IsMonitoringActive = false;
+                return new ExamModeTransition(false, false);
+            }
+
+            if (string.Equals(examMode, "monitoring", StringComparison.OrdinalIgnoreCase))
+            {
+                IsExamSecurityActive = false;
+                IsMonitoringActive = true;
+                return new ExamModeTransition(false, true);
+            }
+
+            IsExamSecurityActive = true;
+            IsMonitoringActive = true;
+            return new ExamModeTransition(true, true);
+        }
+
+        public ExamModeTransition HandleExamEnded()
+        {
+            ActiveSessionId = 0;
+            IsExamSecurityActive = false;
+            IsMonitoringActive = false;
+            return new ExamModeTransition(false, false);
+        }
+
+        /// <summary>
+        /// Không chấp nhận PIN cứng cục bộ để mở khóa ca thi Kiosk.
+        /// Việc thoát khẩn cấp trong ca thi cần lệnh có chữ ký/xác thực từ backend.
+        /// </summary>
+        public bool CanUnlockWithLocalPin(string? pin)
+        {
+            if (!IsExamSecurityActive || ActiveSessionId <= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
     }
 }

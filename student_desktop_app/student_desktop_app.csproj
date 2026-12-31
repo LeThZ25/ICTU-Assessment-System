@@ -9,7 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup Label="Disable legacy authentication and disconnected standalone forms in this integration build">
-    <Compile Remove="LoginForm.cs;ExamMonitoringForm.cs;ExamForm.cs;ResultForm.cs;ApiClient.cs;Models.cs" />
   </ItemGroup>
 
   <ItemGroup>
