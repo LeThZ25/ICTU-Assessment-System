@@ -1,3 +1,34 @@
+function readMonitoringPolicy(mode, prefix) {
+  const names = id => (document.getElementById(id)?.value || '').split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+  return mode === 'monitoring' ? {
+    monitoringRemindUnknownApps: !!document.getElementById(prefix + 'Remind')?.checked,
+    monitoringAllowedApps: names(prefix + 'Allowed'),
+    monitoringBlockedApps: names(prefix + 'Blocked')
+  } : {};
+}
+
+function bindMonitoringPolicyFields() {
+  for (const [modeId, prefix] of [['examExecutionMode', 'studioMonitoring'], ['pkgExamMode', 'packageMonitoring']]) {
+    const mode = document.getElementById(modeId);
+    const fields = document.getElementById(prefix + 'Policy');
+    if (!mode || !fields) continue;
+    const sync = () => { fields.hidden = mode.value !== 'monitoring'; fields.disabled = fields.hidden; };
+    document.getElementById(prefix + 'CSharp')?.addEventListener('click', () => {
+      const allowed = document.getElementById(prefix + 'Allowed');
+      const lines = allowed.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      const ids = lines.map(x => x.toLowerCase().replace(/\.exe$/, ''));
+      if (!ids.some(id => ['code', 'vscode', 'visual studio code'].includes(id))) lines.push('code');
+      if (!ids.some(id => ['devenv', 'visual studio'].includes(id))) lines.push('devenv');
+      allowed.value = lines.join('\n');
+      allowed.focus();
+    });
+    mode.addEventListener('change', sync);
+    sync();
+  }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindMonitoringPolicyFields);
+else bindMonitoringPolicyFields();
+
 // ==============================================================
 // 9. UNIFIED EXAM & QUESTION STUDIO 3-IN-1
 // ==============================================================
@@ -486,6 +517,7 @@
           durationMinutes,
           accessCode,
           examMode,
+          ...readMonitoringPolicy(examMode, "packageMonitoring"),
           isFinalExam,
           questions: tempGeneratedQuestions
         };
@@ -1032,6 +1064,7 @@
         request = { ...request, durationMinutes,
           accessCode: document.getElementById('examAccessCode').value.trim(),
           examMode: document.getElementById('examExecutionMode').value,
+          ...readMonitoringPolicy(document.getElementById('examExecutionMode').value, 'studioMonitoring'),
           isFinalExam: category === 'final_exam' };
       }
 

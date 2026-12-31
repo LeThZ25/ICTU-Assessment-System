@@ -121,6 +121,7 @@ namespace backend_api.Controllers
                 CourseClassName = e.CourseClass != null ? e.CourseClass.ClassName : null,
                 e.DurationMinutes,
                 e.ExamMode,
+                MonitoringPolicy = e.ExamMode == "monitoring" ? MonitoringAppPolicy.FromJson(e.MonitoringPolicyJson) : null,
                 e.IsFinalExam,
                 CanResume = resumableIds.Contains(e.Id),
                 TotalQuestions = e.ExamQuestions.Count
@@ -314,6 +315,8 @@ namespace backend_api.Controllers
                 ExamTitle = exam.Title,
                 DurationMinutes = exam.DurationMinutes,
                 ExamMode = exam.ExamMode,
+                MonitoringPolicy = exam.ExamMode == "monitoring"
+                    ? MonitoringAppPolicy.FromJson(exam.MonitoringPolicyJson) : null,
                 StartTime = session.StartTime,
                 ServerNowUtc = DateTime.UtcNow,
                 ExpiresAtUtc = session.StartTime.AddMinutes(exam.DurationMinutes),

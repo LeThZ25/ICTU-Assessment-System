@@ -43,6 +43,13 @@ namespace backend_api.Controllers
                 return BadRequest(new { success = false, message = "Phiên thi (SessionId) không hợp lệ." });
             }
 
+            var requested = dto.ViolationType?.Trim();
+            var isObservation = string.Equals(requested, "MonitoringUnknownApp", StringComparison.OrdinalIgnoreCase);
+            var appEvent = isObservation || string.Equals(requested, "MonitoringBlockedApp", StringComparison.OrdinalIgnoreCase);
+            if (!appEvent && (dto.MonitoringApp != null || requested?.StartsWith("Monitoring", StringComparison.OrdinalIgnoreCase) == true))
+                return BadRequest(new { success = false, code = "INVALID_APP_EVENT" });
+            // Serialize SQLite checks with writes, including concurrent submissions.
+            await using var transaction = appEvent ? await _db.Database.BeginTransactionAsync() : null;
             // Vá M1: Kiểm tra session tồn tại trước khi ghi log — tránh FK exception 500
             var session = await _db.ExamSessions.FindAsync(dto.SessionId);
             if (session == null)
@@ -60,10 +67,53 @@ namespace backend_api.Controllers
                 (dto.Details?.Length ?? 0) > 2000)
                 return BadRequest(new { success = false, code = "VALIDATION", message = "Loại vi phạm hoặc chi tiết vượt quá giới hạn cho phép." });
 
-            var enrolled = await _db.Exams.AnyAsync(exam => exam.Id == session.ExamId && exam.IsActive &&
+            var exam = await _db.Exams.AsNoTracking().Where(exam => exam.Id == session.ExamId && exam.IsActive &&
                 exam.CourseClassId != null && _db.ClassEnrollments.Any(en =>
-                    en.CourseClassId == exam.CourseClassId && en.StudentCode.Trim().ToUpper() == studentCode));
-            if (!enrolled) return Forbid();
+                    en.CourseClassId == exam.CourseClassId && en.StudentCode.Trim().ToUpper() == studentCode))
+                .Select(e => new { e.ExamMode, e.MonitoringPolicyJson, e.DurationMinutes }).FirstOrDefaultAsync();
+            if (exam == null) return Forbid();
+
+            var logType = dto.ViolationType.Trim();
+            var logDetails = dto.Details?.Trim() ?? string.Empty;
+            if (appEvent)
+            {
+                var policy = MonitoringAppPolicy.FromJson(exam.MonitoringPolicyJson);
+                var app = MonitoringAppPolicy.Normalize(dto.MonitoringApp);
+                logType = isObservation ? "MonitoringUnknownApp" : "MonitoringBlockedApp";
+                if (exam.ExamMode != "monitoring" || app == null || policy?.Classify(app) != logType)
+                    return BadRequest(new { success = false, code = isObservation ? "INVALID_OBSERVATION" : "MONITORING_APP_NOT_BLOCKED" });
+                var now = DateTime.UtcNow;
+                if (now >= session.StartTime.AddMinutes(exam.DurationMinutes))
+                    return Conflict(new { success = false, code = "SESSION_EXPIRED" });
+                var since = now.AddMinutes(-1);
+                var duplicate = now.AddSeconds(-8);
+                var events = _db.CheatingLogs.Where(x => x.ExamSessionId == dto.SessionId &&
+                    x.ViolationType == "MonitoringBlockedApp" && x.Timestamp >= since);
+                var observations = _db.ExamSessionAudits.Where(x => x.ExamSessionId == dto.SessionId &&
+                    x.Action == "MonitoringUnknownApp" && x.ChangedAtUtc >= since);
+                logDetails = $"Ứng dụng không được phép trong ca thi: {app}";
+                var payload = System.Text.Json.JsonSerializer.Serialize(new { app });
+                // Separate budgets so observations cannot suppress blocked app alerts.
+                if (isObservation
+                    ? await observations.CountAsync() >= 12 || await observations.AnyAsync(x => x.AfterJson == payload && x.ChangedAtUtc >= duplicate)
+                    : await events.CountAsync() >= 12 || await events.AnyAsync(x => x.Details == logDetails && x.Timestamp >= duplicate))
+                    return Ok(new { success = true, ignored = true });
+                if (isObservation)
+                {
+                    _db.ExamSessionAudits.Add(new ExamSessionAudit {
+                        ExamSessionId = session.Id, Action = logType, ChangedAtUtc = now,
+                        ActorEmail = User.FindFirstValue(ClaimTypes.Email) ?? studentCode,
+                        BeforeJson = "{}", AfterJson = payload
+                    });
+                    await _db.SaveChangesAsync();
+                    await transaction!.CommitAsync();
+                    return Ok(new { success = true, observed = true });
+                }
+            }
+            else if (exam.ExamMode == "monitoring" && logType.StartsWith("WindowBlur", StringComparison.OrdinalIgnoreCase))
+            {
+                return Ok(new { success = true, ignored = true });
+            }
 
             // A client cannot borrow another student's coding room to bypass anti-cheat rules.
             if (dto.ExamRoomSessionId.HasValue && dto.ExamRoomSessionId.Value > 0 &&
@@ -89,14 +139,15 @@ namespace backend_api.Controllers
             {
                 ExamSessionId = dto.SessionId,
                 StudentCode = studentCode,
-                ViolationType = dto.ViolationType.Trim(),
-                Details = dto.Details?.Trim() ?? string.Empty,
+                ViolationType = logType,
+                Details = logDetails,
                 Timestamp = DateTime.UtcNow
             };
 
             _db.CheatingLogs.Add(log);
             await _db.SaveChangesAsync();
 
+            if (transaction != null) await transaction.CommitAsync();
             // Send violation data exclusively to the lecturer responsible for the exam.
             var ownerEmail = await _db.Exams.Where(e => e.Id == session.ExamId)
                 .Select(e => e.CourseClass != null ? e.CourseClass.LecturerEmail : null)
@@ -122,6 +173,7 @@ namespace backend_api.Controllers
     {
         public int SessionId { get; set; }
         public int? ExamRoomSessionId { get; set; }
+        public string? MonitoringApp { get; set; }
         public string StudentCode { get; set; } = string.Empty;
         public string StudentName { get; set; } = string.Empty;
         public string ViolationType { get; set; } = "WindowBlur"; // AltTab, ClipboardCopy, ClipboardPaste, WindowBlur, MultiScreen

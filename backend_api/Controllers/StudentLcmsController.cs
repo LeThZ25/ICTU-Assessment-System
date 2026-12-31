@@ -47,14 +47,17 @@ namespace backend_api.Controllers
                 e.StudentCode.Trim().ToUpper() == studentCode)) return Forbid();
             var joined = await _db.ExamRoomJoins.AnyAsync(j => j.ExamRoomSessionId == id &&
                 j.StudentCode.Trim().ToUpper() == studentCode && j.IsAuthorized);
-            var submitted = await _db.CodeSubmissions.AsNoTracking()
-                .Where(s => s.ExamRoomSessionId == id && s.StudentCode.Trim().ToUpper() == studentCode && s.Status != "Reopened")
+            // Read the current submission and reopen count from the same SQLite snapshot.
+            var history = await _db.CodeSubmissions.AsNoTracking()
+                .Where(s => s.ExamRoomSessionId == id && s.StudentCode.Trim().ToUpper() == studentCode)
                 .OrderByDescending(s => s.Id).Select(s => new { s.Id, s.Status, s.OriginalFileName,
-                    s.Score, s.FeedbackReport }).FirstOrDefaultAsync();
+                    s.Score, s.FeedbackReport }).ToListAsync();
+            var submitted = history.FirstOrDefault(s => s.Status != "Reopened");
+            var roomAttempt = 1 + history.Count(s => s.Status == "Reopened");
             var now = DateTime.UtcNow;
             var deadline = session.SubmissionDeadlineUtc ??
                 session.PublishedAtUtc?.AddMinutes(Math.Max(1, session.InClassAssessment?.DurationMinutes ?? 45));
-            return Ok(new { success = true, sessionId = id, session.Status, joined,
+            return Ok(new { success = true, sessionId = id, session.Status, joined, roomAttempt,
                 submission = submitted, serverNowUtc = now, submissionDeadlineUtc = deadline,
                 canSubmit = joined && submitted == null && session.Status == "InProgress" &&
                     (!deadline.HasValue || now <= deadline.Value) });

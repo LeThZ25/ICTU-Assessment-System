@@ -289,7 +289,8 @@ internal static class RubricSnapshotTests
                 ALTER TABLE ExamRoomSessions DROP COLUMN GradingSnapshotJson;
                 ALTER TABLE CodeSubmissions DROP COLUMN AiCriteriaJson;
                 ALTER TABLE CodeSubmissions DROP COLUMN AiFlags;
-                DELETE FROM SchemaMigrations WHERE Version = 9;
+                ALTER TABLE Exams DROP COLUMN MonitoringPolicyJson;
+                DELETE FROM SchemaMigrations WHERE Version >= 9;
                 """;
             downgrade.ExecuteNonQuery();
         }
@@ -298,6 +299,31 @@ internal static class RubricSnapshotTests
         oldSchema.BackupDatabase(upgraded);
         SqliteSchemaVersioning.EnsureCurrent(upgraded);
         SqliteSchemaVersioning.EnsureCurrent(upgraded);
+        using (var checkPolicyMigration = upgraded.CreateCommand())
+        {
+            checkPolicyMigration.CommandText = "SELECT COUNT(*) FROM SchemaMigrations WHERE Version=10";
+            check(Convert.ToInt32(checkPolicyMigration.ExecuteScalar()) == 1, "MON-01 v10 migration is idempotent");
+            checkPolicyMigration.CommandText = "SELECT COUNT(*) FROM Exams WHERE MonitoringPolicyJson IS NOT NULL";
+            check(Convert.ToInt32(checkPolicyMigration.ExecuteScalar()) == 0, "MON-01 existing exams stay unconfigured after upgrade");
+        }
+        check(MonitoringAppPolicy.Normalize("CalculatorApp.exe") == "calculator" &&
+            MonitoringAppPolicy.Normalize("Visual Studio") == "devenv" &&
+            MonitoringAppPolicy.Normalize("vscode") == "code" &&
+            MonitoringAppPolicy.Normalize("code-helper") == "code-helper" &&
+            !MonitoringAppPolicy.TryCreate(["calc"], ["calculator"], out _), "Exact app aliases and canonical collisions");
+        var apps = MonitoringAppPolicy.FromJson("""{"allowedApps":["code","devenv"],"blockedApps":["calculator"],"remindUnknownApps":true}""");
+        check(apps?.RemindUnknownApps == true && apps.Classify("code") == null && apps.Classify("searchhost") == null &&
+            apps.Classify("calculator") == "MonitoringBlockedApp" &&
+            new[] { "chrome", "dotnet", "windowsterminal", "code-helper" }.All(a => apps.Classify(a) == "MonitoringUnknownApp") &&
+            MonitoringAppPolicy.FromJson(apps.ToJson())?.RemindUnknownApps == true &&
+            MonitoringAppPolicy.FromJson("{}") == null, "Desktop policy round-trip and unknown defaults");
+        check(MonitoringAppPolicy.TryCreate(["NOTEPAD.EXE", "notepad"], ["mspaint"], out var normalized) &&
+            normalized?.AllowedApps.SequenceEqual(new[] { "notepad" }) == true &&
+            MonitoringAppPolicy.FromJson(normalized.ToJson())?.BlockedApps.SequenceEqual(new[] { "mspaint" }) == true,
+            "MON-01 app policy normalizes and round-trips");
+        check(!MonitoringAppPolicy.TryCreate(["Notepad.exe"], ["NOTEPAD"], out _) &&
+            !MonitoringAppPolicy.TryCreate([], ["C:\\Apps\\notepad.exe"], out _),
+            "MON-01 rejects overlap and paths");
         await using var restored = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(upgraded).Options);
         var legacyLecturer = new LecturerController(restored, null!, null!) { ControllerContext = lecturer.ControllerContext };
         var legacyCode = Ok(await legacyLecturer.ListCodeSubmissions(oldRoomId)).GetProperty("submissions")[0];
