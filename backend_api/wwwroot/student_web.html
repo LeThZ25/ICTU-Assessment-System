@@ -380,7 +380,7 @@
     <!-- TOP HEADER BAR -->
     <header id="topHeaderBar"
       class="bg-white px-5 py-2.5 flex items-center justify-between flex-shrink-0 z-20 relative border-b border-slate-200">
-      <div class="flex items-center gap-3.5">
+      <div class="flex items-center gap-3.5" style="flex: 1;">
         <button id="btnToggleSidebar" onclick="toggleSidebar()" aria-controls="lmsSidebar" aria-expanded="true"
           aria-label="Thu gọn thanh điều hướng"
           class="w-9 h-9 rounded-lg bg-[#f1f3f4] hover:bg-slate-200 text-slate-700 flex items-center justify-center transition">
@@ -4768,6 +4768,65 @@
         row.classList.toggle('hidden', !(matchText && matchStatus));
       });
     };
+
+    window.updateBellNotifications = function() {
+      const listEl = document.getElementById('bellNotificationList');
+      const badgeEl = document.getElementById('bellBadgeCount');
+      if (!listEl || !badgeEl) return;
+      const classes = (typeof cachedDashboardData !== 'undefined' ? cachedDashboardData?.classes : null) || [];
+      const items = [];
+      classes.forEach(c => {
+        (c.homeAssignments || []).forEach(a => {
+          const latest = (a.submissions || [])[0];
+          if (!latest && a.isActive && new Date(a.deadlineUtc).getTime() > Date.now()) {
+            items.push({
+              icon: 'fa-solid fa-house-laptop text-amber-600',
+              title: `Bài tập sắp tới hạn: ${a.title}`,
+              sub: `${c.className || c.classCode || ''} • Hạn: ${new Date(a.deadlineUtc).toLocaleString('vi-VN')}`,
+              action: `openHomeAssignmentInClass(${Number(a.id)})`
+            });
+          } else if (latest && latest.result && latest.result !== 'Pending') {
+            items.push({
+              icon: 'fa-solid fa-check-double text-emerald-600',
+              title: `Đã có kết quả: ${a.title}`,
+              sub: `${latest.result === 'Pass' ? 'Đạt' : 'Chưa đạt'}${latest.rawPercent == null ? '' : ` (${latest.rawPercent}%)`}`,
+              action: `openHomeAssignmentInClass(${Number(a.id)})`
+            });
+          }
+        });
+      });
+      if (items.length === 0) {
+        badgeEl.classList.add('hidden');
+        listEl.innerHTML = '<p class="p-4 text-center text-slate-500">Hiện không có thông báo nào.</p>';
+        return;
+      }
+      badgeEl.textContent = String(items.length);
+      badgeEl.classList.remove('hidden');
+      listEl.innerHTML = items.map(it => `
+        <button type="button" onclick="document.getElementById('bellNotificationDropdown').classList.add('hidden'); ${it.action}" class="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-start gap-2.5 transition">
+          <i class="${it.icon} mt-0.5"></i>
+          <div class="min-w-0">
+            <p class="font-semibold text-slate-800 truncate">${escapeHtmlText(it.title)}</p>
+            <p class="text-[11px] text-slate-500 truncate">${escapeHtmlText(it.sub)}</p>
+          </div>
+        </button>`).join('');
+    };
+
+    window.toggleBellDropdown = function(e) {
+      if (e) e.stopPropagation();
+      const dd = document.getElementById('bellNotificationDropdown');
+      if (!dd) return;
+      dd.classList.toggle('hidden');
+      if (!dd.classList.contains('hidden')) window.updateBellNotifications();
+    };
+
+    document.addEventListener('click', (e) => {
+      const dd = document.getElementById('bellNotificationDropdown');
+      const btn = document.getElementById('btnBellNotification');
+      if (dd && !dd.classList.contains('hidden') && !dd.contains(e.target) && (!btn || !btn.contains(e.target))) {
+        dd.classList.add('hidden');
+      }
+    });
   </script>
 </body>
 
