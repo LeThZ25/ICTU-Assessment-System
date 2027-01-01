@@ -172,6 +172,7 @@
     body.dark-theme .bg-blue-50\/30,
     body.dark-theme .bg-rose-50\/40,
     body.dark-theme .bg-\[\#f0f6fc\],
+    body.dark-theme .bg-\[\#f2f7ff\],
     body.dark-theme .bg-\[\#f8f9fa\],
     body.dark-theme .bg-\[\#f8fafc\],
     body.dark-theme .bg-\[\#f1f3f4\],
@@ -392,11 +393,16 @@
           <p id="headerStudentInfo" class="text-[11px] text-slate-500 hidden">Hệ thống Quản lý Học tập &amp; Khảo thí
             Thông minh</p>
         </div>
-        <div class="relative" style="flex: 1; display: flex; justify-content: flex-end;">
+        <div class="relative mr-2 flex items-center gap-2" style="flex: 1; display: flex; justify-content: flex-end; align-items: center;">
+          <span id="networkDraftStatusPill"
+            class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold flex items-center space-x-1.5 transition shrink-0">
+            <i class="fa-solid fa-wifi"></i>
+            <span id="networkDraftStatusText">Kết nối ổn định</span>
+          </span>
           <button type="button" id="btnBellNotification" onclick="toggleBellDropdown(event)" title="Thông báo"
-            style="display: inline-flex !important; align-items: center; justify-content: center; z-index: 40;"
-            class="relative w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-ictu flex items-center justify-center transition">
-            <i class="fa-regular fa-bell text-sm"></i>
+            style="display: inline-flex !important; align-items: center; justify-content: center; z-index: 40; width: 50px; height: 50px;"
+            class="relative rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-ictu flex items-center justify-center transition">
+            <i class="fa-regular fa-bell text-lg"></i>
             <span id="bellBadgeCount" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
           </button>
           <div id="bellNotificationDropdown" class="hidden absolute right-0 mt-2 w-80 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg z-50">
@@ -521,6 +527,51 @@
       <!-- SECTION 3: LỚP HỌC PHẦN (COURSE CLASSES & LEARNING ROADMAP)       -->
       <!-- ================================================================= -->
       <section id="sec-classes" class="lms-section hidden p-6 space-y-6">
+        <!-- Mini Dashboard: Thống kê tiến độ cá nhân -->
+        <div id="studentMiniDashboard" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p class="text-[11px] font-semibold text-slate-500 uppercase">Lớp học phần</p>
+              <p id="miniDashClassesCount" class="text-xl font-bold text-slate-800 mt-1">0</p>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-blue-50 text-ictu flex items-center justify-center">
+              <i class="fa-solid fa-book-open"></i>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-[11px] font-semibold text-slate-500 uppercase">Tiến độ BTVN</p>
+                <p id="miniDashHwProgress" class="text-xl font-bold text-slate-800 mt-1">0 / 0</p>
+              </div>
+              <div class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i class="fa-solid fa-list-check"></i>
+              </div>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div id="miniDashHwBar" class="h-full bg-emerald-600 rounded-full transition-all" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p class="text-[11px] font-semibold text-slate-500 uppercase">Điểm TB (Hệ 10)</p>
+              <p id="miniDashAvgScore" class="text-xl font-bold text-slate-800 mt-1">--</p>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i class="fa-solid fa-graduation-cap"></i>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p class="text-[11px] font-semibold text-slate-500 uppercase">Cần chú ý (Chưa nộp)</p>
+              <p id="miniDashPendingHw" class="text-xl font-bold text-amber-600 mt-1">0</p>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <i class="fa-regular fa-clock"></i>
+            </div>
+          </div>
+        </div>
+
         <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
             <div>
@@ -2111,6 +2162,7 @@
         if (scoreGpaEl) scoreGpaEl.innerText = comp.gpa4 != null ? `${comp.gpa4} (${comp.letterGrade || '--'})` : 'Chưa có';
         const scoreTotalEl = document.getElementById('scoreTotalCompleted');
         if (scoreTotalEl) scoreTotalEl.innerText = comp.completedExamsCount ?? 0;
+        if (typeof window.updateStudentMiniDashboard === 'function') window.updateStudentMiniDashboard();
 
         const cloGrid = document.getElementById('dashboardCloGrid');
         if (comp.cloMastery && cloGrid) {
@@ -2277,6 +2329,31 @@
                         </div>`).join('') : `<textarea id="homeAnswer-${Number(a.id)}" rows="3" maxlength="20000" placeholder="Nhập bài làm (tối đa 20.000 ký tự)" class="w-full border rounded-lg p-2"></textarea>`}
                         <button onclick="submitStudentHomeAssignment(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-ictu text-white px-3 py-1.5 rounded-lg">${latest ? 'Nộp bài làm lại' : 'Nộp bài'}</button>` : ''}
                       ${canRequestRetake ? `<button onclick="requestStudentHomeRetake(${Number(a.id)}, ${Number(c.courseClassId)})" class="bg-amber-100 text-amber-900 px-3 py-1.5 rounded-lg">Xin làm lại</button>` : ''}
+                      ${!canSubmit && latest?.result === 'Pass' ? `
+                        <div class="pt-1 space-y-2">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" onclick="window.toggleHomePracticeMode(${Number(a.id)})" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition">
+                              <i class="fa-solid fa-dumbbell mr-1"></i> Tự ôn tập lại (Không tính điểm)
+                            </button>
+                            <button type="button" onclick="window.askAiForHomePractice(${Number(a.id)}, ${Number(c.subjectId || 0)})" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold transition">
+                              <i class="fa-solid fa-robot mr-1"></i> Ôn tập với Trợ lý AI (Understanding)
+                            </button>
+                          </div>
+                          <div id="home-practice-${Number(a.id)}" class="hidden rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 space-y-2">
+                            <p class="text-[11px] font-semibold text-emerald-800"><i class="fa-solid fa-circle-info mr-1"></i>Chế độ Tự ôn tập cục bộ (Knowing): Điểm chính thức trên máy chủ vẫn được giữ nguyên.</p>
+                            ${(a.questions || []).length ? (a.questions || []).map((q, index) => `
+                              <div class="space-y-1.5 border-t border-emerald-200/70 pt-2">
+                                <label class="font-semibold text-slate-800 block whitespace-pre-wrap">Câu ${index + 1}. ${escapeHtmlText(q.questionText)}</label>
+                                ${q.type === 'mcq' ? `<div class="grid gap-1">${['A', 'B', 'C', 'D'].map(letter => `
+                                  <label class="flex items-start gap-2 p-1.5 rounded border border-slate-200 bg-white"><input type="radio" name="practice-choice-${Number(a.id)}-${Number(q.questionId)}" value="${letter}">
+                                    <span>${letter}. ${escapeHtmlText(q['option' + letter] || '')}</span></label>`).join('')}</div>`
+                                  : `<textarea rows="3" placeholder="Tự viết lại câu trả lời để ôn tập..." class="w-full border border-slate-200 bg-white rounded-lg p-2"></textarea>`}
+                              </div>`).join('') : `<textarea rows="3" placeholder="Tự viết lại câu trả lời để ôn tập..." class="w-full border border-slate-200 bg-white rounded-lg p-2"></textarea>`}
+                            <div class="flex justify-end gap-2 pt-1">
+                              <button type="button" onclick="window.finishHomePractice(${Number(a.id)})" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">Hoàn tất ôn tập</button>
+                            </div>
+                          </div>
+                        </div>` : ''}
                     </div>`;
             }).join('') : '<p class="text-[11px] text-slate-500">Chưa có bài tập được giao.</p>'}
               </div>
@@ -2561,6 +2638,26 @@
           const retakeLabel = latest?.status === 'RetakeRequested' ? ' • Đang chờ duyệt làm lại' :
             latest?.status === 'RetakeApproved' ? ' • Đã duyệt làm lại' : '';
           const countdownBadge = formatDeadlineCountdown(assignment.deadlineUtc, Boolean(latest && latest.status !== 'RetakeApproved'));
+          const subs = assignment.submissions || [];
+          const attemptHistoryHtml = subs.length === 0 ? '' : `
+            <div class="mt-2 pt-2 border-t border-slate-200/70 space-y-1">
+              <p class="text-[11px] font-semibold text-slate-600"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Lịch sử làm bài (${subs.length} lần):</p>
+              <div class="space-y-1">
+                ${subs.map((s, idx) => {
+                  const prev = subs[idx + 1];
+                  const delta = (s.rawPercent != null && prev?.rawPercent != null) ? Number(s.rawPercent) - Number(prev.rawPercent) : null;
+                  const deltaText = delta == null || delta === 0 ? '' : (delta > 0 ? ` <span class="text-emerald-600 font-semibold">(+${delta}%)</span>` : ` <span class="text-rose-600 font-semibold">(${delta}%)</span>`);
+                  const stBadge = s.result === 'Pass' ? '<span class="text-emerald-700 font-semibold">Đạt</span>' :
+                    s.result === 'Pending' ? '<span class="text-amber-700 font-semibold">Chờ chấm</span>' :
+                    '<span class="text-rose-700 font-semibold">Chưa đạt</span>';
+                  const timeStr = s.submittedAtUtc ? ` • ${new Date(s.submittedAtUtc).toLocaleString('vi-VN')}` : '';
+                  return `<div class="flex items-center justify-between text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded border border-slate-200/80">
+                    <span><b>Lần ${Number(s.attemptNumber || (subs.length - idx))}</b>${timeStr}</span>
+                    <span>${stBadge}${s.rawPercent == null ? '' : ` (${s.rawPercent}%)`}${deltaText}</span>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>`;
           return `<div class="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between space-y-3">
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -2574,6 +2671,7 @@
                 <p class="text-xs text-slate-500">Hạn nộp: ${new Date(assignment.deadlineUtc).toLocaleString('vi-VN')} • ${(assignment.questions || []).length} câu hỏi • Cần đạt ${Number(assignment.passThreshold)}%</p>
                 ${countdownBadge}
               </div>
+              ${attemptHistoryHtml}
             </div>
             <div class="pt-3 border-t border-slate-200/70 flex items-center justify-end">
               <button onclick="openHomeAssignmentInClass(${Number(assignment.id)})" class="px-4 py-2 bg-ictu hover:bg-ictu-dark text-white text-xs font-semibold rounded-lg transition">
@@ -3781,6 +3879,8 @@
       if (!currentSessionId) return;
       try {
         localStorage.setItem(`ictu_draft_${currentSessionId}`, JSON.stringify(studentAnswers));
+        window.lastLocalDraftSavedAt = new Date().toLocaleTimeString('vi-VN');
+        if (typeof window.updateNetworkDraftStatus === 'function') window.updateNetworkDraftStatus();
       } catch (e) { }
     }
 
@@ -4827,6 +4927,89 @@
         dd.classList.add('hidden');
       }
     });
+
+    window.updateStudentMiniDashboard = function() {
+      const classes = (typeof cachedDashboardData !== 'undefined' ? cachedDashboardData?.classes : null) || [];
+      const comp = (typeof cachedDashboardData !== 'undefined' ? cachedDashboardData?.competency : null) || {};
+      let totalHw = 0;
+      let doneHw = 0;
+      let pendingHw = 0;
+      classes.forEach(c => {
+        (c.homeAssignments || []).forEach(a => {
+          totalHw++;
+          const latest = (a.submissions || [])[0];
+          const isDone = Boolean(latest && latest.status !== 'RetakeApproved');
+          if (isDone) doneHw++;
+          else if (a.isActive) pendingHw++;
+        });
+      });
+      const pct = totalHw > 0 ? Math.round((doneHw / totalHw) * 100) : 0;
+      const clsEl = document.getElementById('miniDashClassesCount');
+      const hwEl = document.getElementById('miniDashHwProgress');
+      const barEl = document.getElementById('miniDashHwBar');
+      const avgEl = document.getElementById('miniDashAvgScore');
+      const pendEl = document.getElementById('miniDashPendingHw');
+      if (clsEl) clsEl.textContent = String(classes.length);
+      if (hwEl) hwEl.textContent = `${doneHw} / ${totalHw} (${pct}%)`;
+      if (barEl) barEl.style.width = `${pct}%`;
+      if (avgEl) avgEl.textContent = comp.averageScore != null ? String(comp.averageScore) : '--';
+      if (pendEl) pendEl.textContent = String(pendingHw);
+    };
+
+    window.updateNetworkDraftStatus = function(justReconnected) {
+      const pill = document.getElementById('networkDraftStatusPill');
+      const textEl = document.getElementById('networkDraftStatusText');
+      if (!pill || !textEl) return;
+      const isOnline = navigator.onLine !== false;
+      const draftPart = window.lastLocalDraftSavedAt ? ` • Đã lưu nháp ${window.lastLocalDraftSavedAt}` : '';
+      if (!isOnline) {
+        pill.className = 'px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-300 text-[11px] font-bold flex items-center space-x-1.5 transition animate-pulse';
+        pill.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i><span id="networkDraftStatusText">Mất kết nối mạng${draftPart || ' — Đang giữ nháp cục bộ'}</span>`;
+        return;
+      }
+      if (justReconnected) {
+        pill.className = 'px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-semibold flex items-center space-x-1.5 transition';
+        pill.innerHTML = `<i class="fa-solid fa-rotate"></i><span id="networkDraftStatusText">Đã có mạng trở lại${draftPart}</span>`;
+        setTimeout(() => window.updateNetworkDraftStatus(false), 4000);
+        return;
+      }
+      pill.className = 'px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold flex items-center space-x-1.5 transition';
+      pill.innerHTML = `<i class="fa-solid fa-wifi"></i><span id="networkDraftStatusText">Kết nối ổn định${draftPart}</span>`;
+    };
+
+    window.addEventListener('online', () => window.updateNetworkDraftStatus(true));
+    window.addEventListener('offline', () => window.updateNetworkDraftStatus(false));
+    window.updateNetworkDraftStatus(false);
+
+    window.toggleHomePracticeMode = function(assignmentId) {
+      const box = document.getElementById(`home-practice-${Number(assignmentId)}`);
+      if (box) box.classList.toggle('hidden');
+    };
+
+    window.finishHomePractice = function(assignmentId) {
+      const box = document.getElementById(`home-practice-${Number(assignmentId)}`);
+      if (!box) return;
+      box.querySelectorAll('textarea').forEach(el => { el.value = ''; });
+      box.querySelectorAll('input[type="radio"]').forEach(el => { el.checked = false; });
+      box.classList.add('hidden');
+      alert('Đã hoàn tất phiên tự ôn tập cục bộ! Điểm chính thức của bạn trên hệ thống vẫn giữ nguyên.');
+    };
+
+    window.askAiForHomePractice = function(assignmentId, subjectId) {
+      const course = (typeof cachedDashboardData !== 'undefined' ? cachedDashboardData?.classes : null)?.find(c =>
+        (c.homeAssignments || []).some(a => Number(a.id) === Number(assignmentId)));
+      const assignment = course?.homeAssignments?.find(a => Number(a.id) === Number(assignmentId));
+      switchLmsSection('qa-lecturer');
+      const select = document.getElementById('aiChatSubjectSelect');
+      if (select && subjectId && Array.from(select.options || []).some(o => o.value === String(subjectId))) {
+        select.value = String(subjectId);
+      }
+      const input = document.getElementById('qaForumInput');
+      if (input && assignment) {
+        input.value = `Hãy kiểm tra mức độ hiểu của em (Understanding) về bài tập "${assignment.title}" bằng 2-3 câu hỏi vấn đáp gợi mở.`;
+        input.focus();
+      }
+    };
   </script>
 </body>
 
